@@ -31,6 +31,7 @@
       "description": "ultracite peers oxlint and oxfmt, and a lint bump often needs code fixes that would block the other dependencies",
       "groupName": "linting",
       "matchPackageNames": [
+        "@interfere/landmines",
         "@shadcn/lint",
         "knip",
         "oxfmt",
