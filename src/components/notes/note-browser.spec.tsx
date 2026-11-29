@@ -22,6 +22,33 @@ function mount(
   list: (query: string | null) => NoteMeta[] | Promise<NoteMeta[]>,
   folders?: () => string[]
 ) {
+  // The test DOM has no layout, so the geometry is stubbed at the DOM boundary: a 600px browser of 28px rows.
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(28);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(
+    function scrollHeight(this: HTMLElement) {
+      const drawn =
+        this.querySelector<HTMLElement>(
+          "[data-slot=sidebar-menu]"
+        )?.style.getPropertyValue("--list-height") ?? "0px";
+
+      return Number(drawn.replace("px", ""));
+    }
+  );
+  // The test DOM moves the scroll position without the scroll event a browser fires after it.
+  const scrolled = new WeakMap<Element, number>();
+
+  vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(
+    function scrollTop(this: Element) {
+      return scrolled.get(this) ?? 0;
+    }
+  );
+  vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(
+    function scrollTop(this: Element, top: number) {
+      scrolled.set(this, top);
+      this.dispatchEvent(new Event("scroll"));
+    }
+  );
   localStorage.clear();
   showNoteBrowserMode("folders");
   closeNoteBrowser();
@@ -113,6 +140,7 @@ function mount(
     client.clear();
     clearMocks();
     localStorage.clear();
+    vi.restoreAllMocks();
   });
 
   return Object.assign(userEvent.setup(), { client });
@@ -465,6 +493,560 @@ describe("note browser", () => {
     expect(tags.getByRole("button", { name: "One" })).toBeVisible();
     expect(tags.getByRole("button", { name: "Two" })).toBeVisible();
     expect(localStorage.getItem("note-browser-mode")).toBe('"tags"');
+  });
+
+  it("should build only the rows near the view when a tag with thousands of notes opens", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: ["idea"],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+
+    const tags = within(await browser.findByRole("list", { name: "tags" }));
+
+    await user.click(tags.getByRole("button", { name: /^idea 5000$/u }));
+
+    expect(tags.getByRole("button", { name: "Note 0" })).toBeVisible();
+    expect(tags.getAllByRole("button").length).toBeLessThan(100);
+  });
+
+  it("should give each note row its own key when a tag and a file name both hold a bar", async () => {
+    const errors = vi.spyOn(console, "error");
+
+    const user = mount(() => [
+      {
+        createdAt: 0,
+        folder: "",
+        path: "c.md",
+        pinned: false,
+        snippet: null,
+        tags: ["a|b"],
+        title: "C one",
+        updatedAt: 1,
+      },
+      {
+        createdAt: 0,
+        folder: "",
+        path: "b|c.md",
+        pinned: false,
+        snippet: null,
+        tags: ["a"],
+        title: "C two",
+        updatedAt: 1,
+      },
+    ]);
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+    await user.click(await browser.findByRole("button", { name: /^a 1$/u }));
+    await user.click(browser.getByRole("button", { name: /^a\|b 1$/u }));
+
+    expect(browser.getByRole("button", { name: "C one" })).toBeVisible();
+    expect(browser.getByRole("button", { name: "C two" })).toBeVisible();
+    expect(errors.mock.calls.flat().map(String).join("\n")).not.toContain(
+      "same key"
+    );
+  });
+
+  it("should lay the rows out again when they resize with no render, as when the pointer turns coarse", async () => {
+    // The test DOM never reports a resize, so the observer is faked at the DOM boundary and fired by hand.
+    const observers: {
+      notify: ResizeObserverCallback;
+      observer: ResizeObserver;
+      targets: Set<Element>;
+    }[] = [];
+
+    vi.stubGlobal(
+      "ResizeObserver",
+      class FakeResizeObserver {
+        readonly targets = new Set<Element>();
+
+        constructor(notify: ResizeObserverCallback) {
+          observers.push({ notify, observer: this, targets: this.targets });
+        }
+
+        disconnect() {
+          this.targets.clear();
+        }
+
+        observe(target: Element) {
+          this.targets.add(target);
+        }
+
+        unobserve(target: Element) {
+          this.targets.delete(target);
+        }
+      }
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const user = mount(() =>
+      Array.from({ length: 8 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await browser.findByRole("button", { name: "Note 0" });
+
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+    act(() => {
+      for (const { notify, observer, targets } of observers) {
+        const rows = [...targets].filter((target) =>
+          target.matches("li[data-index]")
+        );
+
+        if (rows.length > 0) {
+          notify(
+            rows.map((target) => ({
+              borderBoxSize: [],
+              contentBoxSize: [],
+              contentRect: target.getBoundingClientRect(),
+              devicePixelContentBoxSize: [],
+              target,
+            })),
+            observer
+          );
+        }
+      }
+    });
+
+    expect(
+      browser
+        .getAllByRole("listitem")
+        .map((item) => item.style.getPropertyValue("--row-start"))
+    ).toStrictEqual([
+      "4px",
+      "48px",
+      "92px",
+      "136px",
+      "180px",
+      "224px",
+      "268px",
+      "312px",
+    ]);
+  });
+
+  it("should keep rows apart at their measured height as the focus moves", async () => {
+    const user = mount(() =>
+      Array.from({ length: 8 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    // A row on a coarse pointer is 44px tall, against the 28px estimate.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(await browser.findByRole("button", { name: "Note 0" }));
+    await user.keyboard("{ArrowDown}");
+
+    expect(
+      browser
+        .getAllByRole("listitem")
+        .map((item) => item.style.getPropertyValue("--row-start"))
+    ).toStrictEqual([
+      "4px",
+      "48px",
+      "92px",
+      "136px",
+      "180px",
+      "224px",
+      "268px",
+      "312px",
+    ]);
+  });
+
+  it("should move to the last and first rows of a long list with End and Home", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: ["idea"],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+
+    const idea = await browser.findByRole("button", { name: /^idea 5000$/u });
+
+    await user.click(idea);
+    await user.keyboard("{End}");
+
+    await waitFor(() => {
+      expect(browser.getByRole("button", { name: "Note 999" })).toHaveFocus();
+    });
+    expect(
+      browser.getByRole("button", { name: "Note 999" }).closest("li")
+    ).toHaveAttribute("aria-posinset", "5000");
+
+    await user.keyboard("{Home}");
+
+    await waitFor(() => {
+      expect(
+        browser.getByRole("button", { name: /^idea 5000$/u })
+      ).toHaveFocus();
+    });
+  });
+
+  it("should keep the focus where it went after End, as the list scrolls back and forth", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: ["idea"],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+
+    const idea = await browser.findByRole("button", { name: /^idea 5000$/u });
+
+    await user.click(idea);
+
+    const viewport = idea.closest<HTMLElement>(
+      "[data-slot=scroll-area-viewport]"
+    );
+
+    if (viewport === null) {
+      throw new Error("The browser has no viewport");
+    }
+
+    const elsewhere = screen.getByRole("button", { name: "browse tags" });
+
+    // The focus moves on right after End, as a quick click does.
+    act(() => {
+      idea.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, key: "End" })
+      );
+      elsewhere.focus();
+    });
+
+    expect(
+      await browser.findByRole("button", { name: "Note 999" })
+    ).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+
+    act(() => {
+      viewport.scrollTop = 0;
+    });
+    act(() => {
+      viewport.scrollTop = 5000 * 28;
+    });
+
+    expect(
+      await browser.findByRole("button", { name: "Note 999" })
+    ).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("should focus the last row before the scroll to it lands, and go back to its tag with left", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: ["idea"],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+    await user.click(
+      await browser.findByRole("button", { name: /^idea 5000$/u })
+    );
+
+    // The scroll events wait, so only the key itself can have built the last row.
+    const tops = new WeakMap<Element, number>();
+
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(
+      function scrollTop(this: Element) {
+        return tops.get(this) ?? 0;
+      }
+    );
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(
+      function scrollTop(this: Element, top: number) {
+        tops.set(this, top);
+      }
+    );
+
+    await user.keyboard("{End}");
+
+    expect(browser.getByRole("button", { name: "Note 999" })).toHaveFocus();
+
+    await user.keyboard("{ArrowLeft}");
+
+    expect(browser.getByRole("button", { name: /^idea 5000$/u })).toHaveFocus();
+  });
+
+  it("should focus the open note's row before the scroll to it lands, and leave the focus where it went after", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    act(() => {
+      openNote("3000.md");
+    });
+    await screen.findByRole("heading", { name: "Opened" });
+
+    // The scroll events wait, so the open note's row is built only because it is kept.
+    const tops = new WeakMap<Element, number>();
+    const scrolled: Element[] = [];
+
+    vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(
+      function scrollTop(this: Element) {
+        return tops.get(this) ?? 0;
+      }
+    );
+    vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(
+      function scrollTop(this: Element, top: number) {
+        tops.set(this, top);
+        scrolled.push(this);
+      }
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse notes" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Note 3000" })).toHaveFocus();
+    });
+
+    const elsewhere = screen.getByRole("button", { name: "browse tags" });
+
+    act(() => {
+      elsewhere.focus();
+    });
+    act(() => {
+      for (const element of scrolled) {
+        element.dispatchEvent(new Event("scroll"));
+      }
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Note 3000" })
+    ).toBeInTheDocument();
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("should focus a tag row when it is clicked, since WebKit's click focuses nothing", async () => {
+    const user = mount(() => [
+      {
+        createdAt: 0,
+        folder: "",
+        path: "one.md",
+        pinned: false,
+        snippet: null,
+        tags: ["idea", "plan"],
+        title: "One",
+        updatedAt: 1,
+      },
+    ]);
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+
+    await waitFor(() => {
+      expect(browser.getByRole("button", { name: /^idea 1$/u })).toHaveFocus();
+    });
+
+    const plan = browser.getByRole("button", { name: /^plan 1$/u });
+
+    act(() => {
+      plan.click();
+    });
+
+    expect(plan).toHaveFocus();
+  });
+
+  it("should move on from the focused row after it scrolls out of view", async () => {
+    const user = mount(() =>
+      Array.from({ length: 5000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: ["idea"],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    act(() => {
+      openNote("2500.md");
+    });
+    await screen.findByRole("heading", { name: "Opened" });
+    await user.click(screen.getByRole("button", { name: "browse notes" }));
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+
+    const idea = await browser.findByRole("button", { name: /^idea 5000$/u });
+
+    await user.click(idea);
+
+    const viewport = idea.closest<HTMLElement>(
+      "[data-slot=scroll-area-viewport]"
+    );
+
+    if (viewport === null) {
+      throw new Error("The browser has no viewport");
+    }
+
+    act(() => {
+      viewport.scrollTop = 100_000;
+    });
+
+    expect(idea).toHaveFocus();
+
+    await user.keyboard("{ArrowDown}");
+
+    await waitFor(() => {
+      expect(browser.getByRole("button", { name: "Note 0" })).toHaveFocus();
+    });
+  });
+
+  it("should open the tree on a note far down its folder and focus its row", async () => {
+    const user = mount(() =>
+      Array.from({ length: 3000 }, (_, index) => ({
+        createdAt: 0,
+        folder: "work",
+        path: `work/${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    act(() => {
+      openNote("work/2999.md");
+    });
+    await screen.findByRole("heading", { name: "Opened" });
+    await user.click(screen.getByRole("button", { name: "browse notes" }));
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await waitFor(() => {
+      expect(browser.getByRole("button", { name: "Note 2999" })).toHaveFocus();
+    });
+    expect(browser.getByRole("button", { name: "Note 2999" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    );
   });
 
   it("should group every note by the day it was last saved, hold the rows still while one opens, and open a modified click in another tab", async () => {

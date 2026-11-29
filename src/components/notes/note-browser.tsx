@@ -1,5 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  defaultRangeExtractor,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+  Virtualizer,
+} from "@tanstack/virtual-core";
+import type { Range, VirtualItem } from "@tanstack/virtual-core";
+import {
   ArchiveIcon,
   CalendarDaysIcon,
   ClockFadingIcon,
@@ -10,8 +18,10 @@ import {
   HashIcon,
   PinIcon,
 } from "lucide-react";
-import { useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { Chord } from "@/components/chord";
 import { Mark } from "@/components/mark";
@@ -54,83 +64,273 @@ import {
 
 import { NOTE_BROWSER_BUTTONS } from "./note-browser-buttons";
 
-/** Left from a row inside a branch, or from a folded branch, goes to the branch that holds it, as in Finder. */
-function focusParentBranch(event: KeyboardEvent<HTMLButtonElement>) {
-  const branch = event.currentTarget.closest("ul")?.closest("li");
-  const parent = branch?.querySelector<HTMLButtonElement>(":scope > button");
+/** One line at the row's `min-h-7`, the height a row has before one is measured. */
+const ROW_ESTIMATE_PX = 28;
 
-  if (parent !== undefined && parent !== null) {
-    event.preventDefault();
-    parent.focus();
-  }
+/** The space above the first row and below the last. */
+const LIST_PADDING_PX = 4;
+
+/** A row that folds open to show what it holds, which is built only once it opens. */
+interface BranchNode {
+  Icon: LucideIcon;
+  /** The icon while the branch is open, for an icon that can show it. */
+  OpenIcon?: LucideIcon;
+  children: () => TreeNode[];
+  count: number;
+  key: string;
+  kind: "branch";
+  label: string;
 }
 
-function moveFocus(event: KeyboardEvent<HTMLButtonElement>) {
-  // A modified arrow is a workspace chord, such as stepping between tabs.
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-    return;
+interface NoteNode {
+  kind: "note";
+  note: NoteMeta;
+  /** Off where every row is pinned, so the mark would tell no row from the next. */
+  showPin: boolean;
+}
+
+type TreeNode = BranchNode | NoteNode;
+
+/** A row that shows, with its place among the rows of the branch that holds it. */
+interface Row {
+  depth: number;
+  key: string;
+  node: TreeNode;
+  position: number;
+  size: number;
+}
+
+/** The rows that show, in order: each node, then the rows of an open branch beneath it. A note can sit under several tags, so its key names the branch too. */
+function rowsOf(
+  nodes: TreeNode[],
+  opened: Set<string>,
+  depth = 0,
+  parent = ""
+): Row[] {
+  return nodes.flatMap((node, index) => {
+    const row = {
+      depth,
+      // A tag or a file name can hold any separator, so the pair is encoded whole.
+      key:
+        node.kind === "branch"
+          ? node.key
+          : JSON.stringify([parent, node.note.path]),
+      node,
+      position: index + 1,
+      size: nodes.length,
+    };
+
+    return node.kind === "branch" && opened.has(node.key)
+      ? [row, ...rowsOf(node.children(), opened, depth + 1, node.key)]
+      : [row];
+  });
+}
+
+/** The row a key moves the focus to, or undefined for a key that moves nothing. Left goes to the branch that holds the row, as in Finder. */
+function rowForKey(key: string, at: number, rows: Row[], depth: number) {
+  if (key === "ArrowLeft") {
+    const parent = rows
+      .slice(0, at)
+      .findLastIndex((row) => row.depth === depth - 1);
+
+    return parent === -1 ? undefined : parent;
   }
 
-  if (event.key === "ArrowLeft") {
-    focusParentBranch(event);
-
-    return;
-  }
-
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
-    return;
-  }
-
-  const list = event.currentTarget.closest("[data-slot=sidebar-content]");
-
-  if (list === null) {
-    return;
-  }
-
-  const buttons = [...list.querySelectorAll("button")];
-  const index = buttons.indexOf(event.currentTarget);
+  const last = rows.length - 1;
 
   const next = {
-    ArrowDown: index + 1,
-    ArrowUp: index - 1,
-    End: buttons.length - 1,
+    ArrowDown: Math.min(at + 1, last),
+    ArrowUp: Math.max(at - 1, 0),
+    End: last,
     Home: 0,
   };
 
-  const position = Object.entries(next).find(([key]) => key === event.key)?.[1];
+  return Object.entries(next).find(([name]) => name === key)?.[1];
+}
 
-  if (position === undefined) {
+/** The row that holds the focus, or is about to take it. */
+function rowFocus() {
+  let kept: string | null = null;
+
+  return {
+    keep: (key: string) => {
+      kept = key;
+    },
+    kept: () => kept,
+  };
+}
+
+/** The range to build, plus the focused row, so the keys keep working from a row scrolled out of view. */
+function keepFocused(rows: Row[], focus: ReturnType<typeof rowFocus>) {
+  return (range: Range) => {
+    const indexes = defaultRangeExtractor(range);
+    const kept = rows.findIndex((row) => row.key === focus.kept());
+
+    return kept === -1 || indexes.includes(kept)
+      ? indexes
+      : [...indexes, kept].toSorted((left, right) => left - right);
+  };
+}
+
+/** The height every row is laid out at. Each row is one truncated line, so one built row's height is every row's, 44px on a coarse pointer. */
+function rowHeight() {
+  let height = ROW_ESTIMATE_PX;
+
+  return {
+    get: () => height,
+    set: (next: number) => {
+      height = next;
+    },
+  };
+}
+
+/** Lays every row out at a row's height when that differs from the one in use. A row out of the layout measures 0, which says nothing. */
+function fitRows(
+  row: Element,
+  height: ReturnType<typeof rowHeight>,
+  virtualizer: Virtualizer<HTMLElement, HTMLLIElement>
+) {
+  if (
+    !(row instanceof HTMLElement) ||
+    row.offsetHeight === 0 ||
+    row.offsetHeight === height.get()
+  ) {
     return;
   }
 
-  event.preventDefault();
-  buttons[Math.max(0, Math.min(buttons.length - 1, position))]?.focus();
+  height.set(row.offsetHeight);
+  virtualizer.measure();
 }
 
-/** Focuses the row of the note that shows, or the first row, as a mode arrives. With no row to focus the content takes the focus itself, so Escape still closes the browser. */
-function focusRow(content: HTMLDivElement | null) {
-  (
-    content?.querySelector<HTMLElement>("[aria-current=page]") ??
-    content?.querySelector<HTMLElement>("[data-slot=sidebar-menu-button]") ??
-    content
-  )?.focus();
+interface RowWindow {
+  focus: ReturnType<typeof rowFocus>;
+  height: ReturnType<typeof rowHeight>;
+  items: VirtualItem[];
+  /** Watches the built rows, since a pointer that turns coarse resizes them with no render. */
+  observer: ResizeObserver;
+  rows: Row[];
+  total: number;
+  virtualizer: Virtualizer<HTMLElement, HTMLLIElement>;
 }
 
-/** Keeps the focus on a row as rows come and go. A row that arrives while the content holds the focus takes it, and a focused row that leaves hands it back to the content, so Escape and the arrow keys still work. Focus anywhere else stays where it is. */
-function keepRowFocus(button: HTMLButtonElement | null) {
-  const content = button?.closest<HTMLDivElement>(
-    "[data-slot=sidebar-content]"
-  );
+/**
+ * Which rows sit near the viewport, and how tall the list is drawn.
+ *
+ * The core virtualizer rather than its React hook: the hook answers with
+ * methods the React Compiler cannot memoize, so it bails out of any component
+ * calling it. Reading the window into state on each change keeps the render a
+ * function of state, which the compiler can follow. The window carries the
+ * rows its items index, so a render never pairs a new list with an old window.
+ */
+function useRowWindow(viewport: HTMLElement | null, rows: Row[]) {
+  const [window, setWindow] = useState<RowWindow>(() => {
+    const height = rowHeight();
 
-  if (
-    content !== null &&
-    content !== undefined &&
-    document.activeElement === content
-  ) {
-    focusRow(content);
+    const virtualizer = new Virtualizer<HTMLElement, HTMLLIElement>({
+      count: 0,
+      estimateSize: () => height.get(),
+      getScrollElement: () => viewport,
+      observeElementOffset,
+      observeElementRect,
+      overscan: 10,
+      paddingEnd: LIST_PADDING_PX,
+      paddingStart: LIST_PADDING_PX,
+      scrollToFn: elementScroll,
+    });
+
+    return {
+      focus: rowFocus(),
+      height,
+      items: [],
+      observer: new ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          fitRows(target, height, virtualizer);
+        }
+      }),
+      rows: [],
+      total: 0,
+      virtualizer,
+    };
+  });
+
+  const { focus, height, observer, virtualizer } = window;
+
+  // `measure` is the one call that pushes a fresh window without a scroll.
+  useLayoutEffect(() => {
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      count: rows.length,
+      getScrollElement: () => viewport,
+      onChange: (instance) => {
+        setWindow((last) => ({
+          ...last,
+          items: instance.getVirtualItems(),
+          rows,
+          total: instance.getTotalSize(),
+        }));
+      },
+      rangeExtractor: keepFocused(rows, focus),
+    });
+    virtualizer._willUpdate();
+    virtualizer.measure();
+  }, [focus, rows, viewport, virtualizer]);
+
+  useEffect(() => virtualizer._didMount(), [virtualizer]);
+
+  /** Fits every row to a built row's height as it mounts, and again whenever it resizes. */
+  const measureRow = (row: HTMLLIElement | null) => {
+    if (row !== null) {
+      fitRows(row, height, virtualizer);
+      observer.observe(row);
+    }
+
+    return () => {
+      if (row !== null) {
+        observer.unobserve(row);
+      }
+    };
+  };
+
+  return { ...window, measureRow };
+}
+
+/** A row's icon, name and mark: a note's title and pin, or a branch's label and count. */
+function RowLabel({ node, open }: { node: TreeNode; open: boolean }) {
+  if (node.kind === "note") {
+    return (
+      <>
+        <FileTextIcon className="text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{node.note.title}</span>
+        {node.note.pinned && node.showPin ? (
+          <PinIcon aria-label="pinned" className="text-muted-foreground" />
+        ) : null}
+      </>
+    );
   }
 
+  const Icon = open && node.OpenIcon !== undefined ? node.OpenIcon : node.Icon;
+
+  return (
+    <>
+      <Icon className="text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">{node.label}</span>
+      {node.count === 0 ? null : (
+        <SidebarMenuBadge>{node.count}</SidebarMenuBadge>
+      )}
+    </>
+  );
+}
+
+/** Focuses the content as a mode arrives, for its rows to take. With no row to take it the content keeps the focus, so Escape still closes the browser. */
+function focusContent(content: HTMLDivElement | null) {
+  content?.focus();
+}
+
+/** A focused row that leaves hands the focus back to the content, so Escape and the keys still work. */
+function handBack(button: HTMLButtonElement | null) {
   return () => {
+    const content = button?.closest<HTMLElement>("[data-slot=sidebar-content]");
+
     if (
       content === null ||
       content === undefined ||
@@ -142,113 +342,196 @@ function keepRowFocus(button: HTMLButtonElement | null) {
     // The row is still in the document while its ref detaches, so the hand-off waits for the removal.
     queueMicrotask(() => {
       if (content.isConnected && document.activeElement === document.body) {
-        focusRow(content);
+        content.focus();
       }
     });
   };
 }
 
-function NoteRow({
-  depth = 0,
-  note,
-  showPin = true,
-}: {
-  depth?: number;
-  note: NoteMeta;
-  /** Off where every row is pinned, so the mark would tell no row from the next. */
-  showPin?: boolean;
-}) {
-  const { activeId, tabs } = useTabState();
-  const activeTab = tabs.find((tab) => tab.id === activeId);
-  const showing = activeTab?.kind === "note" && activeTab.path === note.path;
-
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        ref={keepRowFocus}
-        aria-current={showing ? "page" : undefined}
-        depth={depth}
-        isActive={showing}
-        onClick={(event) => {
-          event.currentTarget.focus();
-          openSearchResult(note, event.metaKey || event.ctrlKey);
-        }}
-        onKeyDown={moveFocus}
-      >
-        <FileTextIcon className="text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{note.title}</span>
-        {note.pinned && showPin ? (
-          <PinIcon aria-label="pinned" className="text-muted-foreground" />
-        ) : null}
-      </SidebarMenuButton>
-    </SidebarMenuItem>
-  );
-}
-
-/** A row that folds open to show what it holds. */
-function Branch({
-  Icon,
-  OpenIcon = Icon,
-  children,
-  count,
-  depth = 0,
+function Rows({
   label,
   onToggle,
-  open,
+  opened,
+  rows: listed,
+  showing,
 }: {
-  Icon: typeof FileTextIcon;
-  /** The icon while the branch is open, for an icon that can show it. */
-  OpenIcon?: typeof FileTextIcon;
-  children: ReactNode;
-  count: number;
-  depth?: number;
   label: string;
-  onToggle: () => void;
-  open: boolean;
+  onToggle: (key: string) => void;
+  opened: Set<string>;
+  rows: Row[];
+  /** The path of the note that shows, whose row takes the focus as the list arrives. */
+  showing: string | undefined;
 }) {
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+
+  const viewport =
+    list?.closest<HTMLElement>("[data-slot=scroll-area-viewport]") ?? null;
+
+  const { focus, items, measureRow, rows, total, virtualizer } = useRowWindow(
+    viewport,
+    listed
+  );
+
+  /** Keeps a row built wherever the list scrolls, focuses it if it is built already, and scrolls it into view. */
+  const focusRow = (index: number) => {
+    const row = rows[index];
+
+    if (row === undefined) {
+      return;
+    }
+
+    focus.keep(row.key);
+    list
+      ?.querySelector<HTMLButtonElement>(`[data-index="${index}"] > button`)
+      ?.focus({ preventScroll: true });
+    virtualizer.scrollToIndex(index);
+  };
+
+  /** Moves the focus to a row for a key, building the window first so the row exists before the scroll lands. */
+  const moveFocus = (index: number) => {
+    const row = rows[index];
+
+    if (row === undefined) {
+      return;
+    }
+
+    focus.keep(row.key);
+    // The virtualizer caches the built rows on its range and its extractor, so a fresh extractor makes it build the newly kept row.
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      rangeExtractor: keepFocused(rows, focus),
+    });
+    flushSync(() => {
+      virtualizer.measure();
+    });
+    focusRow(index);
+  };
+
+  const arrival = Math.max(
+    0,
+    rows.findIndex(
+      ({ node }) => node.kind === "note" && node.note.path === showing
+    )
+  );
+
+  // The content holds the focus as a mode arrives, after a retry, and once a refresh removes the focused row. Its rows take it from there: a row not built yet is kept, and this effect focuses it on the render that builds it, while the content still holds the focus.
+  useEffect(() => {
+    const content = list?.closest<HTMLElement>("[data-slot=sidebar-content]");
+
+    const arrive = () => {
+      focusRow(arrival);
+    };
+
+    if (content !== null && document.activeElement === content) {
+      arrive();
+    }
+
+    content?.addEventListener("focus", arrive);
+
+    return () => {
+      content?.removeEventListener("focus", arrive);
+    };
+  });
+
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        ref={keepRowFocus}
-        aria-expanded={open}
-        depth={depth}
-        onClick={onToggle}
-        onKeyDown={(event) => {
-          if (
-            event.key === (open ? "ArrowLeft" : "ArrowRight") &&
-            !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
-          ) {
-            event.preventDefault();
-            onToggle();
-          } else {
-            moveFocus(event);
-          }
-        }}
-      >
-        {open ? (
-          <OpenIcon className="text-muted-foreground" />
-        ) : (
-          <Icon className="text-muted-foreground" />
-        )}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {count === 0 ? null : <SidebarMenuBadge>{count}</SidebarMenuBadge>}
-      </SidebarMenuButton>
-      {open ? <SidebarMenu>{children}</SidebarMenu> : null}
-    </SidebarMenuItem>
+    <SidebarMenu
+      aria-label={label}
+      className="relative h-(--list-height)"
+      ref={setList}
+      style={{ "--list-height": `${total}px` }}
+    >
+      {items.map((item) => {
+        const row = rows[item.index];
+
+        if (row === undefined) {
+          return null;
+        }
+
+        const { node } = row;
+        const open = node.kind === "branch" && opened.has(node.key);
+        const current = node.kind === "note" && node.note.path === showing;
+
+        return (
+          <SidebarMenuItem
+            aria-level={row.depth + 1}
+            aria-posinset={row.position}
+            aria-setsize={row.size}
+            data-index={item.index}
+            key={row.key}
+            className="absolute inset-x-0 top-0 translate-y-(--row-start)"
+            ref={measureRow}
+            style={{ "--row-start": `${item.start}px` }}
+          >
+            <SidebarMenuButton
+              ref={handBack}
+              aria-current={current ? "page" : undefined}
+              aria-expanded={node.kind === "branch" ? open : undefined}
+              depth={row.depth}
+              isActive={current}
+              onClick={(event) => {
+                // WebKit does not focus a button on click, and the keys move from the focused row.
+                event.currentTarget.focus();
+
+                if (node.kind === "branch") {
+                  onToggle(node.key);
+
+                  return;
+                }
+
+                openSearchResult(node.note, event.metaKey || event.ctrlKey);
+              }}
+              onFocus={() => {
+                focus.keep(row.key);
+              }}
+              onKeyDown={(event) => {
+                // A modified arrow is a workspace chord, such as stepping between tabs.
+                if (
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                ) {
+                  return;
+                }
+
+                if (
+                  node.kind === "branch" &&
+                  event.key === (open ? "ArrowLeft" : "ArrowRight")
+                ) {
+                  event.preventDefault();
+                  onToggle(node.key);
+
+                  return;
+                }
+
+                const target = rowForKey(
+                  event.key,
+                  item.index,
+                  rows,
+                  row.depth
+                );
+
+                if (target !== undefined) {
+                  event.preventDefault();
+                  moveFocus(target);
+                }
+              }}
+            >
+              <RowLabel node={node} open={open} />
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
   );
 }
 
-const DAY_ICONS: Record<HistoryDay, typeof FileTextIcon> = {
+const DAY_ICONS: Record<HistoryDay, LucideIcon> = {
   older: ArchiveIcon,
   "previous 7 days": CalendarDaysIcon,
   today: ClockIcon,
   yesterday: ClockFadingIcon,
 };
-
-interface Fold {
-  onToggle: (key: string) => void;
-  opened: Set<string>;
-}
 
 interface FolderCount {
   count: number;
@@ -261,43 +544,24 @@ interface Tree {
   notes: Map<string, NoteMeta[]>;
 }
 
-function FolderBranch({
-  depth = 0,
-  fold,
-  folder,
-  tree,
-}: {
-  depth?: number;
-  fold: Fold;
-  folder: FolderCount;
-  tree: Tree;
-}) {
-  return (
-    <Branch
-      Icon={FolderIcon}
-      OpenIcon={FolderOpenIcon}
-      count={folder.count}
-      depth={depth}
-      label={folder.folder.slice(folder.folder.lastIndexOf("/") + 1)}
-      onToggle={() => {
-        fold.onToggle(`folder:${folder.folder}`);
-      }}
-      open={fold.opened.has(`folder:${folder.folder}`)}
-    >
-      {tree.folders.get(folder.folder)?.map((child) => (
-        <FolderBranch
-          depth={depth + 1}
-          fold={fold}
-          folder={child}
-          key={child.folder}
-          tree={tree}
-        />
-      ))}
-      {tree.notes.get(folder.folder)?.map((note) => (
-        <NoteRow depth={depth + 1} key={note.path} note={note} />
-      ))}
-    </Branch>
-  );
+/** The subfolders of a folder, then its notes. */
+function folderNodes(tree: Tree, folder: string): TreeNode[] {
+  return [
+    ...(tree.folders.get(folder) ?? []).map((child): TreeNode => ({
+      Icon: FolderIcon,
+      OpenIcon: FolderOpenIcon,
+      children: () => folderNodes(tree, child.folder),
+      count: child.count,
+      key: `folder:${child.folder}`,
+      kind: "branch",
+      label: child.folder.slice(child.folder.lastIndexOf("/") + 1),
+    })),
+    ...(tree.notes.get(folder) ?? []).map((note): TreeNode => ({
+      kind: "note",
+      note,
+      showPin: true,
+    })),
+  ];
 }
 
 function Nothing({ children, title }: { children: ReactNode; title: string }) {
@@ -314,7 +578,17 @@ function Nothing({ children, title }: { children: ReactNode; title: string }) {
   );
 }
 
-function HistoryRows({ fold, notes }: { fold: Fold; notes: NoteMeta[] }) {
+function HistoryRows({
+  notes,
+  onToggle,
+  opened,
+  showing,
+}: {
+  notes: NoteMeta[];
+  onToggle: (key: string) => void;
+  opened: Set<string>;
+  showing: string | undefined;
+}) {
   const days = notesByDay(notes, useNoteBrowserArrival());
 
   return days.size === 0 ? (
@@ -322,24 +596,28 @@ function HistoryRows({ fold, notes }: { fold: Fold; notes: NoteMeta[] }) {
       Write a note with <Chord hotkey="Mod+N" /> and it shows here.
     </Nothing>
   ) : (
-    <SidebarMenu aria-label="history">
-      {[...days].map(([day, saved]) => (
-        <Branch
-          Icon={DAY_ICONS[day]}
-          count={saved.length}
-          key={day}
-          label={day}
-          onToggle={() => {
-            fold.onToggle(`day:${day}`);
-          }}
-          open={fold.opened.has(`day:${day}`)}
-        >
-          {saved.map((note) => (
-            <NoteRow depth={1} key={note.path} note={note} />
-          ))}
-        </Branch>
-      ))}
-    </SidebarMenu>
+    <Rows
+      label="history"
+      onToggle={onToggle}
+      opened={opened}
+      rows={rowsOf(
+        [...days].map(([day, saved]) => ({
+          Icon: DAY_ICONS[day],
+          children: () =>
+            saved.map((note) => ({
+              kind: "note",
+              note,
+              showPin: true,
+            })),
+          count: saved.length,
+          key: `day:${day}`,
+          kind: "branch",
+          label: day,
+        })),
+        opened
+      )}
+      showing={showing}
+    />
   );
 }
 
@@ -361,14 +639,15 @@ function Browser() {
   const status = useQuery({ ...indexStatusQuery, enabled: open });
 
   const showing = tabs.find((tab) => tab.id === activeId);
+  const showingPath = showing?.kind === "note" ? showing.path : undefined;
 
   // Opened as a mode arrives, so the tree opens on the note that shows.
   const showingFolders =
-    showing?.kind === "note"
-      ? folderChain(
-          showing.path.slice(0, Math.max(0, showing.path.lastIndexOf("/")))
-        ).map((folder) => `folder:${folder}`)
-      : [];
+    showingPath === undefined
+      ? []
+      : folderChain(
+          showingPath.slice(0, Math.max(0, showingPath.lastIndexOf("/")))
+        ).map((folder) => `folder:${folder}`);
 
   const [opened, setOpened] = useState(
     () => new Set([...showingFolders, "day:today", "day:yesterday"])
@@ -389,20 +668,29 @@ function Browser() {
   const reads = mode === "folders" ? [library, known] : [library];
   const failure = reads.find((read) => read.isLoadingError);
 
-  const fold: Fold = {
-    onToggle: (key) => {
-      setOpened((keys) => {
-        const next = new Set(keys);
+  const toggle = (key: string) => {
+    setOpened((keys) => {
+      const next = new Set(keys);
 
-        if (!next.delete(key)) {
-          next.add(key);
-        }
+      if (!next.delete(key)) {
+        next.add(key);
+      }
 
-        return next;
-      });
-    },
-    opened,
+      return next;
+    });
   };
+
+  function rows(label: string, nodes: TreeNode[]) {
+    return (
+      <Rows
+        label={label}
+        onToggle={toggle}
+        opened={opened}
+        rows={rowsOf(nodes, opened)}
+        showing={showingPath}
+      />
+    );
+  }
 
   function rowsFor(unsorted: NoteMeta[], knownFolders: string[]) {
     const listed = unsorted.toSorted(
@@ -425,19 +713,7 @@ function Browser() {
           Write a note with <Chord hotkey="Mod+N" /> and it shows here.
         </Nothing>
       ) : (
-        <SidebarMenu aria-label="folders">
-          {tree.folders.get("")?.map((folder) => (
-            <FolderBranch
-              fold={fold}
-              folder={folder}
-              key={folder.folder}
-              tree={tree}
-            />
-          ))}
-          {tree.notes.get("")?.map((note) => (
-            <NoteRow key={note.path} note={note} />
-          ))}
-        </SidebarMenu>
+        rows("folders", folderNodes(tree, ""))
       );
     }
 
@@ -458,29 +734,34 @@ function Browser() {
           Tag a note with <Chord hotkey="Mod+Shift+Y" /> and it shows here.
         </Nothing>
       ) : (
-        <SidebarMenu aria-label="tags">
-          {tags.map(([tag, tagged]) => (
-            <Branch
-              Icon={HashIcon}
-              count={tagged.length}
-              key={tag}
-              label={tag}
-              onToggle={() => {
-                fold.onToggle(`tag:${tag}`);
-              }}
-              open={opened.has(`tag:${tag}`)}
-            >
-              {tagged.map(({ note }) => (
-                <NoteRow depth={1} key={note.path} note={note} />
-              ))}
-            </Branch>
-          ))}
-        </SidebarMenu>
+        rows(
+          "tags",
+          tags.map(([tag, tagged]) => ({
+            Icon: HashIcon,
+            children: () =>
+              tagged.map(({ note }) => ({
+                kind: "note",
+                note,
+                showPin: true,
+              })),
+            count: tagged.length,
+            key: `tag:${tag}`,
+            kind: "branch",
+            label: tag,
+          }))
+        )
       );
     }
 
     if (mode === "history") {
-      return <HistoryRows fold={fold} notes={listed} />;
+      return (
+        <HistoryRows
+          notes={listed}
+          onToggle={toggle}
+          opened={opened}
+          showing={showingPath}
+        />
+      );
     }
 
     const pinned = listed.filter((note) => note.pinned);
@@ -490,11 +771,10 @@ function Browser() {
         Pin a note with <Chord hotkey="Mod+Shift+D" /> and it shows here.
       </Nothing>
     ) : (
-      <SidebarMenu aria-label="pinned notes">
-        {pinned.map((note) => (
-          <NoteRow key={note.path} note={note} showPin={false} />
-        ))}
-      </SidebarMenu>
+      rows(
+        "pinned notes",
+        pinned.map((note) => ({ kind: "note", note, showPin: false }))
+      )
     );
   }
 
@@ -514,7 +794,7 @@ function Browser() {
         <SidebarContent
           // A new key remounts the content, which takes the focus as a mode arrives.
           key={mode}
-          ref={focusRow}
+          ref={focusContent}
           tabIndex={-1}
         >
           {failure === undefined ? null : (
@@ -551,7 +831,7 @@ function Browser() {
           ) : null}
           {notes === undefined || folderNames === undefined ? null : (
             <ScrollArea className="min-h-0 flex-1">
-              <div className="py-1">{rowsFor(notes, folderNames)}</div>
+              {rowsFor(notes, folderNames)}
             </ScrollArea>
           )}
         </SidebarContent>

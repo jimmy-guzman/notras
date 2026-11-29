@@ -1132,6 +1132,15 @@ describe("layout", () => {
         })
       );
       mockWindows("main");
+      // happy-dom lays nothing out, and the note browser's row window draws
+      // nothing into a viewport of no height, so the geometry is stubbed at
+      // the DOM boundary.
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        600
+      );
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
       mockIPC(
         (command, args) => {
           if (command === "classify_open_paths") {
