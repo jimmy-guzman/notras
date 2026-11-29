@@ -488,7 +488,7 @@ fn watch_error(error: notify::Error) -> CommandError {
         notify::ErrorKind::PathNotFound => "The folder no longer exists".into(),
         notify::ErrorKind::WatchNotFound => "The folder is no longer being watched".into(),
         notify::ErrorKind::MaxFilesWatch => "The system's file watch limit has been reached".into(),
-        notify::ErrorKind::InvalidConfig(_) | notify::ErrorKind::Generic(_) => {
+        _ => {
             log::error!("unexpected folder watcher failure: {error}");
             "An unexpected error".into()
         }
