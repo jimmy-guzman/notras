@@ -572,6 +572,101 @@ describe("note browser", () => {
     );
   });
 
+  it("should lay the rows out again when they resize with no render, as when the pointer turns coarse", async () => {
+    // The test DOM never reports a resize, so the observer is faked at the DOM boundary and fired by hand.
+    const observers: {
+      notify: ResizeObserverCallback;
+      observer: ResizeObserver;
+      targets: Set<Element>;
+    }[] = [];
+
+    vi.stubGlobal(
+      "ResizeObserver",
+      class FakeResizeObserver {
+        readonly targets = new Set<Element>();
+
+        constructor(notify: ResizeObserverCallback) {
+          observers.push({ notify, observer: this, targets: this.targets });
+        }
+
+        disconnect() {
+          this.targets.clear();
+        }
+
+        observe(target: Element) {
+          this.targets.add(target);
+        }
+
+        unobserve(target: Element) {
+          this.targets.delete(target);
+        }
+      }
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const user = mount(() =>
+      Array.from({ length: 8 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await browser.findByRole("button", { name: "Note 0" });
+
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+    act(() => {
+      for (const { notify, observer, targets } of observers) {
+        const rows = [...targets].filter((target) =>
+          target.matches("li[data-index]")
+        );
+
+        if (rows.length > 0) {
+          notify(
+            rows.map((target) => ({
+              borderBoxSize: [],
+              contentBoxSize: [],
+              contentRect: target.getBoundingClientRect(),
+              devicePixelContentBoxSize: [],
+              target,
+            })),
+            observer
+          );
+        }
+      }
+    });
+
+    expect(
+      browser
+        .getAllByRole("listitem")
+        .map((item) => item.style.getPropertyValue("--row-start"))
+    ).toStrictEqual([
+      "4px",
+      "48px",
+      "92px",
+      "136px",
+      "180px",
+      "224px",
+      "268px",
+      "312px",
+    ]);
+  });
+
   it("should keep rows apart at their measured height as the focus moves", async () => {
     const user = mount(() =>
       Array.from({ length: 8 }, (_, index) => ({

@@ -184,10 +184,30 @@ function rowHeight() {
   };
 }
 
+/** Lays every row out at a row's height when that differs from the one in use. A row out of the layout measures 0, which says nothing. */
+function fitRows(
+  row: Element,
+  height: ReturnType<typeof rowHeight>,
+  virtualizer: Virtualizer<HTMLElement, HTMLLIElement>
+) {
+  if (
+    !(row instanceof HTMLElement) ||
+    row.offsetHeight === 0 ||
+    row.offsetHeight === height.get()
+  ) {
+    return;
+  }
+
+  height.set(row.offsetHeight);
+  virtualizer.measure();
+}
+
 interface RowWindow {
   focus: ReturnType<typeof rowFocus>;
   height: ReturnType<typeof rowHeight>;
   items: VirtualItem[];
+  /** Watches the built rows, since a pointer that turns coarse resizes them with no render. */
+  observer: ResizeObserver;
   rows: Row[];
   total: number;
   virtualizer: Virtualizer<HTMLElement, HTMLLIElement>;
@@ -206,27 +226,34 @@ function useRowWindow(viewport: HTMLElement | null, rows: Row[]) {
   const [window, setWindow] = useState<RowWindow>(() => {
     const height = rowHeight();
 
+    const virtualizer = new Virtualizer<HTMLElement, HTMLLIElement>({
+      count: 0,
+      estimateSize: () => height.get(),
+      getScrollElement: () => viewport,
+      observeElementOffset,
+      observeElementRect,
+      overscan: 10,
+      paddingEnd: LIST_PADDING_PX,
+      paddingStart: LIST_PADDING_PX,
+      scrollToFn: elementScroll,
+    });
+
     return {
       focus: rowFocus(),
       height,
       items: [],
+      observer: new ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          fitRows(target, height, virtualizer);
+        }
+      }),
       rows: [],
       total: 0,
-      virtualizer: new Virtualizer<HTMLElement, HTMLLIElement>({
-        count: 0,
-        estimateSize: () => height.get(),
-        getScrollElement: () => viewport,
-        observeElementOffset,
-        observeElementRect,
-        overscan: 10,
-        paddingEnd: LIST_PADDING_PX,
-        paddingStart: LIST_PADDING_PX,
-        scrollToFn: elementScroll,
-      }),
+      virtualizer,
     };
   });
 
-  const { focus, height, virtualizer } = window;
+  const { focus, height, observer, virtualizer } = window;
 
   // `measure` is the one call that pushes a fresh window without a scroll.
   useLayoutEffect(() => {
@@ -250,18 +277,18 @@ function useRowWindow(viewport: HTMLElement | null, rows: Row[]) {
 
   useEffect(() => virtualizer._didMount(), [virtualizer]);
 
-  /** Lays every row out at a built row's height when that differs from the one in use. A row out of the layout measures 0, which says nothing. */
+  /** Fits every row to a built row's height as it mounts, and again whenever it resizes. */
   const measureRow = (row: HTMLLIElement | null) => {
-    if (
-      row === null ||
-      row.offsetHeight === 0 ||
-      row.offsetHeight === height.get()
-    ) {
-      return;
+    if (row !== null) {
+      fitRows(row, height, virtualizer);
+      observer.observe(row);
     }
 
-    height.set(row.offsetHeight);
-    virtualizer.measure();
+    return () => {
+      if (row !== null) {
+        observer.unobserve(row);
+      }
+    };
   };
 
   return { ...window, measureRow };
