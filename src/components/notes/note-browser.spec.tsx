@@ -527,6 +527,95 @@ describe("note browser", () => {
     expect(tags.getAllByRole("button").length).toBeLessThan(100);
   });
 
+  it("should give each note row its own key when a tag and a file name both hold a bar", async () => {
+    const errors = vi.spyOn(console, "error");
+
+    const user = mount(() => [
+      {
+        createdAt: 0,
+        folder: "",
+        path: "c.md",
+        pinned: false,
+        snippet: null,
+        tags: ["a|b"],
+        title: "C one",
+        updatedAt: 1,
+      },
+      {
+        createdAt: 0,
+        folder: "",
+        path: "b|c.md",
+        pinned: false,
+        snippet: null,
+        tags: ["a"],
+        title: "C two",
+        updatedAt: 1,
+      },
+    ]);
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "browse tags" }));
+    await user.click(await browser.findByRole("button", { name: /^a 1$/u }));
+    await user.click(browser.getByRole("button", { name: /^a\|b 1$/u }));
+
+    expect(browser.getByRole("button", { name: "C one" })).toBeVisible();
+    expect(browser.getByRole("button", { name: "C two" })).toBeVisible();
+    expect(errors.mock.calls.flat().map(String).join("\n")).not.toContain(
+      "same key"
+    );
+  });
+
+  it("should keep rows apart at their measured height as the focus moves", async () => {
+    const user = mount(() =>
+      Array.from({ length: 8 }, (_, index) => ({
+        createdAt: 0,
+        folder: "",
+        path: `${index}.md`,
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: `Note ${index}`,
+        updatedAt: 1,
+      }))
+    );
+
+    // A row on a coarse pointer is 44px tall, against the 28px estimate.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+
+    await user.click(
+      await screen.findByRole("button", { name: "browse notes" })
+    );
+
+    const browser = within(
+      await screen.findByRole("complementary", { name: "browse notes" })
+    );
+
+    await user.click(await browser.findByRole("button", { name: "Note 0" }));
+    await user.keyboard("{ArrowDown}");
+
+    expect(
+      browser
+        .getAllByRole("listitem")
+        .map((item) => item.style.getPropertyValue("--row-start"))
+    ).toStrictEqual([
+      "4px",
+      "48px",
+      "92px",
+      "136px",
+      "180px",
+      "224px",
+      "268px",
+      "312px",
+    ]);
+  });
+
   it("should move to the last and first rows of a long list with End and Home", async () => {
     const user = mount(() =>
       Array.from({ length: 5000 }, (_, index) => ({

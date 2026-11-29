@@ -64,7 +64,7 @@ import {
 
 import { NOTE_BROWSER_BUTTONS } from "./note-browser-buttons";
 
-/** One line at the row's `min-h-7`, the height a row has before it is measured. */
+/** One line at the row's `min-h-7`, the height a row has before one is measured. */
 const ROW_ESTIMATE_PX = 28;
 
 /** The space above the first row and below the last. */
@@ -110,7 +110,11 @@ function rowsOf(
   return nodes.flatMap((node, index) => {
     const row = {
       depth,
-      key: node.kind === "branch" ? node.key : `${parent}|${node.note.path}`,
+      // A tag or a file name can hold any separator, so the pair is encoded whole.
+      key:
+        node.kind === "branch"
+          ? node.key
+          : JSON.stringify([parent, node.note.path]),
       node,
       position: index + 1,
       size: nodes.length,
@@ -168,8 +172,21 @@ function keepFocused(rows: Row[], focus: ReturnType<typeof rowFocus>) {
   };
 }
 
+/** The height every row is laid out at. Each row is one truncated line, so one built row's height is every row's, 44px on a coarse pointer. */
+function rowHeight() {
+  let height = ROW_ESTIMATE_PX;
+
+  return {
+    get: () => height,
+    set: (next: number) => {
+      height = next;
+    },
+  };
+}
+
 interface RowWindow {
   focus: ReturnType<typeof rowFocus>;
+  height: ReturnType<typeof rowHeight>;
   items: VirtualItem[];
   rows: Row[];
   total: number;
@@ -186,25 +203,30 @@ interface RowWindow {
  * rows its items index, so a render never pairs a new list with an old window.
  */
 function useRowWindow(viewport: HTMLElement | null, rows: Row[]) {
-  const [window, setWindow] = useState<RowWindow>(() => ({
-    focus: rowFocus(),
-    items: [],
-    rows: [],
-    total: 0,
-    virtualizer: new Virtualizer<HTMLElement, HTMLLIElement>({
-      count: 0,
-      estimateSize: () => ROW_ESTIMATE_PX,
-      getScrollElement: () => viewport,
-      observeElementOffset,
-      observeElementRect,
-      overscan: 10,
-      paddingEnd: LIST_PADDING_PX,
-      paddingStart: LIST_PADDING_PX,
-      scrollToFn: elementScroll,
-    }),
-  }));
+  const [window, setWindow] = useState<RowWindow>(() => {
+    const height = rowHeight();
 
-  const { focus, virtualizer } = window;
+    return {
+      focus: rowFocus(),
+      height,
+      items: [],
+      rows: [],
+      total: 0,
+      virtualizer: new Virtualizer<HTMLElement, HTMLLIElement>({
+        count: 0,
+        estimateSize: () => height.get(),
+        getScrollElement: () => viewport,
+        observeElementOffset,
+        observeElementRect,
+        overscan: 10,
+        paddingEnd: LIST_PADDING_PX,
+        paddingStart: LIST_PADDING_PX,
+        scrollToFn: elementScroll,
+      }),
+    };
+  });
+
+  const { focus, height, virtualizer } = window;
 
   // `measure` is the one call that pushes a fresh window without a scroll.
   useLayoutEffect(() => {
@@ -228,7 +250,21 @@ function useRowWindow(viewport: HTMLElement | null, rows: Row[]) {
 
   useEffect(() => virtualizer._didMount(), [virtualizer]);
 
-  return window;
+  /** Lays every row out at a built row's height when that differs from the one in use. A row out of the layout measures 0, which says nothing. */
+  const measureRow = (row: HTMLLIElement | null) => {
+    if (
+      row === null ||
+      row.offsetHeight === 0 ||
+      row.offsetHeight === height.get()
+    ) {
+      return;
+    }
+
+    height.set(row.offsetHeight);
+    virtualizer.measure();
+  };
+
+  return { ...window, measureRow };
 }
 
 /** A row's icon, name and mark: a note's title and pin, or a branch's label and count. */
@@ -304,7 +340,7 @@ function Rows({
   const viewport =
     list?.closest<HTMLElement>("[data-slot=scroll-area-viewport]") ?? null;
 
-  const { focus, items, rows, total, virtualizer } = useRowWindow(
+  const { focus, items, measureRow, rows, total, virtualizer } = useRowWindow(
     viewport,
     listed
   );
@@ -396,7 +432,7 @@ function Rows({
             data-index={item.index}
             key={row.key}
             className="absolute inset-x-0 top-0 translate-y-(--row-start)"
-            ref={virtualizer.measureElement}
+            ref={measureRow}
             style={{ "--row-start": `${item.start}px` }}
           >
             <SidebarMenuButton
