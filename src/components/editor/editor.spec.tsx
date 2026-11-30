@@ -26,6 +26,8 @@ import { MarkdownPaste } from "./markdown-paste";
 import { mermaidSettled } from "./mermaid-diagram";
 import { SENTINEL } from "./sentinel";
 
+type OnChange = NonNullable<ComponentProps<typeof Editor>["onChange"]>;
+
 /**
  * Mount the editor and hand back its scroller div, its handle and the TipTap
  * instance TipTap attaches to the surface.
@@ -2548,7 +2550,7 @@ describe("link hover", () => {
 
 describe("document observation", () => {
   it("should not count an edit below an embed alone on the first line as a title edit", async () => {
-    const change = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const change = vi.fn<OnChange>();
 
     const { editor } = await mount({
       initialContent: "![[x]]\n\nsecond",
@@ -4267,7 +4269,7 @@ describe("document selection mapping", () => {
   });
 
   it("should hand the session a selection reader instead of converting on every caret move", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
 
     const onSelect =
       vi.fn<NonNullable<ComponentProps<typeof Editor>["onSelect"]>>();
@@ -4357,7 +4359,7 @@ describe("code block shape", () => {
 describe("editor teardown", () => {
   it("should retain code-block controls through StrictMode replay", async () => {
     const ready = vi.fn<(handle: EditorHandle) => void>();
-    const change = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const change = vi.fn<OnChange>();
     render(
       createElement(
         StrictMode,
@@ -4571,7 +4573,7 @@ describe("caret on mount", () => {
 
 describe("markdown written elsewhere", () => {
   it("should hand the session an edit that leaves the other blocks as written", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
 
     const { editor } = await mount({
       initialContent: "first\n\n* one\n* two\n",
@@ -4586,7 +4588,7 @@ describe("markdown written elsewhere", () => {
   });
 
   it("should keep a replacement as written through a later edit", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
     const { editor, handle } = await mount({ onChange });
 
     act(() => {
@@ -4600,7 +4602,7 @@ describe("markdown written elsewhere", () => {
   });
 
   it("should save a block a replacement left equal the way the replacement wrote it", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
 
     const { editor, handle } = await mount({
       initialContent: "first\n\n* one\n",
@@ -4620,7 +4622,7 @@ describe("markdown written elsewhere", () => {
   });
 
   it("should keep the newline that ends a note on a list after a replacement", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
 
     const { editor, handle } = await mount({
       initialContent: "first\n\nsecond\n",
@@ -5532,7 +5534,7 @@ describe("markdown written elsewhere", () => {
   });
 
   it("should land an edit when the serializer throws while carrying it", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
 
     const { editor } = await mount({
       initialContent: "first\n\n* one\n",
@@ -5564,7 +5566,7 @@ describe("markdown written elsewhere", () => {
   });
 
   it("should keep the other blocks as written when one fails to parse on its own", async () => {
-    const onChange = vi.fn<ComponentProps<typeof Editor>["onChange"]>();
+    const onChange = vi.fn<OnChange>();
     const { editor, handle } = await mount({ onChange });
     const manager = editor.markdown;
 

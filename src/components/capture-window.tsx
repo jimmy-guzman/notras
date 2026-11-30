@@ -16,7 +16,6 @@ import type { Ending, JotContinued } from "@/server/adapters/bindings";
 
 import { Chord } from "./chord";
 import { FindBar } from "./find-bar";
-import { Mark } from "./mark";
 import { Titlebar } from "./titlebar";
 
 async function hideCapture() {
@@ -31,6 +30,28 @@ async function hideCapture() {
   }
 }
 
+async function runReported(task: () => Promise<void>) {
+  try {
+    await task();
+  } catch (error) {
+    toast.add({
+      description: reasonOf(error),
+      title: "could not save the capture",
+      type: "error",
+    });
+  }
+}
+
+const JOT_CHANGED = "The jot changed before it could close";
+
+function reportNewEdits(type: "info" | "warning" = "warning") {
+  toast.add({
+    description: `${JOT_CHANGED}. Save again to capture the updated jot as a new note.`,
+    title: "jot still open",
+    type,
+  });
+}
+
 /**
  * The quick-capture window: a bare editor. Esc, ⌘⏎, the close button and quit
  * save the jot as a new note; empty captures are dropped. ⌘O saves it too and
@@ -41,7 +62,6 @@ export function CaptureWindow() {
   const editorRef = useRef<EditorHandle | null>(null);
   const busyRef = useRef<Promise<void> | null>(null);
   const [session, setSession] = useState(0);
-  const [mood, setMood] = useState<"empty" | "failed" | "written">("empty");
   // oxlint-disable-next-line react/hook-use-state -- a once-built instance has no setter
   const [find] = useState(createFindController);
   const findState = useSelector(find.store);
@@ -51,19 +71,6 @@ export function CaptureWindow() {
     [find, findHandle]
   );
   useHotkey("Mod+F", find.open, { meta: { name: "find in note" } });
-
-  const runReported = async (task: () => Promise<void>) => {
-    try {
-      await task();
-    } catch (error) {
-      setMood("failed");
-      toast.add({
-        description: reasonOf(error),
-        title: "could not save the capture",
-        type: "error",
-      });
-    }
-  };
 
   // Esc, ⌘⏎, ⌘O, close and quit all write the jot, and two overlapping runs would
   // write it twice, with the second copy taking a collision suffix. A quit waits
@@ -81,7 +88,6 @@ export function CaptureWindow() {
   const resetCapture = () => {
     editorRef.current = null;
     find.close();
-    setMood("empty");
     setSession((current) => current + 1);
   };
 
@@ -90,39 +96,38 @@ export function CaptureWindow() {
     await hideCapture();
   };
 
-  const writeJotOrReport = async (content: string) => {
-    try {
-      return await createNote({ content });
-    } catch (error) {
-      setMood("failed");
-      // Keep the jot on screen -- hiding would lose it.
-      toast.add({
-        description: reasonOf(error),
-        title: "could not save the capture",
-        type: "error",
-      });
+  const readJot = () => editorRef.current?.getContent() ?? "";
 
-      return null;
+  const requireUnchangedJot = (content: string) => {
+    if (readJot() !== content) {
+      throw new Error(JOT_CHANGED);
     }
   };
 
   const saveAndHide = async () => {
-    const content = editorRef.current?.getContent() ?? "";
+    const content = readJot();
 
-    if (content.trim() !== "" && (await writeJotOrReport(content)) === null) {
+    if (content.trim() !== "") {
+      await createNote({ content });
+    }
+
+    if (readJot() !== content) {
+      reportNewEdits();
+
       return;
     }
 
     await resetAndHide();
   };
 
-  const handOff = async (jot: JotContinued | null) => {
+  const handOff = async (jot: JotContinued | null, content: string) => {
     try {
       await commands.continueJot(jot);
     } catch (error) {
-      // The toast lives in this window, so it stays up. A later esc must not
-      // write a saved jot twice.
-      resetCapture();
+      if (readJot() === content) {
+        resetCapture();
+      }
+
       toast.add({
         description: reasonOf(error),
         title: "could not open notras",
@@ -132,39 +137,55 @@ export function CaptureWindow() {
       return;
     }
 
+    if (readJot() !== content) {
+      reportNewEdits(jot === null ? "info" : "warning");
+
+      return;
+    }
+
     await resetAndHide();
   };
 
   const saveAndContinue = async () => {
     const handle = editorRef.current;
-    const content = handle?.getContent() ?? "";
+    const content = readJot();
 
     if (handle === null || content.trim() === "") {
-      await handOff(null);
+      await handOff(null, content);
 
       return;
     }
 
     const offset = handle.getCaretSourceOffset();
     const caret = offset === -1 ? content.length : offset;
-    const note = await writeJotOrReport(content);
+    const note = await createNote({ content });
 
-    if (note !== null) {
-      await handOff({ caret, path: note.path });
+    if (readJot() !== content) {
+      reportNewEdits();
+
+      return;
     }
+
+    await handOff({ caret, path: note.path }, content);
   };
 
   const saveAndQuit = async (ending: Ending) => {
+    let hideStarted = false;
+
     try {
-      const content = editorRef.current?.getContent() ?? "";
+      const content = readJot();
 
       if (content.trim() !== "") {
         await createNote({ content });
       }
+
+      requireUnchangedJot(content);
+      hideStarted = true;
+      await hideCapture();
+      requireUnchangedJot(content);
     } catch (error) {
       const reason = reasonOf(error);
 
-      setMood("failed");
       toast.add(
         ending === "restart"
           ? {
@@ -194,12 +215,26 @@ export function CaptureWindow() {
         });
       }
 
+      if (hideStarted) {
+        try {
+          const window = getCurrentWindow();
+          await window.show();
+          await window.setFocus();
+        } catch (showError) {
+          toast.add({
+            description: reasonOf(showError),
+            title: "could not show the capture",
+            type: "error",
+          });
+        }
+      }
+
       return;
     }
 
-    // Another window can still call the quit off, and a jot left on screen
-    // would then be written a second time.
-    await resetAndHide();
+    // Another window can still cancel quit. Clear the saved jot so it cannot
+    // be written twice.
+    resetCapture();
 
     // The jot landed and Rust's backstop ends the app either way, so an answer
     // it cannot hear is still safe.
@@ -278,29 +313,17 @@ export function CaptureWindow() {
           focusOnMount
           initialContent=""
           key={session}
-          onChange={(content) => {
-            setMood(content.trim() === "" ? "empty" : "written");
-          }}
           onReady={attachEditor}
           placeholderText="jot it down…"
         />
         <FindBar controller={find} />
       </div>
-      {/* px-4 puts the mark under the traffic lights, which sit 16px in. */}
-      <footer className="text-muted-foreground flex h-8 shrink-0 items-center justify-between px-4 py-1 text-xs">
-        <Mark
-          blinking={mood === "empty"}
-          expression={mood === "failed" ? "meh" : "awake"}
-          muted
-          size={16}
-        />
-        <span className="flex items-center gap-3">
-          <span className="flex items-center gap-1">
-            <Chord hotkey="Escape" /> saves note
-          </span>
-          <span className="flex items-center gap-1">
-            <Chord hotkey="Mod+O" /> continues in notras
-          </span>
+      <footer className="text-muted-foreground flex h-8 shrink-0 items-center justify-end gap-3 px-4 py-1 text-xs">
+        <span className="flex items-center gap-1">
+          <Chord hotkey="Escape" /> saves note
+        </span>
+        <span className="flex items-center gap-1">
+          <Chord hotkey="Mod+O" /> opens notras
         </span>
       </footer>
       {/* This window bypasses the router, so it needs its own Toaster. */}
