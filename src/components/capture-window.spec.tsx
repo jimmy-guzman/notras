@@ -62,9 +62,7 @@ describe("capture window", () => {
         await waitFor(() => {
           expect(hides).toHaveLength(1);
         });
-        await user.keyboard(
-          "{Escape}{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}"
-        );
+        await user.keyboard("{Escape}{Control>}{Enter}{/Control}");
         expect(hides).toHaveLength(1);
         expect(writes).toHaveLength(1);
         await act(async () => {
@@ -86,6 +84,138 @@ describe("capture window", () => {
           expect(hides).toHaveLength(2);
         });
         expect(writes).toHaveLength(1);
+      }
+    );
+
+    it.each(["save", "open"] as const)(
+      "should reveal and retain edits made during native hide after %s",
+      async (action) => {
+        const user = userEvent.setup();
+        const hidden = Promise.withResolvers<null>();
+        const calls: string[] = [];
+        mockIPC(async (command) => {
+          calls.push(command);
+
+          if (command === "create_note") {
+            return { path: "jot.md", updatedAt: 1, warnings: [] };
+          }
+
+          if (command === "plugin:window|hide") {
+            return await hidden.promise;
+          }
+
+          return null;
+        });
+        const editor = await mountCapture();
+        act(() => {
+          editor.commands.insertContent("first thought");
+        });
+        await user.keyboard(
+          action === "open" ? "{Control>}o{/Control}" : "{Escape}"
+        );
+        await waitFor(() => {
+          expect(calls).toContain("plugin:window|hide");
+        });
+        await act(async () => {
+          await user.keyboard(" and more");
+        });
+        await act(async () => {
+          hidden.resolve(null);
+
+          await hidden.promise;
+        });
+        await waitFor(() => {
+          expect(calls.slice(-3)).toStrictEqual([
+            "plugin:window|hide",
+            "plugin:window|show",
+            "plugin:window|set_focus",
+          ]);
+        });
+        expect(document.querySelector(".ProseMirror")).toHaveTextContent(
+          "first thought and more"
+        );
+        expect(
+          calls.filter((command) => command === "create_note")
+        ).toHaveLength(1);
+      }
+    );
+
+    it.each(["save", "open", "quit"] as const)(
+      "should keep edits entered during %s and save the updated jot on retry",
+      async (action) => {
+        const user = userEvent.setup();
+
+        const written = Promise.withResolvers<{
+          path: string;
+          updatedAt: number;
+          warnings: never[];
+        }>();
+
+        const calls: string[] = [];
+        const writes: string[] = [];
+        mockIPC(
+          async (command, args) => {
+            calls.push(command);
+
+            if (command === "create_note") {
+              const { options } = parse(
+                object({ options: object({ content: string() }) }),
+                args
+              );
+
+              writes.push(options.content);
+
+              return writes.length === 1
+                ? await written.promise
+                : { path: "jot-2.md", updatedAt: 2, warnings: [] };
+            }
+
+            return null;
+          },
+          { shouldMockEvents: true }
+        );
+        const editor = await mountCapture();
+        act(() => {
+          editor.commands.insertContent("first thought");
+        });
+
+        await (action === "quit"
+          ? emit("app-quit", { ending: "exit" })
+          : user.keyboard(
+              action === "open" ? "{Control>}o{/Control}" : "{Escape}"
+            ));
+
+        await waitFor(() => {
+          expect(writes).toStrictEqual(["first thought"]);
+        });
+        act(() => {
+          editor.commands.insertContent(" and more");
+        });
+        await act(async () => {
+          written.resolve({ path: "jot.md", updatedAt: 1, warnings: [] });
+
+          await written.promise;
+        });
+        await waitFor(() => {
+          expect(document.body).toHaveTextContent(
+            "The jot changed before it could close"
+          );
+        });
+        expect(document.querySelector(".ProseMirror")).toHaveTextContent(
+          "first thought and more"
+        );
+        expect(calls).not.toContain("plugin:window|hide");
+        expect(calls).not.toContain("continue_jot");
+        expect(calls.includes("cancel_quit")).toBe(action === "quit");
+
+        await user.keyboard("{Escape}");
+        await waitFor(() => {
+          expect(calls).toContain("plugin:window|hide");
+        });
+        expect(writes).toStrictEqual([
+          "first thought",
+          "first thought and more",
+        ]);
       }
     );
 
@@ -291,6 +421,65 @@ describe("capture window", () => {
         ]);
         expect(document.querySelector(".ProseMirror")?.textContent).toBe("");
       });
+    });
+
+    it("should cancel quit and reveal the jot when edits arrive during native hide", async () => {
+      const hidden = Promise.withResolvers<null>();
+      const calls: string[] = [];
+      const writes: string[] = [];
+      mockIPC(
+        async (command, args) => {
+          calls.push(command);
+
+          if (command === "create_note") {
+            const { options } = parse(
+              object({ options: object({ content: string() }) }),
+              args
+            );
+
+            writes.push(options.content);
+
+            return { path: "jot.md", updatedAt: 1, warnings: [] };
+          }
+
+          if (command === "plugin:window|hide") {
+            return await hidden.promise;
+          }
+
+          return null;
+        },
+        { shouldMockEvents: true }
+      );
+      const editor = await mountCapture();
+      act(() => {
+        editor.commands.insertContent("first thought");
+      });
+      await emit("app-quit", { ending: "exit" });
+      await waitFor(() => {
+        expect(calls).toStrictEqual(["create_note", "plugin:window|hide"]);
+      });
+      const user = userEvent.setup();
+      await act(async () => {
+        await user.keyboard(" and more");
+      });
+      await act(async () => {
+        hidden.resolve(null);
+
+        await hidden.promise;
+      });
+      await waitFor(() => {
+        expect(calls).toStrictEqual([
+          "create_note",
+          "plugin:window|hide",
+          "cancel_quit",
+          "plugin:window|show",
+          "plugin:window|set_focus",
+        ]);
+      });
+      expect(document.querySelector(".ProseMirror")).toHaveTextContent(
+        "first thought and more"
+      );
+      expect(writes).toStrictEqual(["first thought"]);
     });
 
     it("should answer a quit without a write when the jot is empty", async () => {
@@ -552,6 +741,62 @@ describe("capture window", () => {
       });
     });
 
+    it.each([false, true])(
+      "should retain edits entered while the main window opens, including failure: %s",
+      async (refused) => {
+        const user = userEvent.setup();
+        const opening = Promise.withResolvers<null>();
+        const calls: string[] = [];
+        mockIPC(async (command) => {
+          calls.push(command);
+
+          if (command === "create_note") {
+            return { path: "jot.md", updatedAt: 1, warnings: [] };
+          }
+
+          if (command === "continue_jot") {
+            return await opening.promise;
+          }
+
+          return null;
+        });
+        const editor = await mountCapture();
+        act(() => {
+          editor.commands.insertContent("one thought");
+        });
+        await user.keyboard("{Control>}o{/Control}");
+        await waitFor(() => {
+          expect(calls).toContain("continue_jot");
+        });
+        act(() => {
+          editor.commands.insertContent(" and another");
+        });
+        await act(async () => {
+          if (refused) {
+            opening.reject({
+              kind: "failed",
+              message: "The main window is unavailable",
+            });
+          } else {
+            opening.resolve(null);
+          }
+
+          await Promise.resolve();
+        });
+        await waitFor(() => {
+          expect(document.body).toHaveTextContent(
+            refused
+              ? "The main window is unavailable"
+              : "The jot changed before it could close"
+          );
+        });
+        expect(document.querySelector(".ProseMirror")).toHaveTextContent(
+          "one thought and another"
+        );
+        expect(calls).not.toContain("plugin:window|hide");
+      }
+    );
+
     it("should go to the main window without a note when the jot is empty", async () => {
       const user = userEvent.setup();
       const calls: { args: unknown; command: string }[] = [];
@@ -765,14 +1010,15 @@ describe("capture window", () => {
       ]);
     });
 
-    it("should show the chord that continues in notras", async () => {
+    it("should show the save and open shortcuts without an icon", async () => {
       mockIPC(() => null);
       await mountCapture();
 
-      const footer = document.querySelector("footer")?.textContent;
+      const footer = document.querySelector("footer");
 
-      expect(footer).toContain("continues in notras");
-      expect(footer).toContain("ctrl+o");
+      expect(footer).toHaveTextContent("esc saves note");
+      expect(footer).toHaveTextContent("ctrl+o opens notras");
+      expect(footer?.querySelector("svg")).toBeNull();
     });
   });
 
@@ -835,57 +1081,6 @@ describe("capture window", () => {
       expect(document.querySelector(".ProseMirror")?.textContent).toContain(
         "first line"
       );
-    });
-  });
-
-  describe("mark", () => {
-    it("should blink while the jot is empty and hold still once it has text", async () => {
-      mockIPC(() => null);
-      const editor = await mountCapture();
-      expect(
-        document.querySelector("footer .mark-blinking")
-      ).toBeInTheDocument();
-      act(() => {
-        editor.commands.insertContent("a thought");
-      });
-      await waitFor(() => {
-        expect(
-          document.querySelector("footer .mark-blinking")
-        ).not.toBeInTheDocument();
-      });
-      expect(document.querySelectorAll("footer circle")).toHaveLength(2);
-    });
-
-    it("should go meh when a save fails and blink again after a discard", async () => {
-      const user = userEvent.setup();
-
-      const refused = vi.fn<() => Promise<never>>().mockRejectedValue({
-        kind: "failed",
-        message: "The disk is full",
-      });
-
-      mockIPC(async (command) => {
-        if (command === "create_note") {
-          return await refused();
-        }
-
-        return null;
-      });
-      const editor = await mountCapture();
-      act(() => {
-        editor.commands.insertContent("keep this thought");
-      });
-      await user.keyboard("{Escape}");
-      await waitFor(() => {
-        expect(document.body.textContent).toContain("The disk is full");
-        expect(document.querySelectorAll("footer circle")).toHaveLength(0);
-      });
-      await user.keyboard("{Control>}{Shift>}{Backspace}{/Shift}{/Control}");
-      await waitFor(() => {
-        expect(
-          document.querySelector("footer .mark-blinking")
-        ).toBeInTheDocument();
-      });
     });
   });
 });

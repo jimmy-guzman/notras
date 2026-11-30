@@ -724,7 +724,7 @@ interface EditorProps {
   initialContent: string;
   /** Opens find on this word at mount. */
   initialFind?: string;
-  onChange: (content: string, edit: DocumentEdit) => void;
+  onChange?: (content: string, edit: DocumentEdit) => void;
   /** Open a file the note links to, relative to the note. */
   onFileLinkClick?: (href: string) => void;
   onHistory?: (direction: "undo" | "redo", execute: boolean) => boolean;
@@ -1432,7 +1432,7 @@ export function Editor(mountProps: EditorProps) {
         transaction.getMeta("preventUpdate") !== true &&
         transactions.some((entry) => entry.docChanged)
       ) {
-        config.onChange(serializeMarkdown(instance), {
+        config.onChange?.(serializeMarkdown(instance), {
           titleEdited: transactions.some(touchesTitle),
         });
       }
