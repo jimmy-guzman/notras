@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.11](https://github.com/jimmy-guzman/notras/compare/v0.12.10...v0.12.11) (2026-11-30)
+
+
+### Features
+
+* **editor:** ✨ color code the moment it is typed ([#533](https://github.com/jimmy-guzman/notras/issues/533)) ([a4e6682](https://github.com/jimmy-guzman/notras/commit/a4e6682cca67c2dbd5dc159da22f1c8885d82b62))
+
+
+### Bug Fixes
+
+* **ui:** 🐛 move the sidebar button to the edge in fullscreen ([#593](https://github.com/jimmy-guzman/notras/issues/593)) ([3308c32](https://github.com/jimmy-guzman/notras/commit/3308c322b7e304a3635bda5547501a9394383e48))
+* **ui:** 🐛 open huge note groups without a stall ([#598](https://github.com/jimmy-guzman/notras/issues/598)) ([b6bca0b](https://github.com/jimmy-guzman/notras/commit/b6bca0b7e533e54d263f4f602a3acf01543be06e))
+* **ui:** 🐛 simplify jot and preserve pending edits ([#602](https://github.com/jimmy-guzman/notras/issues/602)) ([66475ef](https://github.com/jimmy-guzman/notras/commit/66475ef0e05e3de734805fffd1e9ffee8cabbf16))
+
 ## [0.12.10](https://github.com/jimmy-guzman/notras/compare/v0.12.9...v0.12.10) (2026-11-24)
 
 
