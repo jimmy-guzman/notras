@@ -30,6 +30,20 @@ async function hideCapture() {
   }
 }
 
+async function revealCapture() {
+  try {
+    const window = getCurrentWindow();
+    await window.show();
+    await window.setFocus();
+  } catch (error) {
+    toast.add({
+      description: reasonOf(error),
+      title: "could not show the capture",
+      type: "error",
+    });
+  }
+}
+
 async function runReported(task: () => Promise<void>) {
   try {
     await task();
@@ -91,7 +105,7 @@ export function CaptureWindow() {
     setSession((current) => current + 1);
   };
 
-  const resetAndHide = async () => {
+  const discardAndHide = async () => {
     resetCapture();
     await hideCapture();
   };
@@ -104,6 +118,25 @@ export function CaptureWindow() {
     }
   };
 
+  const closeSavedJot = async (content: string, type: "info" | "warning") => {
+    if (readJot() !== content) {
+      reportNewEdits(type);
+
+      return;
+    }
+
+    await hideCapture();
+
+    if (readJot() !== content) {
+      reportNewEdits(type);
+      await revealCapture();
+
+      return;
+    }
+
+    resetCapture();
+  };
+
   const saveAndHide = async () => {
     const content = readJot();
 
@@ -111,13 +144,7 @@ export function CaptureWindow() {
       await createNote({ content });
     }
 
-    if (readJot() !== content) {
-      reportNewEdits();
-
-      return;
-    }
-
-    await resetAndHide();
+    await closeSavedJot(content, content.trim() === "" ? "info" : "warning");
   };
 
   const handOff = async (jot: JotContinued | null, content: string) => {
@@ -137,13 +164,7 @@ export function CaptureWindow() {
       return;
     }
 
-    if (readJot() !== content) {
-      reportNewEdits(jot === null ? "info" : "warning");
-
-      return;
-    }
-
-    await resetAndHide();
+    await closeSavedJot(content, jot === null ? "info" : "warning");
   };
 
   const saveAndContinue = async () => {
@@ -216,17 +237,7 @@ export function CaptureWindow() {
       }
 
       if (hideStarted) {
-        try {
-          const window = getCurrentWindow();
-          await window.show();
-          await window.setFocus();
-        } catch (showError) {
-          toast.add({
-            description: reasonOf(showError),
-            title: "could not show the capture",
-            type: "error",
-          });
-        }
+        await revealCapture();
       }
 
       return;
@@ -289,6 +300,8 @@ export function CaptureWindow() {
         void runAlone(saveAndHide);
       },
       hotkey: "Mod+Enter",
+      // Tiptap uses the same chord for a hard break in the note editor.
+      options: { capture: true },
     },
     {
       callback: () => {
@@ -298,7 +311,7 @@ export function CaptureWindow() {
     },
     {
       callback: () => {
-        void runAlone(resetAndHide);
+        void runAlone(discardAndHide);
       },
       hotkey: "Mod+Shift+Backspace",
       options: { enabled: !findState.open },

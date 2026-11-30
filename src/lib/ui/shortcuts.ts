@@ -12,6 +12,7 @@ import type {
 import { useLayoutEffect, useRef } from "react";
 
 interface ShortcutOptions {
+  capture?: boolean;
   enabled?: boolean;
   meta?: { name?: string };
 }
@@ -23,6 +24,7 @@ interface ShortcutDefinition {
 }
 
 interface Registration {
+  capture: boolean;
   enabled: boolean;
   handle: HotkeyRegistrationHandle;
   name: string | undefined;
@@ -37,7 +39,11 @@ export function useHotkeys(
 
   useLayoutEffect(() => {
     const rows = definitions.map((definition, index) => {
-      const { enabled = true, meta } = {
+      const {
+        capture = false,
+        enabled = true,
+        meta,
+      } = {
         ...commonOptions,
         ...definition.options,
       };
@@ -46,6 +52,7 @@ export function useHotkeys(
 
       return {
         callback: definition.callback,
+        capture,
         enabled,
         hotkey,
         key: `${index}:${hotkey}`,
@@ -62,21 +69,26 @@ export function useHotkeys(
       }
     }
 
-    for (const { callback, enabled, hotkey, key, name } of rows) {
+    for (const { callback, capture, enabled, hotkey, key, name } of rows) {
       const previous = registrations.current.get(key);
-      const options = { enabled, meta: { name } };
+      const options = { capture, enabled, meta: { name } };
 
       if (previous === undefined) {
         const handle = getHotkeyManager().register(hotkey, callback, options);
-        registrations.current.set(key, { enabled, handle, name });
+        registrations.current.set(key, { capture, enabled, handle, name });
       } else {
         previous.handle.callback = callback;
 
         // setOptions publishes even equal values; publishing them here would
         // make a component reading its own bindings keep committing.
-        if (previous.enabled !== enabled || previous.name !== name) {
+        if (
+          previous.capture !== capture ||
+          previous.enabled !== enabled ||
+          previous.name !== name
+        ) {
           previous.handle.setOptions(options);
           registrations.current.set(key, {
+            capture,
             enabled,
             handle: previous.handle,
             name,

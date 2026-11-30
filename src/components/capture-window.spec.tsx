@@ -62,9 +62,7 @@ describe("capture window", () => {
         await waitFor(() => {
           expect(hides).toHaveLength(1);
         });
-        await user.keyboard(
-          "{Escape}{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}"
-        );
+        await user.keyboard("{Escape}{Control>}{Enter}{/Control}");
         expect(hides).toHaveLength(1);
         expect(writes).toHaveLength(1);
         await act(async () => {
@@ -86,6 +84,59 @@ describe("capture window", () => {
           expect(hides).toHaveLength(2);
         });
         expect(writes).toHaveLength(1);
+      }
+    );
+
+    it.each(["save", "open"] as const)(
+      "should reveal and retain edits made during native hide after %s",
+      async (action) => {
+        const user = userEvent.setup();
+        const hidden = Promise.withResolvers<null>();
+        const calls: string[] = [];
+        mockIPC(async (command) => {
+          calls.push(command);
+
+          if (command === "create_note") {
+            return { path: "jot.md", updatedAt: 1, warnings: [] };
+          }
+
+          if (command === "plugin:window|hide") {
+            return await hidden.promise;
+          }
+
+          return null;
+        });
+        const editor = await mountCapture();
+        act(() => {
+          editor.commands.insertContent("first thought");
+        });
+        await user.keyboard(
+          action === "open" ? "{Control>}o{/Control}" : "{Escape}"
+        );
+        await waitFor(() => {
+          expect(calls).toContain("plugin:window|hide");
+        });
+        await act(async () => {
+          await user.keyboard(" and more");
+        });
+        await act(async () => {
+          hidden.resolve(null);
+
+          await hidden.promise;
+        });
+        await waitFor(() => {
+          expect(calls.slice(-3)).toStrictEqual([
+            "plugin:window|hide",
+            "plugin:window|show",
+            "plugin:window|set_focus",
+          ]);
+        });
+        expect(document.querySelector(".ProseMirror")).toHaveTextContent(
+          "first thought and more"
+        );
+        expect(
+          calls.filter((command) => command === "create_note")
+        ).toHaveLength(1);
       }
     );
 
