@@ -32,11 +32,9 @@ async function dismissSearch() {
   }
 }
 
-async function reportSubscriptionFailure(
-  ...subscriptions: Promise<() => void>[]
-) {
+async function reportSubscriptionFailure(subscription: Promise<() => void>) {
   try {
-    await Promise.all(subscriptions);
+    await subscription;
   } catch (error) {
     toast.add({
       description: reasonOf(error),
@@ -46,13 +44,26 @@ async function reportSubscriptionFailure(
   }
 }
 
-function SearchLibrary({ children }: { children: ReactNode }) {
+function SearchLibrary({
+  children,
+  indexRevision,
+}: {
+  children: ReactNode;
+  indexRevision: number;
+}) {
   // A folder-wide change retires the cache even if the folder path comes back.
   // oxlint-disable-next-line react/hook-use-state -- the cache belongs to this mount
   const [client] = useState(createQueryClient);
 
-  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops both listeners once registered
+  const seenRevision = useRef(indexRevision);
+
   useEffect(() => {
+    if (seenRevision.current === indexRevision) {
+      return;
+    }
+
+    seenRevision.current = indexRevision;
+
     async function refreshIndex() {
       // With no cached data, invalidation alone joins the first request.
       await client.cancelQueries(
@@ -65,19 +76,18 @@ function SearchLibrary({ children }: { children: ReactNode }) {
       await client.invalidateQueries({ queryKey: noteQueries.index });
     }
 
-    const notes = events.notesChanged.listen(({ payload }) => {
-      if (payload.paths.length > 0) {
-        void refreshIndex();
-      }
-    });
+    void refreshIndex();
+  }, [client, indexRevision]);
 
+  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
+  useEffect(() => {
     const status = events.indexStatus.listen(({ payload }) => {
       void applyIndexStatus(client, payload);
     });
 
-    void reportSubscriptionFailure(notes, status);
+    void reportSubscriptionFailure(status);
 
-    return disposeLater(notes, status);
+    return disposeLater(status);
   }, [client]);
 
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -86,10 +96,12 @@ function SearchLibrary({ children }: { children: ReactNode }) {
 function SearchPicker({
   checkingDirectory,
   directoryRevision,
+  indexRevision,
   notesDir,
 }: {
   checkingDirectory: boolean;
   directoryRevision: number;
+  indexRevision: number;
   notesDir: string;
 }) {
   const [query, setQuery] = useState("");
@@ -142,7 +154,7 @@ function SearchPicker({
       />
       <CommandList aria-busy={checkingDirectory} ref={list}>
         {checkingDirectory ? null : (
-          <SearchLibrary key={directoryRevision}>
+          <SearchLibrary indexRevision={indexRevision} key={directoryRevision}>
             <PaletteSearch
               cursor={cursor}
               notesDir={notesDir}
@@ -173,6 +185,7 @@ function SearchPicker({
 
 export function SearchWindow() {
   const [directoryRevision, setDirectoryRevision] = useState(0);
+  const [indexRevision, setIndexRevision] = useState(0);
 
   const [subscriptionFailure, setSubscriptionFailure] = useState<{
     error: unknown;
@@ -210,8 +223,14 @@ export function SearchWindow() {
 
       try {
         notes = events.notesChanged.listen(({ payload }) => {
-          if (!disposed && payload.paths.length === 0) {
+          if (disposed) {
+            return;
+          }
+
+          if (payload.paths.length === 0) {
             setDirectoryRevision((revision) => revision + 1);
+          } else {
+            setIndexRevision((revision) => revision + 1);
           }
         });
 
@@ -249,10 +268,14 @@ export function SearchWindow() {
   }, []);
 
   useEffect(() => {
-    if (shell.current && !shell.current.contains(document.activeElement)) {
+    if (
+      !directory.isSuccess &&
+      shell.current &&
+      !shell.current.contains(document.activeElement)
+    ) {
       shell.current.focus();
     }
-  }, []);
+  }, [directory.isSuccess]);
 
   return (
     <Command
@@ -295,6 +318,7 @@ export function SearchWindow() {
         <SearchPicker
           checkingDirectory={directory.isPlaceholderData}
           directoryRevision={directoryRevision}
+          indexRevision={indexRevision}
           key={directory.data}
           notesDir={directory.data}
         />

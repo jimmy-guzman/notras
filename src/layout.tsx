@@ -43,34 +43,33 @@ import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands, events } from "@/server/adapters/bindings";
 import type {
   Ending,
+  JotContinued,
   SearchSelection_Serialize,
 } from "@/server/adapters/bindings";
 
 async function openJot(hostPath: string, caret: number) {
-  try {
-    const [file] = await classifyOpenPaths([hostPath]);
+  const [file] = await classifyOpenPaths([hostPath]);
 
-    if (file?.kind !== "note" && file?.kind !== "external") {
-      throw new Error("The saved file is no longer a Markdown note");
-    }
-
-    const directory = file.kind === "note" ? await getNotesDir() : undefined;
-
-    // Focus may still be in the find bar or browser when the caret is restored.
-    noteFind.dismiss();
-
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-
-    openNoteAtCaret(file.kind, file.path, caret, directory);
-  } catch (error) {
+  if (file?.kind !== "note" && file?.kind !== "external") {
     toast.add({
-      description: reasonOf(error),
+      description: "The saved file is no longer a Markdown note",
       title: "could not open the saved capture",
       type: "error",
     });
+
+    return;
   }
+
+  const directory = file.kind === "note" ? await getNotesDir() : undefined;
+
+  // Focus may still be in the find bar or browser when the caret is restored.
+  noteFind.dismiss();
+
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+
+  openNoteAtCaret(file.kind, file.path, caret, directory);
 }
 
 /**
@@ -106,6 +105,8 @@ function useFullscreenMark() {
 const JOT_DELIVERY_TOAST_ID = "jot-delivery";
 
 function usePendingJots() {
+  const pending = useRef<JotContinued[]>([]);
+
   // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
   useEffect(() => {
     let listening: Promise<() => void> | undefined;
@@ -135,13 +136,22 @@ function usePendingJots() {
             return;
           }
 
-          const jots = await nativeCommand(
-            async () => await commands.takePendingJots()
+          pending.current.push(
+            ...(await nativeCommand(
+              async () => await commands.takePendingJots()
+            ))
           );
 
-          for (const { caret, hostPath } of jots) {
-            // oxlint-disable-next-line eslint/no-await-in-loop, react-doctor/async-await-in-loop -- The last queued jot must become active.
-            await openJot(hostPath, caret);
+          for (;;) {
+            const [jot] = pending.current;
+
+            if (jot === undefined) {
+              break;
+            }
+
+            // oxlint-disable-next-line eslint/no-await-in-loop, react-doctor/async-await-in-loop -- Finish the earlier handoff before activating the next.
+            await openJot(jot.hostPath, jot.caret);
+            pending.current.shift();
           }
         });
 
@@ -193,9 +203,31 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
   const pending = useRef<SearchSelection_Serialize[]>([]);
   // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
   useEffect(() => {
+    let listening: Promise<() => void> | undefined;
+    let disposed = false;
+
     async function drainSearchResults() {
+      if (disposed) {
+        return;
+      }
+
+      let registered = false;
+
       try {
+        listening ??= nativeCommand(
+          async () =>
+            await events.searchResultQueued(getCurrentWindow()).listen(() => {
+              void drainSearchResults();
+            })
+        );
+        await listening;
+        registered = true;
+
         await runLibraryTabOperation(async () => {
+          if (disposed) {
+            return;
+          }
+
           pending.current.push(...(await commands.pendingSearchResults()));
 
           if (pending.current.length === 0) {
@@ -226,8 +258,19 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
 
           pending.current = [];
         });
-        toast.close(SEARCH_DELIVERY_TOAST_ID);
+
+        if (!disposed) {
+          toast.close(SEARCH_DELIVERY_TOAST_ID);
+        }
       } catch (error) {
+        if (disposed) {
+          return;
+        }
+
+        if (!registered) {
+          listening = undefined;
+        }
+
         toast.add({
           actionProps: {
             children: "retry",
@@ -239,32 +282,23 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
           description: reasonOf(error),
           id: SEARCH_DELIVERY_TOAST_ID,
           timeout: 0,
-          title: "could not open search result",
+          title: registered
+            ? "could not open search result"
+            : "could not receive search results",
           type: "error",
         });
       }
     }
 
-    const unlisten = events
-      .searchResultQueued(getCurrentWindow())
-      .listen(() => {
-        void drainSearchResults();
-      });
+    void drainSearchResults();
 
-    void (async () => {
-      try {
-        await unlisten;
-        await drainSearchResults();
-      } catch (error) {
-        toast.add({
-          description: reasonOf(error),
-          title: "could not receive search results",
-          type: "error",
-        });
+    return () => {
+      disposed = true;
+
+      if (listening !== undefined) {
+        disposeLater(listening)();
       }
-    })();
-
-    return disposeLater(unlisten);
+    };
   }, [queryClient, setPaletteOpen]);
 }
 

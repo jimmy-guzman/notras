@@ -981,7 +981,7 @@ mod tests {
         fs::create_dir(&notes).unwrap();
         fs::write(notes.join("plan.md"), "# Plan\nThe itinerary").unwrap();
         let contract = builder();
-        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        let mut context = tauri::generate_context!(test = true);
         let settings = directory.path().join("settings");
         context.config_mut().identifier = settings.to_string_lossy().into();
         let app = tauri::test::mock_builder()
@@ -1006,6 +1006,13 @@ mod tests {
             .build()
             .unwrap();
         contract.mount_events(&app);
+        assert_eq!(
+            invoke(&search, "get_notes_dir", json!({})).unwrap(),
+            json!(notes.canonicalize().unwrap())
+        );
+        invoke(&main, "get_appearance", json!({})).unwrap();
+        assert!(invoke(&search, "get_appearance", json!({})).is_err());
+
         let selection = json!({
             "notes_dir": notes.canonicalize().unwrap(),
             "path": "plan.md",

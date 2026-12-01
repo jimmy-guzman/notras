@@ -4,6 +4,7 @@
   "description": "Capabilities for the floating note search",
   "windows": ["search"],
   "permissions": [
+    "search-commands",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "log:allow-log"

@@ -283,9 +283,26 @@ fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::Comman
 }
 
 fn show_search<R: Runtime>(app: &AppHandle<R>) {
-    if let Err(error) = open_search(app) {
-        log::error!("could not open search: {error}");
-    }
+    let app = app.clone();
+    let open = move || {
+        #[cfg(windows)]
+        let _opening = {
+            static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            OPENING
+                .lock()
+                .expect("search window creation lock poisoned")
+        };
+
+        if let Err(error) = open_search(&app) {
+            log::error!("could not open search: {error}");
+        }
+    };
+
+    // WebView2 creation must wait until the Windows event handler returns.
+    #[cfg(windows)]
+    tauri::async_runtime::spawn_blocking(open);
+    #[cfg(not(windows))]
+    open();
 }
 
 pub(crate) fn index_cache<R: Runtime>(

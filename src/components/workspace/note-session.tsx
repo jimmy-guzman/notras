@@ -979,6 +979,16 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       }
     };
 
+    const setCaret = (offset: number) => {
+      if (persistence.store.state.sourceMode) {
+        sourceRef.current?.setCursorOffset(
+          bodyPrefix(persistence.store.state.content) + offset
+        );
+      } else {
+        editorRef.current?.setCaretSourceOffset(offset);
+      }
+    };
+
     const exportRichPdf = async () => {
       const surface = persistence.store.state.sourceMode
         ? null
@@ -1002,6 +1012,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       focus,
       getCaret,
       insertText,
+      setCaret,
       setSource,
     });
   }, [changePath, graphMode, id, persistence, tab.kind]);
@@ -1118,17 +1129,21 @@ interface NoteSessionProps {
 export function NoteSession({ active, tab }: NoteSessionProps) {
   // A draft opens on nothing. Its first save turns the tab into a note, and
   // the opening query already holds this under the tab's id, so it never reads.
+  const queryClient = useQueryClient();
+
+  const openingQuery = tabOpeningQuery(
+    tab.id,
+    fileKind(tab.kind),
+    tab.path,
+    tab.openingNotesDir
+  );
+
   const {
     data: opened,
     error,
     refetch,
   } = useQuery({
-    ...tabOpeningQuery(
-      tab.id,
-      fileKind(tab.kind),
-      tab.path,
-      tab.openingNotesDir
-    ),
+    ...openingQuery,
     initialData:
       tab.kind === "draft" ? { file: EMPTY_DRAFT, stash: null } : undefined,
   });
@@ -1163,6 +1178,40 @@ export function NoteSession({ active, tab }: NoteSessionProps) {
       closeTab(tab.id);
     }
   }, [gone, tab.id]);
+
+  const openingTarget = useRef({
+    directory: tab.openingNotesDir,
+    path: tab.path,
+  });
+
+  useEffect(() => {
+    const previous = openingTarget.current;
+    openingTarget.current = { directory: tab.openingNotesDir, path: tab.path };
+
+    if (
+      opening &&
+      (previous.path !== tab.path || previous.directory !== tab.openingNotesDir)
+    ) {
+      const restartOpeningRead = async () => {
+        // A read without cached data would otherwise join the obsolete request.
+        await queryClient.cancelQueries(
+          { exact: true, queryKey: openingQuery.queryKey },
+          { silent: true }
+        );
+        // oxlint-disable-next-line react-doctor/query-no-query-in-effect -- The tab keeps its query key across moves, so React Query cannot detect this target change.
+        await refetch();
+      };
+
+      void restartOpeningRead();
+    }
+  }, [
+    opening,
+    openingQuery.queryKey,
+    queryClient,
+    refetch,
+    tab.openingNotesDir,
+    tab.path,
+  ]);
 
   // Until the editor mounts, a change on disk retries the opening read.
   useEffect(

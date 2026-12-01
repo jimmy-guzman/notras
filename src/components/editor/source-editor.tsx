@@ -14,6 +14,7 @@ export interface SourceEditorHandle {
   /** Caret position as a character offset into the raw text. */
   getCursorOffset: () => number;
   insertText: (text: string) => void;
+  setCursorOffset: (offset: number) => void;
 }
 
 interface SourceEditorProps {
@@ -25,6 +26,10 @@ interface SourceEditorProps {
   onOutlineJump?: () => void;
   /** Where the outline draws while the note panel shows it. */
   outlineHost?: HTMLElement | null;
+}
+
+function cursorPosition(editor: Editor, offset: number) {
+  return Math.max(0, Math.min(offset, editor.state.doc.textContent.length)) + 1;
 }
 
 /** Attach a source view to the session's existing text state and history. */
@@ -62,12 +67,7 @@ export function SourceEditor({
       }
 
       chain
-        .setTextSelection(
-          Math.max(
-            0,
-            Math.min(config.initialCursor, editor.state.doc.textContent.length)
-          ) + 1
-        )
+        .setTextSelection(cursorPosition(editor, config.initialCursor))
         .scrollIntoView()
         .run();
       config.onReady?.({
@@ -90,6 +90,13 @@ export function SourceEditor({
         getCursorOffset: () => Math.max(0, editor.state.selection.from - 1),
         insertText: (text) => {
           editor.chain().focus().insertContent(text).run();
+        },
+        setCursorOffset: (offset) => {
+          editor
+            .chain()
+            .setTextSelection(cursorPosition(editor, offset))
+            .scrollIntoView()
+            .run();
         },
       });
 

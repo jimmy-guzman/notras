@@ -66,6 +66,36 @@ function mount(
 }
 
 describe("floating note search", () => {
+  it("should dismiss with Escape after the focused input gives way to a folder error", async () => {
+    let failed = false;
+    let dismissed = false;
+    mount((command): IpcReply => {
+      if (command === "get_notes_dir" && failed) {
+        throw new Error("The folder is unavailable");
+      }
+
+      if (command === "dismiss_search") {
+        dismissed = true;
+
+        return null;
+      }
+
+      return unhandled;
+    });
+
+    expect(
+      await screen.findByRole("combobox", { name: "search notes" })
+    ).toHaveFocus();
+
+    failed = true;
+    await act(async () => {
+      await emit("notes-changed", { paths: [] });
+    });
+    await screen.findByText("could not load notes folder");
+    await userEvent.setup().keyboard("{Escape}");
+    expect(dismissed).toBeTruthy();
+  });
+
   it("should focus search and open a body result with Enter", async () => {
     const opened: InvokeArgs[] = [];
     mount((command, args): IpcReply => {
@@ -129,12 +159,12 @@ describe("floating note search", () => {
   });
 
   it("should show a search failure and retry the same query", async () => {
-    let attempts = 0;
-    mount((command): IpcReply => {
+    const attempts: (InvokeArgs | undefined)[] = [];
+    mount((command, args): IpcReply => {
       if (command === "search_notes") {
-        attempts += 1;
+        attempts.push(args);
 
-        if (attempts === 1) {
+        if (attempts.length === 1) {
           throw new Error("Index unavailable");
         }
 
@@ -149,8 +179,13 @@ describe("floating note search", () => {
     await user.keyboard("itinerary");
     await screen.findByText("could not search notes");
     await user.click(screen.getByRole("button", { name: "retry" }));
+
+    const request = {
+      search: { filters: [], incomplete: false, query: "itinerary" },
+    };
+
     await waitFor(() => {
-      expect(attempts).toBe(2);
+      expect(attempts).toStrictEqual([request, request]);
     });
     expect(await screen.findByText("nothing found")).toBeInTheDocument();
   });
@@ -516,7 +551,7 @@ describe("floating note search", () => {
     expect(
       await screen.findByRole("combobox", { name: "search notes" })
     ).toHaveFocus();
-    expect(registrations).toBeGreaterThan(1);
+    expect(registrations).toBe(2);
     expect(directoryReads).toBe(1);
   });
 

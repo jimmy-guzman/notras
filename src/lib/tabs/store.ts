@@ -45,6 +45,8 @@ export interface TabHandles {
   getCaret: () => number;
   /** Into whichever surface is live, since ⌘E swaps which one owns the caret. */
   insertText: (text: string) => void;
+  /** Set the markdown body offset in a mounted editor. */
+  setCaret?: (offset: number) => void;
   /** Show the source or the note. Switching carries the caret through the editor handle, which only the session holds. */
   setSource: (on: boolean) => void;
 }
@@ -443,8 +445,21 @@ export function openNoteAtCaret(
     tab.openingNotesDir = openingNotesDir;
   }
 
-  restored.set(tab.id, caret);
-  setState(openInList(getTabState(), tab, true));
+  const current = getTabState();
+  const next = openInList(current, tab, true);
+  const editor = handles.get(next.activeId);
+
+  if (editor?.setCaret === undefined) {
+    restored.set(next.activeId, caret);
+  } else {
+    editor.setCaret(caret);
+
+    if (current.activeId === next.activeId) {
+      editor.focus();
+    }
+  }
+
+  setState(next);
   chooseActiveTab();
 }
 

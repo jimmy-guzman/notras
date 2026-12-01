@@ -971,4 +971,210 @@ describe("global search delivery", () => {
     ).toBeVisible();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   });
+
+  it("should retry a drained jot when classification fails", async () => {
+    const jots = [{ caret: 3, hostPath: "/old/jot.md" }];
+    let classifications = 0;
+    mount((command): IpcReply => {
+      if (command === "take_pending_jots") {
+        return jots.splice(0);
+      }
+
+      if (command === "pending_search_results") {
+        return [];
+      }
+
+      if (command === "classify_open_paths") {
+        classifications += 1;
+
+        if (classifications === 1) {
+          throw Object.assign(new Error("Temporary classification error."), {
+            kind: "failed",
+          });
+        }
+
+        return [{ kind: "note", path: "jot.md" }];
+      }
+
+      if (command === "read_note") {
+        return {
+          content: "saved and retried",
+          revision: "saved",
+          updatedAt: 1,
+        };
+      }
+
+      return unhandled;
+    });
+    await screen.findByText("Temporary classification error.");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "retry" }));
+    expect(
+      await screen.findByText("saved and retried", { selector: "p" })
+    ).toBeVisible();
+  });
+
+  it("should retry search listener registration and open the queued result", async () => {
+    let registrations = 0;
+
+    const selections = [
+      { notes_dir: "/old", path: "plan.md", snippet: null, title: "Plan" },
+    ];
+
+    mount((command, args): IpcReply => {
+      if (command === "plugin:event|listen") {
+        if (args && "event" in args && args.event === "search-result-queued") {
+          registrations += 1;
+
+          if (registrations === 1) {
+            throw new Error("The search listener is unavailable");
+          }
+        }
+
+        return null;
+      }
+
+      if (command === "pending_search_results") {
+        return selections.splice(0);
+      }
+
+      if (command === "read_note") {
+        return { content: "# Recovered plan", revision: "r1", updatedAt: 1 };
+      }
+
+      return unhandled;
+    }, false);
+    await screen.findByText("could not receive search results");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "retry" }));
+    expect(
+      await screen.findByText("Recovered plan", { selector: "h1" })
+    ).toBeVisible();
+  });
+
+  it("should restore the caret when a queued jot is already open", async () => {
+    const opens = [{ kind: "note", path: "jot.md" }];
+    const jots: JotContinued[] = [];
+    mount((command): IpcReply => {
+      if (command === "pending_open_files") {
+        return opens.splice(0);
+      }
+
+      if (command === "take_pending_jots") {
+        return jots.splice(0);
+      }
+
+      if (command === "pending_search_results") {
+        return [];
+      }
+
+      if (command === "classify_open_paths") {
+        return [{ kind: "note", path: "jot.md" }];
+      }
+
+      if (command === "read_note") {
+        return {
+          content: "more than one word",
+          revision: "saved",
+          updatedAt: 1,
+        };
+      }
+
+      return unhandled;
+    });
+    await screen.findByText("more than one word", { selector: "p" });
+    const oldId = getTabState().activeId;
+    await act(async () => {
+      jots.push({ caret: 8, hostPath: "/old/jot.md" });
+      await emit("jot-queued");
+    });
+    expect(getTabState().activeId).toBe(oldId);
+    await waitFor(() => {
+      expect(document.getSelection()?.anchorOffset).toBe(8);
+    });
+  });
+
+  it("should restart an opening read when the note stays in the new library", async () => {
+    let installed = "/old";
+    let drains = 0;
+    let oldReads = 0;
+    const updatedReads: (InvokeArgs | undefined)[] = [];
+    const old = Promise.withResolvers<object>();
+    mount((command, args): IpcReply => {
+      if (command === "get_notes_dir") {
+        return installed;
+      }
+
+      if (command === "plugin:dialog|open") {
+        return "/old/nested";
+      }
+
+      if (command === "set_notes_dir") {
+        installed = "/old/nested";
+
+        return {
+          directory: installed,
+          files: [{ kind: "note", path: "plan.md" }],
+        };
+      }
+
+      if (command === "pending_search_results") {
+        drains += 1;
+
+        return drains === 1
+          ? [
+              {
+                notes_dir: "/old",
+                path: "nested/plan.md",
+                snippet: null,
+                title: "Plan",
+              },
+            ]
+          : [];
+      }
+
+      if (command === "read_note") {
+        if (
+          args &&
+          "expectedNotesDir" in args &&
+          args.expectedNotesDir === "/old"
+        ) {
+          oldReads += 1;
+
+          return old.promise;
+        }
+
+        updatedReads.push(args);
+
+        return { content: "# Updated plan", revision: "r1", updatedAt: 1 };
+      }
+
+      return unhandled;
+    });
+    await waitFor(() => {
+      expect(oldReads).toBe(1);
+    });
+    const user = userEvent.setup();
+    await user.keyboard("{Control>},{/Control}");
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByText("notes folder updated");
+    expect(getTabState().tabs[0]).toMatchObject({
+      kind: "note",
+      openingNotesDir: "/old/nested",
+      path: "plan.md",
+    });
+    await user.keyboard("{Escape}");
+    await act(async () => {
+      old.reject({ kind: "failed", message: "The notes folder changed." });
+    });
+    expect(
+      await screen.findByText("Updated plan", { selector: "h1" })
+    ).toBeVisible();
+    expect(updatedReads[0]).toStrictEqual({
+      expectedNotesDir: "/old/nested",
+      path: "plan.md",
+    });
+  });
 });
