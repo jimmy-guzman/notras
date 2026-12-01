@@ -18,7 +18,7 @@ export function Chord({ hotkey }: ChordProps) {
       {formatForDisplay(hotkey, {
         platform,
         separatorToken: platform === "mac" ? "" : "+",
-      }).toLowerCase()}
+      })}
     </Kbd>
   );
 }

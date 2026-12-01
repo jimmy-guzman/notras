@@ -1597,7 +1597,7 @@ describe("layout", () => {
 
     const fade = dialog.animate([{ opacity: 1 }, { opacity: 0 }], 60_000);
 
-    await user.click(screen.getByRole("option", { name: "close tab ctrl+w" }));
+    await user.click(screen.getByRole("option", { name: "close tab Ctrl+W" }));
 
     expect(screen.getByText("pin note")).toBeInTheDocument();
     expect(within(dialog).queryByText("recent")).not.toBeInTheDocument();

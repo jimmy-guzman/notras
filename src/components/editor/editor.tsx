@@ -726,6 +726,8 @@ interface EditorProps {
   initialContent: string;
   /** Opens find on this word at mount. */
   initialFind?: string;
+  /** The id of the element that names the editable surface. */
+  labelledBy: string;
   onChange?: (content: string, edit: DocumentEdit) => void;
   /** Open a file the note links to, relative to the note. */
   onFileLinkClick?: (href: string) => void;
@@ -980,6 +982,7 @@ export function Editor(mountProps: EditorProps) {
     contentType: "markdown",
     editorProps: {
       attributes: {
+        "aria-labelledby": config.labelledBy,
         autocapitalize: "off",
         autocorrect: "off",
         class:

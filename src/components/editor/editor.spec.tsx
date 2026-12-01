@@ -38,6 +38,7 @@ const mount = async (props: Partial<ComponentProps<typeof Editor>>) => {
   const { container: host } = render(
     createElement(Editor, {
       initialContent: "first\n\nsecond",
+      labelledBy: "tab",
       onChange: () => {},
       ...props,
       onReady: (ready) => {
@@ -4366,6 +4367,7 @@ describe("editor teardown", () => {
         null,
         createElement(Editor, {
           initialContent: "# title\n\n```\nconst answer = 42;\n```\n\nafter",
+          labelledBy: "tab",
           onChange: change,
           onReady: ready,
         })
@@ -4509,6 +4511,7 @@ describe("caret on mount", () => {
       createElement(Editor, {
         initialContent: "first\n\nsecond",
         initialFind: "second",
+        labelledBy: "tab",
         onChange: () => {},
         onReady: ready,
       })
@@ -4543,6 +4546,7 @@ describe("caret on mount", () => {
           focusOnMount: true,
           initialCaret: "# title\n\nbo".length,
           initialContent: "# title\n\nbody",
+          labelledBy: "tab",
           onChange: () => {},
           onReady: (ready) => {
             handles.push(ready);

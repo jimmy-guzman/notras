@@ -21,6 +21,8 @@ interface SourceEditorProps {
   editor: Editor;
   focusOnMount?: boolean;
   initialCursor?: number;
+  /** The id of the element that names the editable surface. */
+  labelledBy: string;
   onReady?: (handle: SourceEditorHandle) => void;
   /** After an outline jump. */
   onOutlineJump?: () => void;
@@ -37,12 +39,19 @@ export function SourceEditor({
   editor,
   focusOnMount,
   initialCursor = 0,
+  labelledBy,
   onOutlineJump,
   onReady,
   outlineHost,
 }: SourceEditorProps) {
   // oxlint-disable-next-line react/hook-use-state -- a once-built instance has no setter
-  const [config] = useState(() => ({ focusOnMount, initialCursor, onReady }));
+  const [config] = useState(() => ({
+    focusOnMount,
+    initialCursor,
+    labelledBy,
+    onReady,
+  }));
+
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = host.current;
@@ -52,6 +61,7 @@ export function SourceEditor({
         editorProps: {
           ...editor.options.editorProps,
           attributes: {
+            "aria-labelledby": config.labelledBy,
             autocapitalize: "off",
             autocorrect: "off",
             class: "mx-auto w-full max-w-2xl px-6 py-6 focus:outline-none",

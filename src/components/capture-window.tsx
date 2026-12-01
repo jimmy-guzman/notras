@@ -1,6 +1,6 @@
 import { useSelector } from "@tanstack/react-store";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import type { EditorHandle } from "@/components/editor/editor";
 import { Editor } from "@/components/editor/editor";
@@ -74,6 +74,7 @@ function reportNewEdits(type: "info" | "warning" = "warning") {
  */
 export function CaptureWindow() {
   const editorRef = useRef<EditorHandle | null>(null);
+  const labelId = useId();
   const busyRef = useRef<Promise<void> | null>(null);
   const [session, setSession] = useState(0);
   // oxlint-disable-next-line react/hook-use-state -- a once-built instance has no setter
@@ -334,10 +335,14 @@ export function CaptureWindow() {
     <div className="bg-shell text-foreground flex h-svh flex-col">
       <Titlebar />
       <div className="bg-background relative flex min-h-0 flex-1 flex-col overflow-clip">
+        <h1 className="sr-only" id={labelId}>
+          jot
+        </h1>
         <Editor
           focusOnMount
           initialContent=""
           key={session}
+          labelledBy={labelId}
           onReady={attachEditor}
           placeholderText="jot it down…"
         />
