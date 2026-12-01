@@ -950,6 +950,112 @@ describe("global search delivery", () => {
     });
   });
 
+  it("should place a jot caret in the replacement editor while the external read is pending", async () => {
+    let folder = "/old";
+    let openingExternal = false;
+    let classifications = 0;
+
+    const external = Promise.withResolvers<{
+      content: string;
+      revision: string;
+      updatedAt: number;
+    }>();
+
+    const jots: JotContinued[] = [];
+    const searches: SearchSelection_Serialize[] = [];
+    mount((command, args): IpcReply => {
+      switch (command) {
+        case "classify_open_paths": {
+          classifications += 1;
+
+          return folder === "/old"
+            ? [{ kind: "note", path: "jot.md" }]
+            : [{ kind: "external", path: "/old/jot.md" }];
+        }
+
+        case "get_notes_dir": {
+          return folder;
+        }
+
+        case "pending_search_results": {
+          return searches.splice(0);
+        }
+
+        case "read_external": {
+          openingExternal = true;
+
+          return external.promise;
+        }
+
+        case "read_note": {
+          return {
+            content:
+              args && "path" in args && args.path === "plan.md"
+                ? "a plan in the new folder"
+                : "old jot stays here",
+            revision: folder,
+            updatedAt: 1,
+          };
+        }
+
+        case "take_pending_jots": {
+          return jots.splice(0);
+        }
+
+        default: {
+          return unhandled;
+        }
+      }
+    });
+
+    await screen.findByRole("button", { name: "browse notes" });
+    await act(async () => {
+      jots.push({ caret: 4, hostPath: "/old/jot.md" });
+      await emit("jot-queued");
+    });
+    await waitFor(() => {
+      expect(document.getSelection()?.anchorOffset).toBe(4);
+    });
+    const tabId = getTabState().activeId;
+
+    await act(async () => {
+      folder = "/new";
+      searches.push({
+        notes_dir: "/new",
+        path: "plan.md",
+        snippet: null,
+        title: "Plan",
+      });
+      await emit("search-result-queued");
+    });
+    await screen.findByText("a plan in the new folder", { selector: "p" });
+    await waitFor(() => {
+      expect(openingExternal).toBeTruthy();
+    });
+
+    await act(async () => {
+      jots.push({ caret: 8, hostPath: "/old/jot.md" });
+      await emit("jot-queued");
+    });
+    expect(classifications).toBe(3);
+
+    await act(async () => {
+      external.resolve({
+        content: "old jot stays here",
+        revision: "old",
+        updatedAt: 1,
+      });
+    });
+
+    expect(
+      await screen.findByText("old jot stays here", { selector: "p" })
+    ).toBeVisible();
+    expect(getTabState().activeId).toBe(tabId);
+    await waitFor(() => {
+      expect(document.getSelection()?.anchorOffset).toBe(8);
+    });
+  });
+
   it("should report a saved capture that has no Markdown target", async () => {
     const jots: JotContinued[] = [];
     mount((command): IpcReply => {

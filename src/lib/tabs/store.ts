@@ -229,6 +229,9 @@ function applyTabClassifications(
 
     const caret = handles.get(tab.id)?.getCaret();
 
+    // A kind change remounts the session even though the tab keeps its ID.
+    handles.delete(tab.id);
+
     if (caret !== undefined && caret >= 0) {
       restored.set(tab.id, caret);
     }
