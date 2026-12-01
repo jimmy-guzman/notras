@@ -304,7 +304,11 @@ export function openNoteFind(): void {
  * Opens a search result. A title hit opens the note as it is; a body-only hit
  * runs find on its first matched word.
  */
-export function openSearchResult(note: NoteMeta, inNewTab: boolean): void {
+export function openSearchResult(
+  note: Pick<NoteMeta, "path" | "snippet" | "title">,
+  inNewTab: boolean,
+  openingNotesDir?: string
+): void {
   const titleHit = getSnippetParts(note.title).some((part) => part.match);
 
   const hit =
@@ -312,7 +316,7 @@ export function openSearchResult(note: NoteMeta, inNewTab: boolean): void {
       ? undefined
       : getSnippetParts(note.snippet).find((part) => part.match)?.text;
 
-  openNote(note.path, inNewTab);
+  openNote(note.path, inNewTab, openingNotesDir);
 
   if (hit === undefined) {
     noteFind.dismiss();

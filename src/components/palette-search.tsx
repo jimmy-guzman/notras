@@ -167,6 +167,28 @@ function stopCommandKeys(event: React.KeyboardEvent) {
   }
 }
 
+const RECENT_NOTES_LIMIT = 20;
+
+function refreshRecentNotes(
+  previous: NoteMeta[],
+  current: NoteMeta[],
+  ready: NoteMeta[],
+  showing: string | undefined
+) {
+  const retained = previous.flatMap((note) =>
+    current.filter(
+      (entry) => entry.path === note.path && entry.path !== showing
+    )
+  );
+
+  const retainedPaths = new Set(retained.map(({ path }) => path));
+
+  return [
+    ...retained,
+    ...ready.filter(({ path }) => !retainedPaths.has(path)),
+  ].slice(0, RECENT_NOTES_LIMIT);
+}
+
 function useDisplayedNotes(
   currentNotes: NoteMeta[],
   idle: boolean,
@@ -180,7 +202,7 @@ function useDisplayedNotes(
   const readyNotes = idle
     ? recentNotes(currentNotes, visits)
         .filter((note) => note.path !== showing)
-        .slice(0, 20)
+        .slice(0, RECENT_NOTES_LIMIT)
     : currentNotes;
 
   const [displayed, setDisplayed] = useState({
@@ -206,11 +228,7 @@ function useDisplayedNotes(
   ) {
     const notes =
       idle && displayed.idle && displayed.ready && displayed.from !== NO_NOTES
-        ? displayed.notes.flatMap((previous) =>
-            currentNotes.filter(
-              (note) => note.path === previous.path && note.path !== showing
-            )
-          )
+        ? refreshRecentNotes(displayed.notes, currentNotes, readyNotes, showing)
         : readyNotes;
 
     setDisplayed({
@@ -346,7 +364,7 @@ function useFilterChoices(candidate: ReturnType<typeof searchSuggestion>) {
 
 interface NoteResultsProps {
   candidate: ReturnType<typeof searchSuggestion>;
-  onCreate: () => void;
+  onCreate?: (() => void) | undefined;
   onSelectNote: (note: NoteMeta) => void;
   query: string;
   results: ReturnType<typeof useSearchResults>;
@@ -368,6 +386,7 @@ function NoteResults({
   };
 
   const offerCreate =
+    onCreate !== undefined &&
     !(idle || pending || search.incomplete) &&
     result.isSuccess &&
     search.filters.length === 0 &&
@@ -388,10 +407,18 @@ function NoteResults({
       };
     }
 
+    if (idle) {
+      return {
+        description:
+          onCreate === undefined
+            ? "There are no notes in this folder"
+            : "Create a note with the new note action",
+        title: "nothing found",
+      };
+    }
+
     return {
-      description: idle
-        ? "Create a note with the new note action"
-        : "Try different words or remove a filter",
+      description: "Try different words or remove a filter",
       title: "nothing found",
     };
   })();
@@ -455,7 +482,7 @@ function NoteResults({
 interface PaletteSearchProps {
   cursor?: number;
   notesDir: string;
-  onCreate: () => void;
+  onCreate?: (() => void) | undefined;
   onLoadingChange?: (loading: boolean) => void;
   onQueryChange: (query: string) => void;
   onResultQueryChange?: (query: string) => void;

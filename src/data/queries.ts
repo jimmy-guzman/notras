@@ -132,13 +132,18 @@ export const noteQueries = {
  * that changes kind reads afresh. Outside the notes prefix, so no invalidation
  * re-reads it; the session does that itself.
  */
-export const tabOpeningQuery = (id: string, kind: OpenKind, path: string) =>
+export const tabOpeningQuery = (
+  id: string,
+  kind: OpenKind,
+  path: string,
+  expectedNotesDir?: string
+) =>
   queryOptions({
     // Discarded with the session, so reopening the same tab reads afresh.
     gcTime: 0,
     queryFn: async () => {
       const [file, stash] = await Promise.allSettled([
-        readSessionFile(kind, path),
+        readSessionFile(kind, path, expectedNotesDir),
         readConflictStash(kind, path),
       ]);
 

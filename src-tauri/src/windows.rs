@@ -1,10 +1,13 @@
+use std::sync::Mutex;
+
 use notras_core::CommandError;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 use tauri_specta::Event as _;
 
-use crate::bindings::JotContinued;
+use crate::bindings::{JotContinued, JotQueued, SearchResultQueued};
 use crate::settings::Settings;
+use crate::state::AppState;
 
 /// The scheme the app paints in. `Auto` follows the system.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
@@ -81,15 +84,162 @@ pub fn show_capture<R: Runtime>(app: AppHandle<R>) {
     crate::open_capture(&app);
 }
 
-/// Bring up the main window, and open the jot there when one was saved.
+#[derive(Default)]
+pub(crate) struct PendingJots(Mutex<Vec<JotContinued>>);
+
+/// Bring up the main window and queue a saved jot for it to open.
 #[tauri::command]
 #[specta::specta]
 pub fn continue_jot<R: Runtime>(
     app: AppHandle<R>,
+    pending: State<'_, PendingJots>,
     jot: Option<JotContinued>,
 ) -> Result<(), CommandError> {
     crate::show_main(&app);
-    jot.map_or(Ok(()), |jot| jot.emit(&app).map_err(tauri_error))
+    let Some(jot) = jot else {
+        return Ok(());
+    };
+
+    let mut jots = pending.0.lock().expect("pending jots poisoned");
+    jots.push(jot);
+    if let Err(error) = JotQueued.emit_to(&app, tauri::EventTarget::window("main")) {
+        jots.pop();
+        return Err(tauri_error(error));
+    }
+    Ok(())
+}
+
+/// Drain saved jots even if the main window was still starting at handoff.
+#[tauri::command]
+#[specta::specta]
+pub fn take_pending_jots<R: Runtime>(
+    window: WebviewWindow<R>,
+    pending: State<'_, PendingJots>,
+) -> Result<Vec<JotContinued>, CommandError> {
+    if window.label() != "main" {
+        return Err("Only the main window can receive saved jots".into());
+    }
+    Ok(std::mem::take(
+        &mut *pending.0.lock().expect("pending jots poisoned"),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub(crate) struct SearchOrigin(std::sync::atomic::AtomicI32);
+
+#[cfg(target_os = "macos")]
+impl SearchOrigin {
+    pub(crate) fn record(&self) {
+        use objc2_app_kit::NSWorkspace;
+        use std::sync::atomic::Ordering;
+
+        let pid = NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .map_or(0, |app| app.processIdentifier());
+        self.0.store(pid, Ordering::Relaxed);
+    }
+
+    fn restore(&self) {
+        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+        use std::sync::atomic::Ordering;
+
+        let pid = self.0.swap(0, Ordering::Relaxed);
+        if pid > 0 && pid as u32 != std::process::id() {
+            if let Some(previous) =
+                NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            {
+                previous.activateWithOptions(NSApplicationActivationOptions::empty());
+            }
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn dismiss_search<R: Runtime>(window: WebviewWindow<R>) -> Result<(), CommandError> {
+    if window.label() != "search" {
+        return Err("Only the search window can dismiss search".into());
+    }
+
+    window.close().map_err(tauri_error)?;
+
+    #[cfg(target_os = "macos")]
+    window.state::<SearchOrigin>().restore();
+
+    Ok(())
+}
+
+/// A hit from the picker, scoped to the library that produced it.
+#[derive(Deserialize, Serialize, specta::Type)]
+pub struct SearchSelection {
+    pub notes_dir: String,
+    pub path: String,
+    pub snippet: Option<String>,
+    pub title: String,
+}
+
+#[derive(Default)]
+pub(crate) struct PendingSearchResults(Mutex<Vec<SearchSelection>>);
+
+#[tauri::command]
+#[specta::specta]
+pub fn open_search_result<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, AppState>,
+    pending: State<'_, PendingSearchResults>,
+    selection: SearchSelection,
+) -> Result<(), CommandError> {
+    if window.label() != "search" {
+        return Err("Only the search window can open this result".into());
+    }
+
+    let library = state.library();
+    if library.directory().to_string_lossy() != selection.notes_dir {
+        return Err("The notes folder changed.".into());
+    }
+
+    let main = window
+        .get_webview_window("main")
+        .ok_or(tauri::Error::WindowNotFound)
+        .map_err(tauri_error)?;
+    main.unminimize().map_err(tauri_error)?;
+    main.show().map_err(tauri_error)?;
+
+    let mut selections = pending.0.lock().expect("pending search results poisoned");
+    selections.push(selection);
+    if let Err(error) =
+        SearchResultQueued.emit_to(window.app_handle(), tauri::EventTarget::window("main"))
+    {
+        selections.pop();
+        return Err(tauri_error(error));
+    }
+    drop(selections);
+    drop(library);
+
+    if let Err(error) = main.set_focus() {
+        log::error!("could not focus the search result: {error}");
+    }
+    if let Err(error) = window.close() {
+        log::error!("could not close the search picker: {error}");
+    }
+
+    Ok(())
+}
+
+/// Drain once even if the main webview was loading when the picker submitted.
+#[tauri::command]
+#[specta::specta]
+pub fn pending_search_results<R: Runtime>(
+    window: WebviewWindow<R>,
+    pending: State<'_, PendingSearchResults>,
+) -> Result<Vec<SearchSelection>, CommandError> {
+    if window.label() != "main" {
+        return Err("Only the main window can receive search results".into());
+    }
+    Ok(std::mem::take(
+        &mut *pending.0.lock().expect("pending search results poisoned"),
+    ))
 }
 
 #[tauri::command]

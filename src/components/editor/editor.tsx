@@ -707,6 +707,8 @@ export interface EditorHandle {
   ) => void;
   /** Colors every code block for a print; the returned function windows them again. */
   revealSyntax: () => () => void;
+  /** Move the caret to an offset in the current markdown. */
+  setCaretSourceOffset: (offset: number) => void;
   /** The rendered note, read for a copy and never written. */
   surface: () => HTMLElement;
 }
@@ -1410,6 +1412,22 @@ export function Editor(mountProps: EditorProps) {
           rememberSources(instance.markdown, instance.state.doc, content);
         },
         revealSyntax: () => revealSyntax(instance.view),
+        setCaretSourceOffset: (offset) => {
+          if (instance.isDestroyed) {
+            return;
+          }
+
+          const selection = caretSelection(
+            instance,
+            instance.state.doc,
+            serializeMarkdown(instance),
+            offset
+          );
+
+          instance.view.dispatch(
+            instance.state.tr.setSelection(selection).scrollIntoView()
+          );
+        },
         surface: () => instance.view.dom,
       });
     },

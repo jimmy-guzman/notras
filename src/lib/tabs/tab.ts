@@ -4,6 +4,7 @@ import {
   finite,
   number,
   object,
+  optional,
   picklist,
   pipe,
   record,
@@ -28,6 +29,8 @@ export interface Tab {
    */
   id: string;
   kind: "code" | "csv" | "draft" | "external" | "note";
+  /** Library directory the note's opening read must match. */
+  openingNotesDir?: string | undefined;
   /**
    * The tab that was showing when this one opened beside it, so closing this
    * one returns there. Dropped on restore: a tab that survived a relaunch is
@@ -54,7 +57,9 @@ export interface TabState {
  * anything outside the app can use one.
  */
 export function tabFullPath(tab: Tab, notesDir: string) {
-  return tab.kind === "note" ? `${notesDir}/${tab.path}` : tab.path;
+  return tab.kind === "note"
+    ? `${tab.openingNotesDir ?? notesDir}/${tab.path}`
+    : tab.path;
 }
 
 function indexOfId(tabs: Tab[], id: string) {
@@ -192,6 +197,22 @@ export function closeDrafts(state: TabState): TabState {
   return next;
 }
 
+function classifyTab(tab: Tab, open: PendingOpen, notesDir?: string) {
+  const target = { ...tab, kind: open.kind, path: open.path };
+
+  if (open.kind !== "note") {
+    delete target.openingNotesDir;
+  } else if (tab.openingNotesDir !== undefined && notesDir !== undefined) {
+    target.openingNotesDir = notesDir;
+  }
+
+  return tab.kind === target.kind &&
+    tab.path === target.path &&
+    tab.openingNotesDir === target.openingNotesDir
+    ? tab
+    : target;
+}
+
 /** Turn tab `id` into `open`, collapsing onto the tab already holding that file. */
 export function reclassifyTab(
   state: TabState,
@@ -201,7 +222,13 @@ export function reclassifyTab(
   const index = indexOfId(state.tabs, id);
   const tab = state.tabs[index];
 
-  if (tab === undefined || (tab.kind === open.kind && tab.path === open.path)) {
+  if (tab === undefined) {
+    return state;
+  }
+
+  const target = classifyTab(tab, open);
+
+  if (target === tab) {
     return state;
   }
 
@@ -214,9 +241,48 @@ export function reclassifyTab(
     };
   }
 
+  return { activeId: state.activeId, tabs: state.tabs.with(index, target) };
+}
+
+/** Reclassify the entire open set before resolving conflicts between paths. */
+export function reclassifyTabFiles(
+  state: TabState,
+  classifications: ReadonlyMap<string, PendingOpen>,
+  notesDir: string
+): TabState {
+  const classified = state.tabs.map((tab) => {
+    const target = classifications.get(tab.id);
+
+    return target === undefined ? tab : classifyTab(tab, target, notesDir);
+  });
+
+  if (classified.every((tab, index) => tab === state.tabs[index])) {
+    return state;
+  }
+
+  const files = new Map<string, Tab>();
+
+  for (const [index, tab] of classified.entries()) {
+    if (tab.kind === "draft") {
+      continue;
+    }
+
+    const key = `${tab.kind}:${tab.path}`;
+
+    if (!files.has(key) || tab === state.tabs[index]) {
+      files.set(key, tab);
+    }
+  }
+
+  const active = classified.find((tab) => tab.id === state.activeId);
+  const activeFile = active && files.get(`${active.kind}:${active.path}`);
+
   return {
-    activeId: state.activeId,
-    tabs: state.tabs.with(index, { ...tab, kind: open.kind, path: open.path }),
+    activeId: activeFile?.id ?? state.activeId,
+    tabs: classified.filter(
+      (tab) =>
+        tab.kind === "draft" || files.get(`${tab.kind}:${tab.path}`) === tab
+    ),
   };
 }
 
@@ -318,6 +384,7 @@ export const PersistedTabsSchema = object({
       object({
         id: string(),
         kind: picklist(["code", "csv", "external", "note"]),
+        openingNotesDir: optional(string()),
         path: string(),
       })
     ),

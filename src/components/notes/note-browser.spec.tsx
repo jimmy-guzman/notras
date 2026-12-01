@@ -108,7 +108,13 @@ function mount(
     }
 
     if (
-      ["list_tags", "take_pending_open", "pending_open_files"].includes(command)
+      [
+        "list_tags",
+        "take_pending_jots",
+        "take_pending_open",
+        "pending_open_files",
+        "pending_search_results",
+      ].includes(command)
     ) {
       return [];
     }

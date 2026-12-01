@@ -21,11 +21,22 @@ describe("notes dir", () => {
     it("should complete a library change after the native command succeeds", async () => {
       mockIPC((command, args) => {
         expect(command).toBe("set_notes_dir");
-        expect(args).toStrictEqual({ path: "/other notes" });
+        expect(args).toStrictEqual({
+          openPaths: ["/old/plan.md"],
+          path: "/other notes",
+        });
 
-        return null;
+        return {
+          directory: "/other notes",
+          files: [{ kind: "external", path: "/old/plan.md" }],
+        };
       });
-      await expect(setNotesDir("/other notes")).resolves.toBeUndefined();
+      await expect(
+        setNotesDir("/other notes", ["/old/plan.md"])
+      ).resolves.toStrictEqual({
+        directory: "/other notes",
+        files: [{ kind: "external", path: "/old/plan.md" }],
+      });
     });
 
     it.each([

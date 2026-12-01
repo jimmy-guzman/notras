@@ -4,6 +4,7 @@
   "description": "Capabilities for the main and quick-capture windows",
   "windows": ["main", "capture"],
   "permissions": [
+    "workspace-commands",
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-hide",

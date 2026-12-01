@@ -50,15 +50,21 @@ pub(crate) fn emit_changed<R: Runtime>(app: &AppHandle<R>, generation: u64, path
     });
 }
 
+/// Read a note from the active library. If supplied, the expected directory
+/// must match under the same library guard as the read.
 #[tauri::command]
 #[specta::specta]
 pub async fn read_note<R: Runtime>(
     app: AppHandle<R>,
     path: String,
+    expected_notes_dir: Option<String>,
 ) -> Result<NoteFile, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
         let library = state.library();
+        if expected_notes_dir.is_some_and(|dir| library.directory().to_string_lossy() != dir) {
+            return Err("The notes folder changed.".into());
+        }
         library.read_note(path)
     })
     .await
@@ -235,20 +241,34 @@ pub async fn read_graph<R: Runtime>(
     .await
 }
 
+#[derive(serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedNote {
+    pub host_path: Option<String>,
+    #[serde(flatten)]
+    pub receipt: MutationReceipt,
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn create_note<R: Runtime>(
     app: AppHandle<R>,
     options: CreateNote,
-) -> Result<MutationReceipt, CommandError> {
+) -> Result<CreatedNote, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
         let (result, changed) = state.library.mutate(|library| {
-            let result = library.create_note(&options)?;
-            let paths = vec![result.path.clone()];
-            Ok((result, paths))
+            let receipt = library.create_note(&options)?;
+            let host_path = library
+                .directory()
+                .join(&receipt.path)
+                .into_os_string()
+                .into_string()
+                .ok();
+            let paths = vec![receipt.path.clone()];
+            Ok((CreatedNote { host_path, receipt }, paths))
         })?;
-        emit_warnings(&app, &result.warnings);
+        emit_warnings(&app, &result.receipt.warnings);
         emit_changed(&app, changed.generation, changed.paths);
         Ok(result)
     })
@@ -496,6 +516,19 @@ fn watch_error(error: notify::Error) -> CommandError {
     CommandError::with_source(reason, error)
 }
 
+#[derive(serde::Serialize, specta::Type)]
+pub struct NotesDirChange {
+    pub directory: String,
+    pub files: Vec<PendingOpen>,
+}
+
+fn classify_library_paths(library: &Library, paths: Vec<String>) -> NotesDirChange {
+    NotesDirChange {
+        directory: library.directory().to_string_lossy().into_owned(),
+        files: library.classify_opens(paths),
+    }
+}
+
 /// Switch the library to `path`, running `persist` between preparation and installation.
 ///
 /// The persistence step is injected because it sits inside the window a test has to
@@ -503,8 +536,9 @@ fn watch_error(error: notify::Error) -> CommandError {
 fn switch_notes_dir<R: Runtime>(
     app: &AppHandle<R>,
     path: &str,
+    open_paths: Vec<String>,
     persist: impl FnOnce() -> Result<(), CommandError>,
-) -> Result<(), CommandError> {
+) -> Result<NotesDirChange, CommandError> {
     let state = app.state::<AppState>();
 
     // Switches can run on different blocking workers. Keep their saved setting,
@@ -533,6 +567,11 @@ fn switch_notes_dir<R: Runtime>(
         Some((library, notes_dir, fresh, preparation))
     };
 
+    let change = match &replacement {
+        Some((library, ..)) => classify_library_paths(library, open_paths),
+        None => classify_library_paths(&state.library(), open_paths),
+    };
+
     persist()?;
 
     if let Some((library, notes_dir, fresh, preparation)) = replacement {
@@ -551,16 +590,23 @@ fn switch_notes_dir<R: Runtime>(
         }
         emit_changed(app, generation, vec![]);
     }
-    Ok(())
+    Ok(change)
 }
 
+/// Switch the notes folder and classify open host paths against the installed library.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_notes_dir<R: Runtime>(
     app: AppHandle<R>,
     path: String,
-) -> Result<(), CommandError> {
-    run_blocking(move || switch_notes_dir(&app, &path, || persist_notes_dir(&app, &path))).await
+    open_paths: Option<Vec<String>>,
+) -> Result<NotesDirChange, CommandError> {
+    run_blocking(move || {
+        switch_notes_dir(&app, &path, open_paths.unwrap_or_default(), || {
+            persist_notes_dir(&app, &path)
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -592,7 +638,7 @@ pub async fn pending_open_files<R: Runtime>(
 }
 
 /// Answer the quit handshake: this window has flushed its pending writes. The
-/// app exits, or restarts, once every window has.
+/// app exits or restarts once the main and capture windows have answered.
 #[tauri::command]
 #[specta::specta]
 pub fn quit_app<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, AppState>) {
@@ -601,8 +647,8 @@ pub fn quit_app<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, Ap
     }
 }
 
-/// Restart into an installed update once every window has flushed its pending
-/// writes, through the same handshake as a quit.
+/// Restart into an installed update once the main and capture windows have
+/// flushed their pending writes, through the same handshake as a quit.
 #[tauri::command]
 #[specta::specta]
 pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
@@ -671,7 +717,7 @@ mod tests {
         let handle = app.handle().clone();
         let path = fresh.to_string_lossy().into_owned();
 
-        switch_notes_dir(&handle, &path, || {
+        switch_notes_dir(&handle, &path, vec![], || {
             persist_notes_dir(&handle, &path)?;
             fs::write(fresh.join("late.md"), "# Late").unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);

@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -25,10 +25,10 @@ import { setAppearance } from "@/data/appearance";
 import { setNotesDir } from "@/data/notes-dir";
 import { appearanceQuery, notesDirQuery, themeQuery } from "@/data/queries";
 import { setTheme } from "@/data/theme";
+import { runLibraryTabOperation } from "@/lib/library-tab-operation";
 import { flushPendingWrites } from "@/lib/pending-flush";
-import { reclassifyTabs } from "@/lib/tabs/store";
+import { switchTabLibrary } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
-import { commands } from "@/server/adapters/bindings";
 import type { Appearance, Theme } from "@/server/adapters/bindings";
 
 import { Chord } from "./chord";
@@ -51,6 +51,7 @@ export function SettingsDialog({
   open,
 }: SettingsDialogProps) {
   const queryClient = useQueryClient();
+  const [changingNotesDir, setChangingNotesDir] = useState(false);
 
   // Read when the dialog opens, never on launch: nothing else shows it.
   const { data: autostart, error: autostartError } = useQuery({
@@ -163,52 +164,39 @@ export function SettingsDialog({
         title: "choose your notes folder",
       });
 
-      if (selected === null) {
-        return;
-      }
+      if (selected !== null) {
+        setChangingNotesDir(true);
+        await runLibraryTabOperation(async () => {
+          const previous =
+            queryClient.getQueryData(notesDirQuery.queryKey) ?? notesDir;
 
-      // A note's save joins onto the current folder, so every buffer lands
-      // before the folder moves.
-      if (!(await flushPendingWrites())) {
-        toast.add({
-          description: "An open note could not be saved",
-          title: "could not update notes folder",
-          type: "error",
+          // A note's save joins onto the current folder, so every buffer lands
+          // before the folder moves.
+          if (!(await flushPendingWrites())) {
+            throw new Error("An open note could not be saved");
+          }
+
+          const current = await switchTabLibrary(
+            previous,
+            async (paths) => await setNotesDir(selected, paths)
+          );
+
+          queryClient.setQueryData(notesDirQuery.queryKey, current);
+
+          // A different folder invalidates every read the old one answered.
+          await queryClient.invalidateQueries();
+          toast.add({ title: "notes folder updated", type: "success" });
         });
-
-        return;
       }
-
-      await setNotesDir(selected);
-      // Sessions read the folder from this query, so it refetches before the
-      // tabs follow their files.
-      await queryClient.invalidateQueries({ queryKey: notesDirQuery.queryKey });
-      toast.add({ title: "notes folder updated", type: "success" });
     } catch (error) {
       toast.add({
         description: reasonOf(error),
         title: "could not update notes folder",
         type: "error",
       });
-
-      return;
     }
 
-    try {
-      await reclassifyTabs(
-        async (paths) => await commands.classifyOpenPaths(paths),
-        notesDir
-      );
-    } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update open tabs",
-        type: "error",
-      });
-    }
-
-    // A different folder invalidates every read the old one answered.
-    await queryClient.invalidateQueries();
+    setChangingNotesDir(false);
   };
 
   const { isPending: autostartPending, mutate: writeAutostart } = useMutation({
@@ -241,7 +229,14 @@ export function SettingsDialog({
   };
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (!changingNotesDir) {
+          onOpenChange(next);
+        }
+      }}
+      open={open}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>settings</DialogTitle>
@@ -260,13 +255,14 @@ export function SettingsDialog({
                 {notesDir}
               </code>
               <Button
+                disabled={changingNotesDir}
                 onClick={() => {
                   void changeNotesDir();
                 }}
                 size="sm"
                 variant="outline"
               >
-                change…
+                {changingNotesDir ? "changing…" : "change…"}
               </Button>
             </div>
           </div>
