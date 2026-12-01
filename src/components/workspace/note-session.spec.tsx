@@ -4350,6 +4350,39 @@ describe(NoteSession, () => {
     });
   });
 
+  it("should say why when the alert's retry fails again", async () => {
+    const user = userEvent.setup();
+
+    const refused = vi.fn<() => Promise<never>>().mockRejectedValue({
+      kind: "failed",
+      message: "Permission denied",
+    });
+
+    mockIPC(
+      withDisk(async (command) => {
+        if (command !== "save_note") {
+          return null;
+        }
+
+        return await refused();
+      })
+    );
+    mountSession("# Errands\n\nbody");
+    render(createElement(Toaster));
+    const liveEditor = await editor();
+    act(() => {
+      typeAtEnd(liveEditor, "Typed ");
+    });
+    await act(async () => {
+      await flushPendingWrites();
+    });
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    expect(
+      await screen.findByText("could not save this note")
+    ).toBeInTheDocument();
+  });
+
   it("should open the review from the banner, hide the note, and come back on escape", async () => {
     const user = userEvent.setup();
 

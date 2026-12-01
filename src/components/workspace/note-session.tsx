@@ -502,7 +502,13 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
 
   const retrySave = async () => {
     try {
-      await autosave.flush();
+      if (!(await autosave.flush())) {
+        toast.add({
+          description: persistence.store.state.reason,
+          title: "could not save this note",
+          type: "error",
+        });
+      }
     } catch (error) {
       toast.add({
         description: reasonOf(error),
