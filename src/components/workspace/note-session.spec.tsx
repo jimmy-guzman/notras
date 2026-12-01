@@ -4379,8 +4379,8 @@ describe(NoteSession, () => {
     await user.click(screen.getByRole("button", { name: "retry" }));
 
     expect(
-      await screen.findByText("could not save this note")
-    ).toBeInTheDocument();
+      await screen.findByRole("dialog", { name: "could not save this note" })
+    ).toHaveTextContent("Permission denied");
   });
 
   it("should open the review from the banner, hide the note, and come back on escape", async () => {
