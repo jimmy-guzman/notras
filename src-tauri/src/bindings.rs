@@ -6,8 +6,8 @@ use crate::state::Ending;
 use crate::{clipboard, notes, pdf, windows};
 use notras_core::{MutationWarning, UnixMillis};
 
-/// Every window flushes its unsaved buffers and answers `quit_app`, or calls
-/// the quit off with `cancel_quit`.
+/// The main and capture windows flush their unsaved buffers and answer
+/// `quit_app`, or call the quit off with `cancel_quit`.
 #[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
 pub struct AppQuit {
     pub ending: Ending,
@@ -25,13 +25,19 @@ pub struct MutationWarnings {
     pub warnings: Vec<MutationWarning>,
 }
 
-/// A saved jot for the main window to open, with the caret where the writing
-/// stopped, as an offset into the note's markdown.
-#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+/// The saved jot's host path and caret offset into its Markdown.
+#[derive(Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct JotContinued {
     pub caret: u32,
-    pub path: String,
+    pub host_path: String,
 }
+
+#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+pub struct JotQueued;
+
+#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+pub struct SearchResultQueued;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
 #[serde(tag = "state", rename_all = "kebab-case")]
@@ -96,8 +102,12 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             pdf::export_pdf::<tauri::Wry>,
             pdf::pdf_layout_width,
             windows::continue_jot::<tauri::Wry>,
+            windows::dismiss_search::<tauri::Wry>,
             windows::get_appearance::<tauri::Wry>,
             windows::get_theme::<tauri::Wry>,
+            windows::open_search_result::<tauri::Wry>,
+            windows::take_pending_jots::<tauri::Wry>,
+            windows::pending_search_results::<tauri::Wry>,
             windows::set_appearance::<tauri::Wry>,
             windows::set_theme::<tauri::Wry>,
             windows::show_capture::<tauri::Wry>,
@@ -107,7 +117,8 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             NotesChanged,
             MutationWarnings,
             IndexStatus,
-            JotContinued
+            JotQueued,
+            SearchResultQueued
         ])
 }
 
@@ -498,6 +509,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(capture["path"], "buy-milk.md");
+        assert_eq!(
+            capture["hostPath"],
+            json!(directory.path().canonicalize().unwrap().join("buy-milk.md"))
+        );
         let collision = invoke(
             &window,
             "create_note",
@@ -737,7 +752,19 @@ mod tests {
         assert_eq!(notes[0]["path"], "external.md");
         assert_eq!(notes[0]["title"], "watched");
         let same_directory = std::path::Path::new(active.as_str().unwrap()).join(".");
-        invoke(&window, "set_notes_dir", json!({"path": same_directory})).unwrap();
+        let change = invoke(
+            &window,
+            "set_notes_dir",
+            json!({"path": same_directory, "openPaths": [same_directory.join("external.md")]}),
+        )
+        .unwrap();
+        assert_eq!(
+            change,
+            json!({
+                "directory": active,
+                "files": [{"kind": "note", "path": "external.md"}],
+            })
+        );
         assert!(changes.try_recv().is_err());
         fs::write(
             std::path::Path::new(active.as_str().unwrap()).join("after.md"),
@@ -948,34 +975,232 @@ mod tests {
     }
 
     #[test]
-    fn should_hand_a_saved_jot_to_the_main_window_and_nothing_for_an_empty_one() {
+    fn should_deliver_a_search_result_once_and_reject_a_stale_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = directory.path().join("notes");
+        fs::create_dir(&notes).unwrap();
+        fs::write(notes.join("plan.md"), "# Plan\nThe itinerary").unwrap();
+        let contract = builder();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        let settings = directory.path().join("settings");
+        context.config_mut().identifier = settings.to_string_lossy().into();
+        let app = tauri::test::mock_builder()
+            .manage(crate::settings::Settings::load(settings.join("settings.json")).unwrap())
+            .manage(AppState {
+                library: crate::library::LibraryOwner::new(
+                    Library::open(&notes, &directory.path().join("index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                pending_open: Mutex::new(vec![]),
+                quit: QuitHandshake::default(),
+            })
+            .manage(windows::PendingSearchResults::default())
+            .invoke_handler(contract.invoke_handler())
+            .build(context)
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let search = tauri::WebviewWindowBuilder::new(&app, "search", Default::default())
+            .build()
+            .unwrap();
+        contract.mount_events(&app);
+        let selection = json!({
+            "notes_dir": notes.canonicalize().unwrap(),
+            "path": "plan.md",
+            "snippet": "The itinerary",
+            "title": "Plan"
+        });
+
+        invoke(
+            &search,
+            "open_search_result",
+            json!({"selection": selection}),
+        )
+        .unwrap();
+        assert_eq!(
+            invoke(&main, "pending_search_results", json!({})).unwrap(),
+            json!([selection])
+        );
+        assert_eq!(
+            invoke(&main, "pending_search_results", json!({})).unwrap(),
+            json!([])
+        );
+
+        invoke(
+            &search,
+            "open_search_result",
+            json!({"selection": selection}),
+        )
+        .unwrap();
+
+        let replacement = directory.path().join("replacement");
+        fs::create_dir(&replacement).unwrap();
+        fs::write(replacement.join("plan.md"), "# Another plan").unwrap();
+        let change = invoke(
+            &main,
+            "set_notes_dir",
+            json!({
+                "path": replacement,
+                "openPaths": [notes.join("plan.md"), replacement.join("plan.md")],
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            change["directory"],
+            json!(replacement.canonicalize().unwrap())
+        );
+        assert_eq!(
+            change["files"],
+            json!([
+                {"kind": "external", "path": notes.join("plan.md")},
+                {"kind": "note", "path": "plan.md"},
+            ])
+        );
+
+        assert_eq!(
+            invoke(&main, "pending_search_results", json!({})).unwrap(),
+            json!([selection])
+        );
+
+        let mut stale = selection;
+        stale["notes_dir"] = json!(directory.path());
+        assert!(invoke(&search, "open_search_result", json!({"selection": stale})).is_err());
+        assert_eq!(
+            invoke(&main, "pending_search_results", json!({})).unwrap(),
+            json!([])
+        );
+        *app.state::<AppState>().watcher() = None;
+    }
+
+    #[test]
+    fn should_read_the_opening_note_only_in_its_selected_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let old = directory.path().join("old");
+        let current = directory.path().join("current");
+        fs::create_dir(&old).unwrap();
+        fs::create_dir(&current).unwrap();
+        fs::write(old.join("plan.md"), "Old library note").unwrap();
+        fs::write(current.join("plan.md"), "New library note").unwrap();
+
         let contract = builder::<tauri::test::MockRuntime>();
         let app = tauri::test::mock_builder()
+            .manage(AppState {
+                library: crate::library::LibraryOwner::new(
+                    Library::open(&current, &directory.path().join("index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                pending_open: Mutex::new(vec![]),
+                quit: QuitHandshake::default(),
+            })
+            .invoke_handler(contract.invoke_handler())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+
+        let rejected = invoke(
+            &main,
+            "read_note",
+            json!({
+                "path": "plan.md",
+                "expectedNotesDir": old.canonicalize().unwrap(),
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(rejected["message"], "The notes folder changed.");
+        let note = invoke(
+            &main,
+            "read_note",
+            json!({
+                "path": "plan.md",
+                "expectedNotesDir": current.canonicalize().unwrap(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(note["content"], "New library note");
+    }
+
+    #[test]
+    fn should_finish_quitting_when_search_has_no_buffers_to_flush() {
+        let directory = tempfile::tempdir().unwrap();
+        let contract = builder::<tauri::test::MockRuntime>();
+        let app = tauri::test::mock_builder()
+            .manage(AppState {
+                library: crate::library::LibraryOwner::new(
+                    Library::open(directory.path(), &directory.path().join("index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                pending_open: Mutex::new(vec![]),
+                quit: QuitHandshake::default(),
+            })
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
         contract.mount_events(&app);
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        for label in ["main", "capture", "search"] {
+            tauri::WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap();
+        }
+
+        crate::begin_quit(app.handle(), Ending::Exit);
+
+        let state = app.state::<AppState>();
+        assert_eq!(state.quit.answer("main"), None);
+        assert_eq!(state.quit.answer("capture"), Some(Ending::Exit));
+    }
+
+    #[test]
+    fn should_deliver_saved_jots_once_after_the_main_window_starts() {
+        let contract = builder::<tauri::test::MockRuntime>();
+        let app = tauri::test::mock_builder()
+            .manage(windows::PendingJots::default())
+            .invoke_handler(contract.invoke_handler())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        contract.mount_events(&app);
+        let capture = tauri::WebviewWindowBuilder::new(&app, "capture", Default::default())
             .build()
             .unwrap();
-        let (sender, jots) = mpsc::channel();
-        app.listen("jot-continued", move |event| {
-            sender
-                .send(serde_json::from_str::<Value>(event.payload()).unwrap())
-                .unwrap();
-        });
+        let first = json!({"caret": 7, "hostPath": "/notes/first.md"});
+        let second = json!({"caret": 3, "hostPath": "/elsewhere/second.md"});
 
-        invoke(&window, "continue_jot", json!({"jot": null})).unwrap();
-        invoke(
-            &window,
-            "continue_jot",
-            json!({"jot": {"caret": 7, "path": "jot.md"}}),
-        )
-        .unwrap();
+        invoke(&capture, "continue_jot", json!({"jot": first})).unwrap();
+        invoke(&capture, "continue_jot", json!({"jot": null})).unwrap();
+        invoke(&capture, "continue_jot", json!({"jot": second})).unwrap();
+        assert!(invoke(&capture, "take_pending_jots", json!({})).is_err());
 
+        let main = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
         assert_eq!(
-            jots.try_iter().collect::<Vec<_>>(),
-            [json!({"caret": 7, "path": "jot.md"})]
+            invoke(&main, "take_pending_jots", json!({})).unwrap(),
+            json!([first, second])
+        );
+        assert_eq!(
+            invoke(&main, "take_pending_jots", json!({})).unwrap(),
+            json!([])
+        );
+
+        let (sender, signal) = mpsc::channel();
+        main.as_ref()
+            .window()
+            .listen("jot-queued", move |_| sender.send(()).unwrap());
+        invoke(&capture, "continue_jot", json!({"jot": null})).unwrap();
+        assert!(signal.try_recv().is_err());
+
+        let live = json!({"caret": 1, "hostPath": "/notes/live.md"});
+        invoke(&capture, "continue_jot", json!({"jot": live})).unwrap();
+
+        assert_eq!(signal.try_iter().count(), 1);
+        assert_eq!(
+            invoke(&main, "take_pending_jots", json!({})).unwrap(),
+            json!([live])
         );
     }
 

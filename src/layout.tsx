@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import type { FallbackProps } from "react-error-boundary";
 
@@ -19,38 +19,58 @@ import { WorkspaceError } from "@/components/workspace-error";
 import { Workspace } from "@/components/workspace/workspace";
 import { isNoteFile } from "@/core/links";
 import { applyIndexStatus } from "@/data/index-status";
+import { nativeCommand } from "@/data/native-command";
+import { classifyOpenPaths, getNotesDir } from "@/data/notes-dir";
 import { invalidateImages, noteQueries, notesDirQuery } from "@/data/queries";
 import { startupQuery } from "@/data/restore-session";
 import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { reloadExternalImages, reloadImages } from "@/lib/image-reloads";
+import { runLibraryTabOperation } from "@/lib/library-tab-operation";
 import { flushPendingWrites } from "@/lib/pending-flush";
 import {
   openDraft,
   openNoteAtCaret,
   openTab,
   persistTabs,
+  reclassifyTabs,
   refreshTabs,
 } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
-import { noteFind } from "@/lib/ui/find";
+import { noteFind, openSearchResult } from "@/lib/ui/find";
 import { useHotkey } from "@/lib/ui/shortcuts";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands, events } from "@/server/adapters/bindings";
-import type { Ending } from "@/server/adapters/bindings";
+import type {
+  Ending,
+  SearchSelection_Serialize,
+} from "@/server/adapters/bindings";
 
-async function listenForContinuedJots() {
-  return await events.jotContinued.listen(({ payload }) => {
-    // A session leaves focus to the find bar and the note browser, and the
-    // jot's caret has to take it from both to keep the writing going.
+async function openJot(hostPath: string, caret: number) {
+  try {
+    const [file] = await classifyOpenPaths([hostPath]);
+
+    if (file?.kind !== "note" && file?.kind !== "external") {
+      throw new Error("The saved file is no longer a Markdown note");
+    }
+
+    const directory = file.kind === "note" ? await getNotesDir() : undefined;
+
+    // Focus may still be in the find bar or browser when the caret is restored.
     noteFind.dismiss();
 
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
 
-    openNoteAtCaret(payload.path, payload.caret);
-  });
+    openNoteAtCaret(file.kind, file.path, caret, directory);
+  } catch (error) {
+    toast.add({
+      description: reasonOf(error),
+      title: "could not open the saved capture",
+      type: "error",
+    });
+  }
 }
 
 /**
@@ -83,6 +103,171 @@ function useFullscreenMark() {
   }, []);
 }
 
+const JOT_DELIVERY_TOAST_ID = "jot-delivery";
+
+function usePendingJots() {
+  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
+  useEffect(() => {
+    let listening: Promise<() => void> | undefined;
+    let disposed = false;
+
+    async function drainPendingJots() {
+      if (disposed) {
+        return;
+      }
+
+      let registered = false;
+
+      try {
+        listening ??= nativeCommand(
+          async () =>
+            await events.jotQueued(getCurrentWindow()).listen(() => {
+              void drainPendingJots();
+            })
+        );
+
+        // An initial drain after registration catches jots saved before startup.
+        await listening;
+        registered = true;
+
+        await runLibraryTabOperation(async () => {
+          if (disposed) {
+            return;
+          }
+
+          const jots = await nativeCommand(
+            async () => await commands.takePendingJots()
+          );
+
+          for (const { caret, hostPath } of jots) {
+            // oxlint-disable-next-line eslint/no-await-in-loop, react-doctor/async-await-in-loop -- The last queued jot must become active.
+            await openJot(hostPath, caret);
+          }
+        });
+
+        if (!disposed) {
+          toast.close(JOT_DELIVERY_TOAST_ID);
+        }
+      } catch (error) {
+        if (disposed) {
+          return;
+        }
+
+        if (!registered) {
+          listening = undefined;
+        }
+
+        toast.add({
+          actionProps: {
+            children: "retry",
+            onClick: () => {
+              toast.close(JOT_DELIVERY_TOAST_ID);
+              void drainPendingJots();
+            },
+          },
+          description: reasonOf(error),
+          id: JOT_DELIVERY_TOAST_ID,
+          timeout: 0,
+          title: "could not receive saved captures",
+          type: "error",
+        });
+      }
+    }
+
+    void drainPendingJots();
+
+    return () => {
+      disposed = true;
+
+      if (listening !== undefined) {
+        disposeLater(listening)();
+      }
+    };
+  }, []);
+}
+
+const SEARCH_DELIVERY_TOAST_ID = "search-delivery";
+
+function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
+  const queryClient = useQueryClient();
+  const pending = useRef<SearchSelection_Serialize[]>([]);
+  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
+  useEffect(() => {
+    async function drainSearchResults() {
+      try {
+        await runLibraryTabOperation(async () => {
+          pending.current.push(...(await commands.pendingSearchResults()));
+
+          if (pending.current.length === 0) {
+            return;
+          }
+
+          const directory = await getNotesDir();
+          const previous = queryClient.getQueryData(notesDirQuery.queryKey);
+
+          if (previous !== undefined && previous !== directory) {
+            await reclassifyTabs(classifyOpenPaths, previous, directory);
+            queryClient.setQueryData(notesDirQuery.queryKey, directory);
+          }
+
+          for (const result of pending.current) {
+            if (directory !== result.notes_dir) {
+              toast.add({
+                description: "The notes folder changed.",
+                title: "could not open search result",
+                type: "error",
+              });
+              continue;
+            }
+
+            setPaletteOpen(false);
+            openSearchResult(result, true, result.notes_dir);
+          }
+
+          pending.current = [];
+        });
+        toast.close(SEARCH_DELIVERY_TOAST_ID);
+      } catch (error) {
+        toast.add({
+          actionProps: {
+            children: "retry",
+            onClick: () => {
+              toast.close(SEARCH_DELIVERY_TOAST_ID);
+              void drainSearchResults();
+            },
+          },
+          description: reasonOf(error),
+          id: SEARCH_DELIVERY_TOAST_ID,
+          timeout: 0,
+          title: "could not open search result",
+          type: "error",
+        });
+      }
+    }
+
+    const unlisten = events
+      .searchResultQueued(getCurrentWindow())
+      .listen(() => {
+        void drainSearchResults();
+      });
+
+    void (async () => {
+      try {
+        await unlisten;
+        await drainSearchResults();
+      } catch (error) {
+        toast.add({
+          description: reasonOf(error),
+          title: "could not receive search results",
+          type: "error",
+        });
+      }
+    })();
+
+    return disposeLater(unlisten);
+  }, [queryClient, setPaletteOpen]);
+}
+
 /** One palette per window, so the bar's search button and the palette share one handle. */
 const paletteTrigger = Dialog.createHandle();
 
@@ -98,6 +283,9 @@ function MainWindow() {
   const [paletteView, setPaletteView] = useState<PaletteMode>("find");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  usePendingJots();
+  usePendingSearchResults(setPaletteOpen);
 
   const closePalette = () => {
     setPaletteOpen(false);
@@ -168,22 +356,32 @@ function MainWindow() {
         invalidateImages(queryClient);
       }
 
-      if (paths.length === 0) {
-        void queryClient.invalidateQueries({ queryKey: noteQueries.all });
-        refreshTabs(() => true);
+      void runLibraryTabOperation(async () => {
+        if (paths.length === 0) {
+          await queryClient.invalidateQueries({ queryKey: noteQueries.all });
+          refreshTabs(() => true);
 
-        return;
-      }
+          return;
+        }
 
-      void queryClient.invalidateQueries({ queryKey: noteQueries.index });
-      const changed = new Set(paths);
-      const changedHost = new Set(paths.map((path) => `${notesDir}/${path}`));
-      refreshTabs(
-        (tab) =>
-          (tab.kind === "note" && changed.has(tab.path)) ||
-          ((tab.kind === "csv" || tab.kind === "code") &&
-            changedHost.has(tab.path))
-      );
+        await queryClient.invalidateQueries({ queryKey: noteQueries.index });
+
+        const directory =
+          queryClient.getQueryData(notesDirQuery.queryKey) ?? notesDir;
+
+        const changed = new Set(paths);
+
+        const changedHost = new Set(
+          paths.map((path) => `${directory}/${path}`)
+        );
+
+        refreshTabs(
+          (tab) =>
+            (tab.kind === "note" && changed.has(tab.path)) ||
+            ((tab.kind === "csv" || tab.kind === "code") &&
+              changedHost.has(tab.path))
+        );
+      });
     });
 
     const unlistenStatus = events.indexStatus.listen((event) => {
@@ -225,17 +423,20 @@ function MainWindow() {
 
   useFullscreenMark();
 
+  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops all listeners once registered
   useEffect(() => {
     // Rust queues every "Open With" path and only signals that the queue has
     // something in it, so draining is the single delivery mechanism. Each one
     // lands in its own tab rather than replacing what is open.
     const drainPendingOpens = async () => {
       try {
-        const opens = await commands.pendingOpenFiles();
+        await runLibraryTabOperation(async () => {
+          const opens = await commands.pendingOpenFiles();
 
-        for (const { kind, path } of opens) {
-          openTab(kind, path, true);
-        }
+          for (const { kind, path } of opens) {
+            openTab(kind, path, true);
+          }
+        });
       } catch (error) {
         toast.add({
           description: reasonOf(error),
@@ -251,11 +452,9 @@ function MainWindow() {
       void drainPendingOpens();
     });
 
-    const unlistenJot = listenForContinuedJots();
-
     void drainPendingOpens();
 
-    return disposeLater(unlistenNew, unlistenOpen, unlistenJot);
+    return disposeLater(unlistenNew, unlistenOpen);
   }, []);
 
   // Quit, and the restart into an update, are held open by Rust until the

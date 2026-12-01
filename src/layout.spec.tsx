@@ -3,7 +3,7 @@ import { emit } from "@tauri-apps/api/event";
 import {
   clearMocks,
   mockConvertFileSrc,
-  mockIPC,
+  mockIPC as mockTauriIpc,
   mockWindows,
 } from "@tauri-apps/api/mocks";
 import {
@@ -17,7 +17,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { UserEvent } from "@testing-library/user-event";
 import { Editor as TiptapEditor } from "@tiptap/core";
-import { object, parse, string } from "valibot";
+import { array, nullable, object, parse, string } from "valibot";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
@@ -28,6 +28,17 @@ import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
 
 import { Layout } from "./layout";
+
+function mockLayoutIpc(
+  invoke: Parameters<typeof mockTauriIpc>[0],
+  options?: Parameters<typeof mockTauriIpc>[1]
+) {
+  mockTauriIpc(
+    (command, args) =>
+      command === "take_pending_jots" ? [] : invoke(command, args),
+    options
+  );
+}
 
 const fileAt = (path: string) =>
   path === "left.md" || path === "/notes/left.md"
@@ -58,7 +69,7 @@ describe("layout", () => {
     );
     mockWindows("main");
     let classifications = 0;
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         classifications += 1;
 
@@ -160,7 +171,7 @@ describe("layout", () => {
       updatedAt: 1,
     };
 
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         return [{ kind: "external", path }];
       }
@@ -248,7 +259,7 @@ describe("layout", () => {
     );
     mockWindows("main");
     mockConvertFileSrc("macos");
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         return [{ kind: "external", path }];
       }
@@ -338,7 +349,8 @@ describe("layout", () => {
     const noteReads: string[] = [];
     const externalReads: string[] = [];
     const calls: string[] = [];
-    mockIPC((command, args) => {
+    const folderRequests: object[] = [];
+    mockLayoutIpc((command, args) => {
       calls.push(command);
 
       if (command === "write_external") {
@@ -349,15 +361,14 @@ describe("layout", () => {
       }
 
       if (command === "classify_open_paths") {
-        return notesDir === "/new"
-          ? [
-              { kind: "note", path: "chosen.md" },
-              { kind: "external", path: "/notes/left.md" },
-            ]
-          : [
-              { kind: "external", path },
-              { kind: "note", path: "left.md" },
-            ];
+        if (notesDir !== "/notes") {
+          throw new Error("Classification belongs to the folder switch");
+        }
+
+        return [
+          { kind: "external", path },
+          { kind: "note", path: "left.md" },
+        ];
       }
 
       if (command === "get_notes_dir") {
@@ -365,9 +376,19 @@ describe("layout", () => {
       }
 
       if (command === "set_notes_dir") {
+        if (args !== undefined) {
+          folderRequests.push(args);
+        }
+
         notesDir = "/new";
 
-        return null;
+        return {
+          directory: notesDir,
+          files: [
+            { kind: "note", path: "chosen.md" },
+            { kind: "external", path: "/notes/left.md" },
+          ],
+        };
       }
 
       if (command === "plugin:dialog|open") {
@@ -439,6 +460,9 @@ describe("layout", () => {
         { id: "left", kind: "external", path: "/notes/left.md" },
       ]);
     });
+    expect(folderRequests).toStrictEqual([
+      { openPaths: [path, "/notes/left.md"], path: "/new" },
+    ]);
     // The edit landed where the tab was, before the folder moved under it.
     expect(calls.indexOf("write_external")).toBeGreaterThan(-1);
     expect(calls.indexOf("write_external")).toBeLessThan(
@@ -494,7 +518,7 @@ describe("layout", () => {
     let onDisk = [["Lima", "first"]];
     let revision = 0;
 
-    mockIPC(
+    mockLayoutIpc(
       (command) => {
         if (command === "classify_open_paths") {
           return [{ kind: "csv", path }];
@@ -609,7 +633,7 @@ describe("layout", () => {
     let onDisk = '{ "first": 1 }';
     let revision = 0;
 
-    mockIPC(
+    mockLayoutIpc(
       (command) => {
         if (command === "classify_open_paths") {
           return [{ kind: "code", path }];
@@ -689,7 +713,7 @@ describe("layout", () => {
   it("should mark the page fullscreen while the window is", async () => {
     mockWindows("main");
     let fullscreen = true;
-    mockIPC(
+    mockLayoutIpc(
       (command) => {
         if (command === "get_notes_dir") {
           return "/notes";
@@ -752,7 +776,7 @@ describe("layout", () => {
   it("should log and leave the page unmarked when the window cannot say it is fullscreen", async () => {
     mockWindows("main");
     const logged: unknown[] = [];
-    mockIPC((command, args) => {
+    mockLayoutIpc((command, args) => {
       if (command === "get_notes_dir") {
         return "/notes";
       }
@@ -824,7 +848,7 @@ describe("layout", () => {
     );
     mockWindows("main");
     const saved: string[] = [];
-    mockIPC((command, args) => {
+    mockLayoutIpc((command, args) => {
       if (command === "classify_open_paths") {
         return [
           { kind: "note", path: "first.md" },
@@ -932,7 +956,7 @@ describe("layout", () => {
       })
     );
     mockWindows("main");
-    mockIPC((command, args) => {
+    mockLayoutIpc((command, args) => {
       if (command === "classify_open_paths") {
         return [{ kind: "note", path: "first.md" }];
       }
@@ -1132,6 +1156,7 @@ describe("layout", () => {
         })
       );
       mockWindows("main");
+      const jotReads: (string | null)[] = [];
       // happy-dom lays nothing out, and the note browser's row window draws
       // nothing into a viewport of no height, so the geometry is stubbed at
       // the DOM boundary.
@@ -1141,10 +1166,16 @@ describe("layout", () => {
       onTestFinished(() => {
         vi.restoreAllMocks();
       });
-      mockIPC(
+      const jots: { caret: number; hostPath: string }[] = [];
+      mockTauriIpc(
         (command, args) => {
           if (command === "classify_open_paths") {
-            return [{ kind: "note", path: "first.md" }];
+            const { paths } = parse(object({ paths: array(string()) }), args);
+
+            return paths.map((path) => ({
+              kind: "note",
+              path: path === "/notes/jot.md" ? "jot.md" : "first.md",
+            }));
           }
 
           if (command === "get_notes_dir") {
@@ -1179,13 +1210,24 @@ describe("layout", () => {
           }
 
           if (command === "read_note") {
-            const { path } = parse(object({ path: string() }), args);
+            const { expectedNotesDir, path } = parse(
+              object({ expectedNotesDir: nullable(string()), path: string() }),
+              args
+            );
+
+            if (path === "jot.md") {
+              jotReads.push(expectedNotesDir);
+            }
 
             return {
               content: path === "jot.md" ? "a jot in progress" : "Nothing here",
               revision: "r1",
               updatedAt: 1,
             };
+          }
+
+          if (command === "take_pending_jots") {
+            return jots.splice(0);
           }
 
           if (
@@ -1230,7 +1272,8 @@ describe("layout", () => {
       ).toBeInTheDocument();
       await takeFocus(userEvent.setup());
       await act(async () => {
-        await emit("jot-continued", { caret: 5, path: "jot.md" });
+        jots.push({ caret: 5, hostPath: "/notes/jot.md" });
+        await emit("jot-queued");
       });
 
       expect(
@@ -1240,6 +1283,7 @@ describe("layout", () => {
         "first.md",
         "jot.md",
       ]);
+      expect(jotReads[0]).toBe("/notes");
       await waitFor(() => {
         expect(document.activeElement).toHaveClass("ProseMirror");
       });
@@ -1287,7 +1331,7 @@ describe("layout", () => {
       })
     );
     mockWindows("main");
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         return [{ kind: "note", path: "first.md" }];
       }
@@ -1378,7 +1422,7 @@ describe("layout", () => {
       })
     );
     mockWindows("main");
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         return [{ kind: "note", path: "first.md" }];
       }
@@ -1480,7 +1524,7 @@ describe("layout", () => {
       })
     );
     mockWindows("main");
-    mockIPC((command) => {
+    mockLayoutIpc((command) => {
       if (command === "classify_open_paths") {
         return [{ kind: "note", path: "first.md" }];
       }
@@ -1576,7 +1620,7 @@ describe("layout", () => {
       })
     );
     mockWindows("main");
-    mockIPC((command, args) => {
+    mockLayoutIpc((command, args) => {
       if (command === "classify_open_paths") {
         return [{ kind: "note", path: "first.md" }];
       }
@@ -1713,7 +1757,7 @@ describe("layout", () => {
     );
     mockWindows("main");
     const calls: string[] = [];
-    mockIPC(
+    mockLayoutIpc(
       (command) => {
         calls.push(command);
 
@@ -1813,7 +1857,7 @@ describe("layout", () => {
     mockWindows("main");
     let walks = 0;
     let noteLists = 0;
-    mockIPC(
+    mockLayoutIpc(
       (command) => {
         if (command === "list_images") {
           walks += 1;
@@ -1942,7 +1986,7 @@ describe("layout", () => {
 
       let walks = 0;
 
-      mockIPC(
+      mockLayoutIpc(
         async (command) => {
           if (command === "list_images") {
             walks += 1;
@@ -2074,7 +2118,7 @@ describe("layout", () => {
 
       let walks = 0;
 
-      mockIPC(
+      mockLayoutIpc(
         async (command) => {
           if (command === "list_images") {
             walks += 1;
@@ -2218,7 +2262,7 @@ describe("layout", () => {
       );
       mockWindows("main");
       mockConvertFileSrc("macos");
-      mockIPC(
+      mockLayoutIpc(
         (command) => {
           if (command === "list_images") {
             return {
@@ -2334,7 +2378,7 @@ describe("layout", () => {
 
     let walks = 0;
 
-    mockIPC(
+    mockLayoutIpc(
       async (command) => {
         if (command === "list_images") {
           walks += 1;

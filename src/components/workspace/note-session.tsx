@@ -1123,7 +1123,12 @@ export function NoteSession({ active, tab }: NoteSessionProps) {
     error,
     refetch,
   } = useQuery({
-    ...tabOpeningQuery(tab.id, fileKind(tab.kind), tab.path),
+    ...tabOpeningQuery(
+      tab.id,
+      fileKind(tab.kind),
+      tab.path,
+      tab.openingNotesDir
+    ),
     initialData:
       tab.kind === "draft" ? { file: EMPTY_DRAFT, stash: null } : undefined,
   });

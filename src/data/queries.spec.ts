@@ -108,7 +108,10 @@ describe("queries", () => {
         updatedAt: new Date(1000),
       });
       expect(calls).toStrictEqual([
-        { args: { path: "a.md" }, command: "read_note" },
+        {
+          args: { expectedNotesDir: null, path: "a.md" },
+          command: "read_note",
+        },
       ]);
       mockIPC(
         vi

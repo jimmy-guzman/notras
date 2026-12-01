@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { CaptureWindow } from "@/components/capture-window";
+import { SearchWindow } from "@/components/search-window";
 import { Toaster, toast } from "@/components/ui/toast";
 import { createQueryClient } from "@/lib/query-client";
 import { reasonOf } from "@/lib/ui/failure";
@@ -12,7 +13,7 @@ import { Layout } from "./layout";
 
 const queryClient = createQueryClient();
 
-const isCaptureWindow = new URLSearchParams(globalThis.location.search).has(
+const windowKind = new URLSearchParams(globalThis.location.search).get(
   "window"
 );
 
@@ -49,15 +50,15 @@ function listenForWarnings() {
 }
 
 export function App() {
-  useEffect(() => (isCaptureWindow ? undefined : listenForWarnings()), []);
+  useEffect(() => (windowKind === null ? listenForWarnings() : undefined), []);
 
-  if (isCaptureWindow) {
+  if (windowKind === "capture") {
     return <CaptureWindow />;
   }
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Layout />
+      {windowKind === "search" ? <SearchWindow /> : <Layout />}
       <Toaster />
     </QueryClientProvider>
   );

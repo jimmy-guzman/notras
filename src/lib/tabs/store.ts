@@ -18,7 +18,7 @@ import {
   openTabAt,
   PersistedTabsSchema,
   pushClosed,
-  reclassifyTab,
+  reclassifyTabFiles,
   replaceNotePath,
   serializeTabs,
   tabFullPath,
@@ -194,13 +194,74 @@ export function restoreTabs() {
   return true;
 }
 
+function applyTabClassifications(
+  open: Tab[],
+  classified: PendingOpen[],
+  notesDir: string
+) {
+  const state = getTabState();
+  const targets = new Map<string, PendingOpen>();
+  const currentTabs = new Map(state.tabs.map((tab) => [tab.id, tab]));
+
+  for (const [index, tab] of open.entries()) {
+    const target = classified[index];
+    const current = currentTabs.get(tab.id);
+
+    // A tab that moved while the classifier answered keeps where it went.
+    if (
+      target !== undefined &&
+      current?.kind === tab.kind &&
+      current.path === tab.path &&
+      current.openingNotesDir === tab.openingNotesDir
+    ) {
+      targets.set(tab.id, target);
+    }
+  }
+
+  const next = reclassifyTabFiles(state, targets, notesDir);
+
+  for (const tab of next.tabs) {
+    if (currentTabs.get(tab.id)?.kind === tab.kind) {
+      continue;
+    }
+
+    const caret = handles.get(tab.id)?.getCaret();
+
+    if (caret !== undefined && caret >= 0) {
+      restored.set(tab.id, caret);
+    }
+  }
+
+  setState(next);
+}
+
+/** Install the library and follow the files classified by that same switch. */
+export async function switchTabLibrary(
+  previousDir: string,
+  install: (
+    paths: string[]
+  ) => Promise<{ directory: string; files: PendingOpen[] }>
+): Promise<string> {
+  const open = getTabState().tabs.filter((tab) => tab.kind !== "draft");
+
+  const { directory, files } = await install(
+    open.map((tab) => tabFullPath(tab, previousDir))
+  );
+
+  applyTabClassifications(open, files, directory);
+
+  return directory;
+}
+
 /**
  * Make every open tab what its file is today. `notesDir` is the folder the
- * note tabs' paths are relative to, which at a folder change is the one left.
+ * unscoped note tabs' paths are relative to. Scoped notes keep their file
+ * identity until the classifier sets their new relative path and directory.
  */
 export async function reclassifyTabs(
   classify: (paths: string[]) => Promise<PendingOpen[]>,
-  notesDir: string
+  notesDir: string,
+  currentNotesDir = notesDir
 ) {
   const open = getTabState().tabs.filter((tab) => tab.kind !== "draft");
 
@@ -212,23 +273,7 @@ export async function reclassifyTabs(
     open.map((tab) => tabFullPath(tab, notesDir))
   );
 
-  let state = getTabState();
-
-  for (const [index, tab] of open.entries()) {
-    const target = classified[index];
-    const current = state.tabs.find((entry) => entry.id === tab.id);
-
-    // A tab that moved while the classifier answered keeps where it went.
-    if (
-      target !== undefined &&
-      current?.kind === tab.kind &&
-      current.path === tab.path
-    ) {
-      state = reclassifyTab(state, tab.id, target);
-    }
-  }
-
-  setState(state);
+  applyTabClassifications(open, classified, currentNotesDir);
 }
 
 /**
@@ -364,13 +409,39 @@ export function openTab(kind: Tab["kind"], path: string, inNewTab = false) {
   chooseActiveTab();
 }
 
-export function openNote(path: string, inNewTab = false) {
-  openTab("note", path, inNewTab);
+export function openNote(
+  path: string,
+  inNewTab = false,
+  openingNotesDir?: string
+) {
+  if (openingNotesDir === undefined) {
+    openTab("note", path, inNewTab);
+
+    return;
+  }
+
+  setState(
+    openInList(
+      getTabState(),
+      { ...newTab("note", path), openingNotesDir },
+      inNewTab
+    )
+  );
+  chooseActiveTab();
 }
 
 /** Open a note in a new tab with its caret at `caret`, an offset into its markdown. */
-export function openNoteAtCaret(path: string, caret: number) {
-  const tab = newTab("note", path);
+export function openNoteAtCaret(
+  kind: "note" | "external",
+  path: string,
+  caret: number,
+  openingNotesDir?: string
+) {
+  const tab = newTab(kind, path);
+
+  if (openingNotesDir !== undefined) {
+    tab.openingNotesDir = openingNotesDir;
+  }
 
   restored.set(tab.id, caret);
   setState(openInList(getTabState(), tab, true));

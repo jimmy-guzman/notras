@@ -322,6 +322,51 @@ describe("store", () => {
       ]);
     });
 
+    it("should keep both files when a nested note takes the old root note's relative path", async () => {
+      localStorage.setItem(
+        STORAGE_KEY,
+        serializeTabs({
+          activeId: "nested",
+          carets: {},
+          tabs: [
+            {
+              id: "nested",
+              kind: "note",
+              openingNotesDir: "/vault",
+              path: "sub/plan.md",
+            },
+            { id: "root", kind: "note", path: "plan.md" },
+          ],
+        })
+      );
+      restoreTabs();
+      await reclassifyTabs(
+        async (paths) => {
+          expect(paths).toStrictEqual(["/vault/sub/plan.md", "/vault/plan.md"]);
+
+          return [
+            { kind: "note", path: "plan.md" },
+            { kind: "external", path: "/vault/plan.md" },
+          ];
+        },
+        "/vault",
+        "/vault/sub"
+      );
+
+      expect(getTabState()).toStrictEqual({
+        activeId: "nested",
+        tabs: [
+          {
+            id: "nested",
+            kind: "note",
+            openingNotesDir: "/vault/sub",
+            path: "plan.md",
+          },
+          { id: "root", kind: "external", path: "/vault/plan.md" },
+        ],
+      });
+    });
+
     it("should leave a tab alone when it moved while the classifier answered", async () => {
       localStorage.setItem(
         STORAGE_KEY,

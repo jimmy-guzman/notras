@@ -13,7 +13,8 @@ export interface SessionFile {
 /** The file a tab edits, read from the library or from the host path. */
 export async function readSessionFile(
   kind: OpenKind,
-  path: string
+  path: string,
+  expectedNotesDir?: string
 ): Promise<SessionFile> {
   if (kind === "code" || kind === "csv") {
     throw new Error(`A ${kind} tab has no editing session`);
@@ -21,5 +22,5 @@ export async function readSessionFile(
 
   return kind === "external"
     ? await readExternalNote(path)
-    : await getNote(path);
+    : await getNote(path, expectedNotesDir);
 }

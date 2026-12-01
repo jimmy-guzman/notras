@@ -43,7 +43,12 @@ describe("capture window", () => {
           if (command === "create_note") {
             writes.push(args);
 
-            return { path: "jot.md", updatedAt: 1, warnings: [] };
+            return {
+              hostPath: "/notes/jot.md",
+              path: "jot.md",
+              updatedAt: 1,
+              warnings: [],
+            };
           }
 
           if (command === "plugin:window|hide") {
@@ -336,7 +341,12 @@ describe("capture window", () => {
           calls.push(command);
 
           return command === "create_note"
-            ? { path: "jot.md", updatedAt: 1, warnings: [] }
+            ? {
+                hostPath: "/notes/jot.md",
+                path: "jot.md",
+                updatedAt: 1,
+                warnings: [],
+              }
             : null;
         },
         { shouldMockEvents: true }
@@ -376,7 +386,12 @@ describe("capture window", () => {
           calls.push(command);
 
           if (command === "create_note") {
-            return { path: "jot.md", updatedAt: 1, warnings: [] };
+            return {
+              hostPath: "/notes/jot.md",
+              path: "jot.md",
+              updatedAt: 1,
+              warnings: [],
+            };
           }
 
           return null;
@@ -401,7 +416,12 @@ describe("capture window", () => {
           calls.push(command);
 
           if (command === "create_note") {
-            return { path: "jot.md", updatedAt: 1, warnings: [] };
+            return {
+              hostPath: "/notes/jot.md",
+              path: "jot.md",
+              updatedAt: 1,
+              warnings: [],
+            };
           }
 
           return null;
@@ -714,7 +734,12 @@ describe("capture window", () => {
         calls.push({ args, command });
 
         return command === "create_note"
-          ? { path: "a-thought.md", updatedAt: 1, warnings: [] }
+          ? {
+              hostPath: "/notes/a-thought.md",
+              path: "a-thought.md",
+              updatedAt: 1,
+              warnings: [],
+            }
           : null;
       });
       const editor = await mountCapture();
@@ -735,7 +760,7 @@ describe("capture window", () => {
       ]);
       expect(
         calls.find(({ command }) => command === "continue_jot")?.args
-      ).toStrictEqual({ jot: { caret: 2, path: "a-thought.md" } });
+      ).toStrictEqual({ jot: { caret: 2, hostPath: "/notes/a-thought.md" } });
       await waitFor(() => {
         expect(document.querySelector(".ProseMirror")?.textContent).toBe("");
       });
@@ -751,7 +776,12 @@ describe("capture window", () => {
           calls.push(command);
 
           if (command === "create_note") {
-            return { path: "jot.md", updatedAt: 1, warnings: [] };
+            return {
+              hostPath: "/notes/jot.md",
+              path: "jot.md",
+              updatedAt: 1,
+              warnings: [],
+            };
           }
 
           if (command === "continue_jot") {
@@ -796,6 +826,36 @@ describe("capture window", () => {
         expect(calls).not.toContain("plugin:window|hide");
       }
     );
+
+    it("should keep a saved jot even when its file path cannot be handed off", async () => {
+      const user = userEvent.setup();
+      const calls: string[] = [];
+      mockIPC((command) => {
+        calls.push(command);
+
+        return command === "create_note"
+          ? { hostPath: null, path: "jot.md", updatedAt: 1, warnings: [] }
+          : null;
+      });
+      const editor = await mountCapture();
+      act(() => {
+        editor.commands.insertContent("a saved thought");
+      });
+      await user.keyboard("{Control>}o{/Control}");
+      await waitFor(() => {
+        expect(document.body.textContent).toContain(
+          "The jot was saved at a path that cannot be represented as text"
+        );
+      });
+      expect(calls).not.toContain("continue_jot");
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(calls).toContain("plugin:window|hide");
+      });
+      expect(calls.filter((command) => command === "create_note")).toHaveLength(
+        1
+      );
+    });
 
     it("should go to the main window without a note when the jot is empty", async () => {
       const user = userEvent.setup();
@@ -858,7 +918,12 @@ describe("capture window", () => {
         }
 
         return command === "create_note"
-          ? { path: "a-thought.md", updatedAt: 1, warnings: [] }
+          ? {
+              hostPath: "/notes/a-thought.md",
+              path: "a-thought.md",
+              updatedAt: 1,
+              warnings: [],
+            }
           : null;
       });
       const editor = await mountCapture();
@@ -923,7 +988,12 @@ describe("capture window", () => {
 
           written.push(options.content);
 
-          return { path: "jot.md", updatedAt: 1, warnings: [] };
+          return {
+            hostPath: "/notes/jot.md",
+            path: "jot.md",
+            updatedAt: 1,
+            warnings: [],
+          };
         }
 
         return null;
@@ -948,7 +1018,7 @@ describe("capture window", () => {
         expect(handed).toHaveLength(1);
       });
       expect(handed).toStrictEqual([
-        { jot: { caret: written[0]?.length, path: "jot.md" } },
+        { jot: { caret: written[0]?.length, hostPath: "/notes/jot.md" } },
       ]);
     });
 
@@ -971,7 +1041,12 @@ describe("capture window", () => {
 
           written.push(options.content);
 
-          return { path: "jot.md", updatedAt: 1, warnings: [] };
+          return {
+            hostPath: "/notes/jot.md",
+            path: "jot.md",
+            updatedAt: 1,
+            warnings: [],
+          };
         }
 
         return null;
@@ -1004,7 +1079,7 @@ describe("capture window", () => {
         {
           jot: {
             caret: saved.indexOf("&lt;div") + "&lt;d".length,
-            path: "jot.md",
+            hostPath: "/notes/jot.md",
           },
         },
       ]);

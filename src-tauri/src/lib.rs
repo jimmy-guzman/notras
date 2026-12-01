@@ -163,15 +163,16 @@ pub(crate) fn end_quit<R: Runtime>(app: &AppHandle<R>, ending: Ending) {
     }
 }
 
-/// Ask every webview to flush its unsaved buffers, then end in `ending` once
-/// each has answered through `quit_app`. Does nothing while another quit is
+/// Ask the main and capture webviews to flush their unsaved buffers, then end
+/// in `ending` once each has answered through `quit_app`. Does nothing while another quit is
 /// waiting or settled.
 pub(crate) fn begin_quit<R: Runtime>(app: &AppHandle<R>, ending: Ending) {
-    let Some(generation) = app
-        .state::<AppState>()
-        .quit
-        .begin(ending, app.webview_windows().into_keys())
-    else {
+    let Some(generation) = app.state::<AppState>().quit.begin(
+        ending,
+        app.webview_windows()
+            .into_keys()
+            .filter(|label| matches!(label.as_str(), "main" | "capture")),
+    ) else {
         return;
     };
     if let Err(error) = (bindings::AppQuit { ending }).emit(app) {
@@ -231,6 +232,59 @@ pub(crate) fn open_capture<R: Runtime>(app: &AppHandle<R>) {
 
     if let Ok(window) = builder.build() {
         use_compact_window_controls(&window);
+    }
+}
+
+fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::CommandError> {
+    if let Some(window) = app.get_webview_window("search") {
+        window.set_focus().map_err(windows::tauri_error)?;
+        return Ok(());
+    }
+
+    let theme = app.state::<Settings>().theme()?;
+
+    #[cfg(target_os = "macos")]
+    app.state::<windows::SearchOrigin>().record();
+
+    let window = WebviewWindowBuilder::new(
+        app,
+        "search",
+        WebviewUrl::App("index.html?window=search".into()),
+    )
+    .title("search notes")
+    .inner_size(560.0, 320.0)
+    .resizable(false)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .initialization_script(theme.script())
+    .on_page_load(|window, _| mark_saved_theme(&window))
+    .background_color(background_for(
+        theme,
+        app.get_webview_window("main")
+            .and_then(|window| window.theme().ok())
+            .unwrap_or(tauri::Theme::Dark),
+    ))
+    .center()
+    .build()
+    .map_err(windows::tauri_error)?;
+
+    let search = window.clone();
+    window.on_window_event(move |event| {
+        if !matches!(event, WindowEvent::Focused(false)) {
+            return;
+        }
+        if let Err(error) = search.close() {
+            log::error!("could not dismiss search: {error}");
+        }
+    });
+
+    Ok(())
+}
+
+fn show_search<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(error) = open_search(app) {
+        log::error!("could not open search: {error}");
     }
 }
 
@@ -337,12 +391,17 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    // Tray: open / new note / quick capture / quit.
+    app.manage(windows::PendingJots::default());
+    app.manage(windows::PendingSearchResults::default());
+    #[cfg(target_os = "macos")]
+    app.manage(windows::SearchOrigin::default());
+
     let open = MenuItem::with_id(app, "open", "open notras", true, None::<&str>)?;
     let new_note = MenuItem::with_id(app, "new-note", "new note", true, None::<&str>)?;
     let capture = MenuItem::with_id(app, "capture", "quick capture", true, None::<&str>)?;
+    let search = MenuItem::with_id(app, "search", "search notes", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &new_note, &capture, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &new_note, &capture, &search, &quit])?;
 
     TrayIconBuilder::with_id("tray")
         .icon(tray_icon()?)
@@ -358,6 +417,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             "capture" => open_capture(handle),
+            "search" => show_search(handle),
             "quit" => handle.exit(0),
             _ => {}
         })
@@ -366,18 +426,25 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // Global quick-capture shortcut.
     #[cfg(desktop)]
     {
-        use tauri_plugin_global_shortcut::ShortcutState;
+        use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-        app.handle().plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_shortcuts(["CmdOrCtrl+Shift+N"])?
-                .with_handler(|handle, _shortcut, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        open_capture(handle);
-                    }
-                })
-                .build(),
-        )?;
+        app.handle()
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
+        let shortcuts = app.global_shortcut();
+        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Shift+N", |handle, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                open_capture(handle);
+            }
+        }) {
+            log::error!("could not register quick capture shortcut: {error}");
+        }
+        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Alt+P", |handle, _, event| {
+            if event.state() == ShortcutState::Pressed {
+                show_search(handle);
+            }
+        }) {
+            log::error!("could not register note search shortcut: {error}");
+        }
     }
 
     Ok(())

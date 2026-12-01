@@ -30,7 +30,7 @@ export const commands = {
 	pendingOpenFiles: () => __TAURI_INVOKE<PendingOpen[]>("pending_open_files"),
 	/**
 	 *  Answer the quit handshake: this window has flushed its pending writes. The
-	 *  app exits, or restarts, once every window has.
+	 *  app exits or restarts once the main and capture windows have answered.
 	 */
 	quitApp: () => __TAURI_INVOKE<void>("quit_app"),
 	readConflict: (kind: OpenKind, path: string) => __TAURI_INVOKE<ConflictStash | null>("read_conflict", { kind, path }).then((v) => (v==null?v:({...v,base:({...v.base,updatedAt:new Date(v.base.updatedAt)})}) as typeof v)),
@@ -38,14 +38,18 @@ export const commands = {
 	readCsvIfMoved: (path: string, known: string | null) => __TAURI_INVOKE<CsvFile | null>("read_csv_if_moved", { path, known }),
 	readCsvRows: (path: string, revision: string, start: number) => __TAURI_INVOKE<string[][]>("read_csv_rows", { path, revision, start }),
 	readExternal: (path: string) => __TAURI_INVOKE<NoteFile>("read_external", { path }).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
-	readNote: (path: string) => __TAURI_INVOKE<NoteFile>("read_note", { path }).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
+	/**
+	 *  Read a note from the active library. If supplied, the expected directory
+	 *  must match under the same library guard as the read.
+	 */
+	readNote: (path: string, expectedNotesDir: string | null) => __TAURI_INVOKE<NoteFile>("read_note", { path, expectedNotesDir }).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
 	reindexAll: () => __TAURI_INVOKE<string[]>("reindex_all"),
 	/**
-	 *  Restart into an installed update once every window has flushed its pending
-	 *  writes, through the same handshake as a quit.
+	 *  Restart into an installed update once the main and capture windows have
+	 *  flushed their pending writes, through the same handshake as a quit.
 	 */
 	restartApp: () => __TAURI_INVOKE<void>("restart_app"),
-	createNote: (options: CreateNote_Deserialize) => __TAURI_INVOKE<MutationReceipt>("create_note", { options }).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
+	createNote: (options: CreateNote_Deserialize) => __TAURI_INVOKE<CreatedNote_Serialize>("create_note", { options }).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
 	moveNote: (path: string, folder: string) => __TAURI_INVOKE<PathMutationReceipt_Serialize>("move_note", { path, folder }).then((v) => (({...v,file:({...v.file,updatedAt:new Date(v.file.updatedAt)})}) as typeof v)),
 	openCode: (path: string) => __TAURI_INVOKE<null>("open_code", { path }),
 	openCsv: (path: string) => __TAURI_INVOKE<null>("open_csv", { path }),
@@ -57,7 +61,8 @@ export const commands = {
 	 *  folds to: a tab, or the system app.
 	 */
 	resolveLinkedFile: (path: string) => __TAURI_INVOKE<LinkTarget>("resolve_linked_file", { path }),
-	setNotesDir: (path: string) => __TAURI_INVOKE<null>("set_notes_dir", { path }),
+	/**  Switch the notes folder and classify open host paths against the installed library. */
+	setNotesDir: (path: string, openPaths: string[] | null) => __TAURI_INVOKE<NotesDirChange>("set_notes_dir", { path, openPaths }),
 	stashConflict: (kind: OpenKind, path: string, stash: ConflictStash) => __TAURI_INVOKE<null>("stash_conflict", { kind, path, stash: ({...stash,base:({...stash.base,updatedAt:stash.base.updatedAt.getTime()})}) }),
 	writeExternal: (path: string, content: string, name: SaveName | null, expected: string) => __TAURI_INVOKE<SaveOutcome>("write_external", { path, content, name, expected }).then((v) => (v!=null&&v.kind==="committed"?({...v,receipt:({...v.receipt,updatedAt:new Date(v.receipt.updatedAt)})}):v!=null&&v.kind==="conflict"?({...v,file:({...v.file,updatedAt:new Date(v.file.updatedAt)})}):v as typeof v)),
 	saveNote: (path: string, content: string, name: SaveName | null, expected: string) => __TAURI_INVOKE<SaveOutcome>("save_note", { path, content, name, expected }).then((v) => (v!=null&&v.kind==="committed"?({...v,receipt:({...v.receipt,updatedAt:new Date(v.receipt.updatedAt)})}):v!=null&&v.kind==="conflict"?({...v,file:({...v.file,updatedAt:new Date(v.file.updatedAt)})}):v as typeof v)),
@@ -69,10 +74,16 @@ export const commands = {
 	 *  on a paper narrower than 8in.
 	 */
 	pdfLayoutWidth: () => __TAURI_INVOKE<number | null>("pdf_layout_width"),
-	/**  Bring up the main window, and open the jot there when one was saved. */
+	/**  Bring up the main window and queue a saved jot for it to open. */
 	continueJot: (jot: JotContinued | null) => __TAURI_INVOKE<null>("continue_jot", { jot }),
+	dismissSearch: () => __TAURI_INVOKE<null>("dismiss_search"),
 	getAppearance: () => __TAURI_INVOKE<Appearance>("get_appearance"),
 	getTheme: () => __TAURI_INVOKE<Theme>("get_theme"),
+	openSearchResult: (selection: SearchSelection_Deserialize) => __TAURI_INVOKE<null>("open_search_result", { selection }),
+	/**  Drain saved jots even if the main window was still starting at handoff. */
+	takePendingJots: () => __TAURI_INVOKE<JotContinued[]>("take_pending_jots"),
+	/**  Drain once even if the main webview was loading when the picker submitted. */
+	pendingSearchResults: () => __TAURI_INVOKE<SearchSelection_Serialize[]>("pending_search_results"),
 	/**
 	 *  Save the appearance, then paint it. A choice the next launch would forget
 	 *  is not applied. macOS only: on Linux tao rewrites GTK's "prefer dark" for
@@ -93,15 +104,16 @@ export const commands = {
 export const events = {
 	appQuit: makeEvent<AppQuit, AppQuit>("app-quit"),
 	indexStatus: makeEvent<IndexStatus, IndexStatus>("index-status"),
-	jotContinued: makeEvent<JotContinued, JotContinued>("jot-continued"),
+	jotQueued: makeEvent<JotQueued, JotQueued>("jot-queued"),
 	mutationWarnings: makeEvent<MutationWarnings, MutationWarnings>("mutation-warnings"),
 	notesChanged: makeEvent<NotesChanged, NotesChanged>("notes-changed"),
+	searchResultQueued: makeEvent<SearchResultQueued, SearchResultQueued>("search-result-queued"),
 };
 
 /* Types */
 /**
- *  Every window flushes its unsaved buffers and answers `quit_app`, or calls
- *  the quit off with `cancel_quit`.
+ *  The main and capture windows flush their unsaved buffers and answer
+ *  `quit_app`, or call the quit off with `cancel_quit`.
  */
 export type AppQuit = {
 	ending: Ending,
@@ -167,6 +179,16 @@ export type CreateNote_Serialize = {
 	content: string | null,
 	name: NoteName | null,
 };
+
+export type CreatedNote = CreatedNote_Serialize | CreatedNote_Deserialize;
+
+export type CreatedNote_Deserialize = {
+	hostPath?: string | null,
+} & MutationReceipt;
+
+export type CreatedNote_Serialize = {
+	hostPath: string | null,
+} & MutationReceipt;
 
 /**
  *  What the webview needs before any body row: the header, padded to the
@@ -247,14 +269,13 @@ export type ImageList = {
 
 export type IndexStatus = { state: "scanning" } | { state: "ready" } | { state: "failed"; reason: string };
 
-/**
- *  A saved jot for the main window to open, with the caret where the writing
- *  stopped, as an offset into the note's markdown.
- */
+/**  The saved jot's host path and caret offset into its Markdown. */
 export type JotContinued = {
 	caret: number,
-	path: string,
+	hostPath: string,
 };
+
+export type JotQueued = null;
 
 /**
  *  Where a link to a host file leads: the tab Open With would give the file it
@@ -368,6 +389,11 @@ export type NotesChanged = {
 	paths: string[],
 };
 
+export type NotesDirChange = {
+	directory: string,
+	files: PendingOpen[],
+};
+
 export type OpenKind = "code" | "csv" | "external" | "note";
 
 export type PathMutationReceipt = PathMutationReceipt_Serialize | PathMutationReceipt_Deserialize;
@@ -416,6 +442,27 @@ export type SaveName = { kind: "content" } | { kind: "filename"; value: string }
 export type SaveOutcome = { kind: "committed"; receipt: MutationReceipt } | { kind: "conflict"; file: NoteFile };
 
 export type SearchFilter = { kind: "folder"; value: string } | { kind: "from"; value: string } | { kind: "link"; value: string } | { kind: "mention"; value: string } | { kind: "tag"; value: string } | { kind: "to"; value: string };
+
+export type SearchResultQueued = null;
+
+/**  A hit from the picker, scoped to the library that produced it. */
+export type SearchSelection = SearchSelection_Serialize | SearchSelection_Deserialize;
+
+/**  A hit from the picker, scoped to the library that produced it. */
+export type SearchSelection_Deserialize = {
+	notes_dir: string,
+	path: string,
+	snippet?: string | null,
+	title: string,
+};
+
+/**  A hit from the picker, scoped to the library that produced it. */
+export type SearchSelection_Serialize = {
+	notes_dir: string,
+	path: string,
+	snippet: string | null,
+	title: string,
+};
 
 /**
  *  The palette the app paints with. Each theme has a dark and a light scheme,

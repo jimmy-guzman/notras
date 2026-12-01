@@ -17,6 +17,7 @@
 - **Code beside the notes**: a `.json`, `.ts`, `.py`, `.yaml` or any other text file the highlighter has a lexer for, linked from a note or opened from Finder, shows as a read-only highlighted file at the window's full width. A `.txt` shows the same way as plain text. A linked `.svg` opens as the picture. The same action opens either in the app that edits it, and refuses a program the system would run.
 - **Safe beside agents**: Claude Code or a script can write to the folder. An open note picks up the change within a second, and edits to the same lines wait for your review.
 - **Keyboard friendly**: `⌘P` finds a note, `⌘⇧P` runs any action and shows any shortcut it has.
+- **Search from anywhere**: `⌘⌥P` on macOS or `Ctrl+Alt+P` on Windows and Linux X11 opens a note search over the current app while notras is running. You can also open it from the tray.
 - **Capture from anywhere**: `⌘⇧N` opens a jot window over any app, and `esc` saves it.
 - **Made for code**: code copied from VS Code, Cursor or Zed pastes as code, and highlighting works offline.
 - **Diagrams as text**: a `mermaid` block draws as you type and folds its code away when you leave it. The PDF export prints the drawing.
@@ -132,6 +133,9 @@ xattr -dr com.apple.quarantine /Applications/notras.app
 | `⌘⇧Y` | edit tags, in the note panel |
 | `⌘⇧D` | pin or unpin the note |
 | `⌘,` | settings |
+| `⌘⌥P` | global note search |
+| `esc` | (search window) dismiss |
+| `⏎` | (search window) open selected note |
 | `⌘⇧N` | global quick capture |
 | `esc` | (capture window) save + hide |
 | `⌘⏎` | (capture window) save + hide |

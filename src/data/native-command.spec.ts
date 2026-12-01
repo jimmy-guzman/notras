@@ -73,11 +73,17 @@ describe("native command", () => {
           },
         });
 
-        return { path: "q3-planning-2.md", updatedAt: 1234, warnings: [] };
+        return {
+          hostPath: "/notes/q3-planning-2.md",
+          path: "q3-planning-2.md",
+          updatedAt: 1234,
+          warnings: [],
+        };
       });
       await expect(
         createNote({ title: "Q3: planning" })
       ).resolves.toStrictEqual({
+        hostPath: "/notes/q3-planning-2.md",
         path: "q3-planning-2.md",
         updatedAt: new Date(1234),
         warnings: [],
