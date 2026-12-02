@@ -103,6 +103,7 @@ function bodyPrefix(raw: string) {
 
 interface SessionAlertsProps {
   missing: boolean;
+  onRetry: () => void;
   onReview: () => void;
   reason: string | undefined;
   reviewButton: RefObject<HTMLButtonElement | null>;
@@ -112,6 +113,7 @@ interface SessionAlertsProps {
 /** The pane's standing alerts, in the note's column and above its scroller. */
 function SessionAlerts({
   missing,
+  onRetry,
   onReview,
   reason,
   reviewButton,
@@ -130,7 +132,7 @@ function SessionAlerts({
         <Alert variant="destructive">
           <AlertTitle>this file is gone</AlertTitle>
           <AlertDescription>
-            Nothing here is being saved, so copy what you need
+            Nothing here is being saved, so copy what you need.
           </AlertDescription>
         </Alert>
       ) : null}
@@ -138,6 +140,11 @@ function SessionAlerts({
         <Alert variant="destructive">
           <AlertTitle>this note could not be saved</AlertTitle>
           <AlertDescription>{reason}</AlertDescription>
+          <AlertAction>
+            <Button onClick={onRetry} size="sm" variant="outline">
+              retry
+            </Button>
+          </AlertAction>
         </Alert>
       ) : null}
       {conflict ? (
@@ -145,8 +152,8 @@ function SessionAlerts({
           <AlertTitle>this note changed on disk</AlertTitle>
           <AlertDescription>
             Your unsaved edits overlap the change, so nothing saves until you
-            review them
-            {reason === undefined ? null : `. ${reason}`}
+            review them.
+            {reason === undefined ? null : ` ${reason}`}
           </AlertDescription>
           <AlertAction>
             <Button
@@ -491,6 +498,24 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
 
   const openReview = () => {
     setReviewing(true);
+  };
+
+  const retrySave = async () => {
+    try {
+      if (!(await autosave.flush())) {
+        toast.add({
+          description: persistence.store.state.reason,
+          title: "could not save this note",
+          type: "error",
+        });
+      }
+    } catch (error) {
+      toast.add({
+        description: reasonOf(error),
+        title: "could not save this note",
+        type: "error",
+      });
+    }
   };
 
   const backFromReview = () => {
@@ -1063,6 +1088,9 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       >
         <SessionAlerts
           missing={missing}
+          onRetry={() => {
+            void retrySave();
+          }}
           onReview={openReview}
           reason={reason}
           reviewButton={reviewButton}
@@ -1073,6 +1101,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
             editor={persistence.sourceEditor}
             focusOnMount={focusOnMount}
             initialCursor={sourceCursor}
+            labelledBy={tabButtonId(id)}
             onOutlineJump={() => {
               hideGraph(id);
             }}
@@ -1087,6 +1116,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
             initialFind={
               active && findState.searchPending ? findState.query : undefined
             }
+            labelledBy={tabButtonId(id)}
             onChange={handleBodyChange}
             onHistory={onHistory}
             onReady={attachEditor}

@@ -27,6 +27,7 @@ describe("focus through the handle", () => {
     const { container } = render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: false,
         onReady: (ready) => {
           handles.push(ready);
@@ -80,6 +81,7 @@ describe("source editor focus", () => {
     const { container } = render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         initialCursor: source.length,
         onReady: (ready) => {
           handles.push(ready);
@@ -141,7 +143,11 @@ describe("source editor focus", () => {
       button.remove();
     });
     render(
-      createElement(SourceEditor, { editor: note.editor, focusOnMount: false })
+      createElement(SourceEditor, {
+        editor: note.editor,
+        focusOnMount: false,
+        labelledBy: "tab",
+      })
     );
     expect(button).toHaveFocus();
   });
@@ -164,7 +170,11 @@ describe("source editor focus", () => {
     });
 
     const { container } = render(
-      createElement(SourceEditor, { editor: note.editor, focusOnMount: true })
+      createElement(SourceEditor, {
+        editor: note.editor,
+        focusOnMount: true,
+        labelledBy: "tab",
+      })
     );
 
     await waitFor(() => {
@@ -182,6 +192,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: 3,
       })
@@ -230,6 +241,7 @@ describe("source editor", () => {
       render(
         createElement(SourceEditor, {
           editor: note.editor,
+          labelledBy: "tab",
           focusOnMount: true,
           initialCursor: source.length,
         })
@@ -252,6 +264,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "text\n".length,
       })
@@ -273,6 +286,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "10. one\nx".length,
       })
@@ -301,6 +315,7 @@ describe("source editor", () => {
       render(
         createElement(SourceEditor, {
           editor: note.editor,
+          labelledBy: "tab",
           focusOnMount: true,
           initialCursor: source.length,
         })
@@ -324,6 +339,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: source.length,
       })
@@ -345,6 +361,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "1. one\n".length,
       })
@@ -366,6 +383,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "---\ntags:\n  - a\n".length,
       })
@@ -387,6 +405,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "1. one\n   ```\n   x".length,
       })
@@ -415,6 +434,7 @@ describe("source editor", () => {
       render(
         createElement(SourceEditor, {
           editor: note.editor,
+          labelledBy: "tab",
           focusOnMount: true,
           initialCursor: source.length,
         })
@@ -437,6 +457,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "text\n    x".length,
       })
@@ -458,6 +479,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: 1,
       })
@@ -480,6 +502,7 @@ describe("source editor", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: true,
         initialCursor: "1. one\n   1. two".length,
       })
@@ -510,6 +533,7 @@ describe("source editor", () => {
     const { container } = render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         initialCursor: 4,
         onReady: (ready) => {
           handles.push(ready);
@@ -550,6 +574,7 @@ describe("source editor", () => {
     const { rerender } = render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         onReady: (handle) => {
           handles.push(handle);
         },
@@ -574,6 +599,7 @@ describe("source editor", () => {
     rerender(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         onReady: (handle) => {
           handles.push(handle);
         },
@@ -613,6 +639,7 @@ describe("source outline", () => {
       render(
         createElement(SourceEditor, {
           editor: note.editor,
+          labelledBy: "tab",
           focusOnMount: false,
           outlineHost: host,
         })
@@ -641,6 +668,7 @@ describe("source outline", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: false,
         onOutlineJump: () => {
           jumps.push("jumped");
@@ -675,6 +703,7 @@ describe("source outline", () => {
     render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         focusOnMount: false,
         outlineHost: host,
       })

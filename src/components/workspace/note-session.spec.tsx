@@ -4305,6 +4305,84 @@ describe(NoteSession, () => {
     ).not.toBeInTheDocument();
   });
 
+  it("should save again from the alert's retry without another keystroke", async () => {
+    const user = userEvent.setup();
+    let denied = true;
+
+    const refused = vi.fn<() => Promise<never>>().mockRejectedValue({
+      kind: "failed",
+      message: "Permission denied",
+    });
+
+    mockIPC(
+      withDisk(async (command) => {
+        if (command !== "save_note") {
+          return null;
+        }
+
+        if (denied) {
+          return await refused();
+        }
+
+        return {
+          kind: "committed",
+          receipt: { path: "a.md", revision: "r2", updatedAt: 2, warnings: [] },
+        };
+      })
+    );
+    mountSession("# Errands\n\nbody");
+    const liveEditor = await editor();
+    act(() => {
+      typeAtEnd(liveEditor, "Typed ");
+    });
+    await act(async () => {
+      await flushPendingWrites();
+    });
+    expect(
+      screen.getByText("this note could not be saved")
+    ).toBeInTheDocument();
+    denied = false;
+    await user.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText("this note could not be saved")
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should say why when the alert's retry fails again", async () => {
+    const user = userEvent.setup();
+
+    const refused = vi.fn<() => Promise<never>>().mockRejectedValue({
+      kind: "failed",
+      message: "Permission denied",
+    });
+
+    mockIPC(
+      withDisk(async (command) => {
+        if (command !== "save_note") {
+          return null;
+        }
+
+        return await refused();
+      })
+    );
+    mountSession("# Errands\n\nbody");
+    render(createElement(Toaster));
+    const liveEditor = await editor();
+    act(() => {
+      typeAtEnd(liveEditor, "Typed ");
+    });
+    await act(async () => {
+      await flushPendingWrites();
+    });
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "could not save this note" })
+    ).toHaveTextContent("Permission denied");
+  });
+
   it("should open the review from the banner, hide the note, and come back on escape", async () => {
     const user = userEvent.setup();
 

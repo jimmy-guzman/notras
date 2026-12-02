@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import { createElement } from "react";
@@ -1085,14 +1085,21 @@ describe("capture window", () => {
       ]);
     });
 
+    it("should name the jot editor for screen readers", async () => {
+      mockIPC(() => null);
+      await mountCapture();
+
+      expect(screen.getByRole("textbox", { name: "jot" })).toBeInTheDocument();
+    });
+
     it("should show the save and open shortcuts without an icon", async () => {
       mockIPC(() => null);
       await mountCapture();
 
       const footer = document.querySelector("footer");
 
-      expect(footer).toHaveTextContent("esc saves note");
-      expect(footer).toHaveTextContent("ctrl+o opens notras");
+      expect(footer).toHaveTextContent("Esc saves note");
+      expect(footer).toHaveTextContent("Ctrl+O opens notras");
       expect(footer?.querySelector("svg")).toBeNull();
     });
   });

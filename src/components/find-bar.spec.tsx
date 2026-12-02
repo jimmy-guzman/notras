@@ -358,6 +358,7 @@ describe("find controls", () => {
     const { container } = render(
       createElement(SourceEditor, {
         editor: note.editor,
+        labelledBy: "tab",
         onReady: (ready) => {
           handles.push(ready);
         },

@@ -61,7 +61,7 @@ The action palette, each action with its shortcut.
 Quick capture, the jot window `⌘⇧N` opens over any app.
 
 <p align="center">
-  <img src="assets/capture.png" alt="The quick capture window, a small jot editor with esc saves note in its footer" width="560">
+  <img src="assets/capture.png" alt="The quick capture window, a small jot editor with Esc saves note in its footer" width="560">
 </p>
 
 Home, with the five most recent notes under `⌘1` to `⌘5`.

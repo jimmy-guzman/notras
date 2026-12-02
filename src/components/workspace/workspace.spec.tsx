@@ -80,7 +80,9 @@ describe("workspace", () => {
     );
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /^search\b/u }));
+    await user.click(
+      await screen.findByRole("button", { name: /^find a note\b/u })
+    );
 
     expect(
       await screen.findByRole("combobox", { name: "find a note" })
@@ -489,6 +491,82 @@ describe("workspace", () => {
       "first.md",
       "second.md",
     ]);
+  });
+
+  it("should name a note's editor by its tab", async () => {
+    localStorage.setItem(
+      "tabs",
+      JSON.stringify({
+        activeId: "first",
+        carets: { first: 2 },
+        tabs: [{ id: "first", kind: "note", path: "first.md" }],
+      })
+    );
+    mockWindows("main");
+    mockIPC((command) => {
+      if (command === "classify_open_paths") {
+        return [{ kind: "note", path: "first.md" }];
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command === "index_status") {
+        return { state: "ready" };
+      }
+
+      if (command === "list_notes" || command === "list_tags") {
+        return [];
+      }
+
+      if (command === "read_conflict") {
+        return null;
+      }
+
+      if (command === "read_note") {
+        return {
+          content: "# Errands\n\nMilk and stamps",
+          revision: "r",
+          updatedAt: 1,
+        };
+      }
+
+      if (command === "take_pending_open") {
+        return [];
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      for (const tab of getTabState().tabs) {
+        closeTab(tab.id);
+      }
+
+      client.clear();
+      clearMocks();
+      localStorage.removeItem("tabs");
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    expect(
+      await screen.findByRole("textbox", { name: /^Errands/u })
+    ).toHaveTextContent("Milk and stamps");
   });
 
   it("should put focus back on the graph's centre when its showing tab is picked from the list", async () => {

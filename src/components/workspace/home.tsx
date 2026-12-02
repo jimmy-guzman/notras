@@ -140,7 +140,7 @@ export function Home({
                 new note <Chord hotkey="Mod+N" />
               </Button>
               <Button onClick={onSearch} variant="secondary">
-                search <Chord hotkey="Mod+P" />
+                find a note <Chord hotkey="Mod+P" />
               </Button>
             </div>
           </div>

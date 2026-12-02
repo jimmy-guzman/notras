@@ -15,10 +15,10 @@ describe("chord", () => {
 
     render(<Chord hotkey="Mod+Shift+K" />);
 
-    expect(screen.getByText("⇧⌘k")).toBeInTheDocument();
+    expect(screen.getByText("⇧⌘K")).toBeInTheDocument();
   });
 
-  it("should separate lowercase shortcut labels on Windows", ({
+  it("should separate shortcut labels with plus signs on Windows", ({
     onTestFinished,
   }) => {
     const platform = vi
@@ -31,10 +31,10 @@ describe("chord", () => {
 
     render(<Chord hotkey="Mod+Shift+K" />);
 
-    expect(screen.getByText("ctrl+shift+k")).toBeInTheDocument();
+    expect(screen.getByText("Ctrl+Shift+K")).toBeInTheDocument();
   });
 
-  it("should separate lowercase shortcut labels on Linux", ({
+  it("should separate shortcut labels with plus signs on Linux", ({
     onTestFinished,
   }) => {
     const platform = vi
@@ -47,12 +47,12 @@ describe("chord", () => {
 
     render(<Chord hotkey="Mod+Shift+K" />);
 
-    expect(screen.getByText("ctrl+shift+k")).toBeInTheDocument();
+    expect(screen.getByText("Ctrl+Shift+K")).toBeInTheDocument();
   });
 
   it("should print a single key without a separator", () => {
     render(<Chord hotkey="Escape" />);
 
-    expect(screen.getByText("esc")).toBeInTheDocument();
+    expect(screen.getByText("Esc")).toBeInTheDocument();
   });
 });
