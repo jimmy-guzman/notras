@@ -1,0 +1,266 @@
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { Toaster } from "@/components/ui/toast";
+
+import { createQueryClient } from "./query-client";
+
+function List({ id, read }: { id: string; read: (id: string) => string }) {
+  const { data } = useQuery({
+    meta: { what: "could not refresh the list" },
+    queryFn: () => read(id),
+    queryKey: ["list", id],
+  });
+
+  return <p>{data}</p>;
+}
+
+describe(createQueryClient, () => {
+  it("should keep a refetch failure on screen while another shown read with its title still fails", async () => {
+    const failing = new Set<string>();
+
+    const read = (id: string) => {
+      if (failing.has(id)) {
+        throw new Error("the disk is busy");
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" read={read} />
+        <List id="b" read={read} />
+      </QueryClientProvider>
+    );
+    await screen.findByText("list a");
+    await screen.findByText("list b");
+
+    failing.add("a");
+    failing.add("b");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list"] });
+    });
+    await screen.findByText("could not refresh the list");
+
+    failing.delete("a");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+
+    expect(screen.getByText("could not refresh the list")).toBeInTheDocument();
+
+    failing.delete("b");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "b"] });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("could not refresh the list")
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should drop a refetch failure once the failed read is no longer shown", async () => {
+    const failing = new Set<string>();
+
+    const read = (id: string) => {
+      if (failing.has(id)) {
+        throw new Error("the disk is busy");
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" read={read} />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("list a");
+
+    failing.add("a");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+    await screen.findByText("could not refresh the list");
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <Toaster />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("could not refresh the list")
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should not bring a refetch failure back for a read no longer shown", async () => {
+    const failing = new Set<string>();
+
+    const read = (id: string) => {
+      if (failing.has(id)) {
+        throw new Error("the disk is busy");
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+    });
+
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" key="a" read={read} />
+        <List id="b" key="b" read={read} />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("list a");
+    await screen.findByText("list b");
+
+    failing.add("a");
+    failing.add("b");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list"] });
+    });
+    await screen.findByText("could not refresh the list");
+    rerender(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="b" key="b" read={read} />
+      </QueryClientProvider>
+    );
+    // Base UI removes a closed toast on a later tick.
+    await act(async () => {});
+
+    expect(screen.getByText("could not refresh the list")).toBeInTheDocument();
+
+    failing.delete("b");
+
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    await waitFor(() => {
+      expect(
+        client.getQueryCache().find({ queryKey: ["list", "a"] })?.state
+          .fetchStatus
+      ).toBe("idle");
+    });
+    expect(
+      screen.queryByText("could not refresh the list")
+    ).not.toBeInTheDocument();
+  });
+
+  it("should drop a refetch failure while another shown read has failed its first read", async () => {
+    const failing = new Set<string>(["c"]);
+
+    const read = (id: string) => {
+      if (failing.has(id)) {
+        throw new Error("the disk is busy");
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" read={read} />
+        <List id="c" read={read} />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("list a");
+
+    failing.add("a");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+    await screen.findByText("could not refresh the list");
+
+    failing.delete("a");
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText("could not refresh the list")
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should drop a refetch failure once fresh data is written", async () => {
+    let failing = false;
+
+    const read = (id: string) => {
+      if (failing) {
+        throw new Error("the disk is busy");
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" read={read} />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("list a");
+
+    failing = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+    await screen.findByText("could not refresh the list");
+
+    act(() => {
+      client.setQueryData(["list", "a"], "list pushed");
+    });
+
+    expect(await screen.findByText("list pushed")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByText("could not refresh the list")
+      ).not.toBeInTheDocument();
+    });
+  });
+});

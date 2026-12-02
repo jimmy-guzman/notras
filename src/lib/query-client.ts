@@ -1,11 +1,12 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
+import type { Query } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/toast";
 import { reasonOf } from "@/lib/ui/failure";
 
 async function retryFailedQueries(client: QueryClient, what: string) {
   // Explicit retry includes queries disabled since the failure.
-  // The cache reports any new failures through the same toast.
+  // The cache reports a new failure on screen through the same toast.
   await Promise.allSettled(
     client
       .getQueryCache()
@@ -19,12 +20,32 @@ async function retryFailedQueries(client: QueryClient, what: string) {
   );
 }
 
+function isShownFailure<TError>(query: Query<unknown, TError>) {
+  return (
+    query.state.status === "error" &&
+    query.state.data !== undefined &&
+    query.getObserversCount() > 0
+  );
+}
+
+function closeUnlessShownFailing(client: QueryClient, what: string) {
+  const failing = client
+    .getQueryCache()
+    .getAll()
+    .some((query) => query.meta?.what === what && isShownFailure(query));
+
+  if (!failing) {
+    toast.close(what);
+  }
+}
+
 /**
  * The watcher decides staleness; a failed read surfaces at once. The cache
  * speaks only for a refetch of data already on screen, which would otherwise
  * keep rendering in silence; a first read has a surface of its own. Each
  * query's `meta.what` says whether it speaks, and in what words, and the toast
- * offers to read again.
+ * offers to read again. It stays until no read on screen under its title is
+ * failing, or the user retries.
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
@@ -39,28 +60,41 @@ export function createQueryClient(): QueryClient {
       onError: (error, query) => {
         const what = query.meta?.what;
 
-        if (what !== undefined && query.state.data !== undefined) {
-          const reason = reasonOf(error);
-          // Several queries share a title, the note list's for one, so one
-          // failure keeps one toast: Base UI updates a toast by its id.
-          const id = `${what} ${reason}`;
-
+        // Several queries share a title, the note list's for one, so the title
+        // is the id: Base UI updates a toast by its id, and the latest reason
+        // replaces an earlier one.
+        if (what !== undefined && isShownFailure(query)) {
           toast.add({
             actionProps: {
               children: "retry",
               onClick: () => {
-                toast.close(id);
+                toast.close(what);
                 void retryFailedQueries(client, what);
               },
             },
-            description: reason,
-            id,
+            description: reasonOf(error),
+            id: what,
+            timeout: 0,
             title: what,
             type: "error",
           });
         }
       },
     }),
+  });
+
+  client.getQueryCache().subscribe((event) => {
+    const what = event.query.meta?.what;
+
+    // A success counts whether a fetch or `setQueryData` wrote it, and the
+    // cache's `onSuccess` hears only the first.
+    if (
+      what !== undefined &&
+      (event.type === "observerRemoved" ||
+        (event.type === "updated" && event.action.type === "success"))
+    ) {
+      closeUnlessShownFailing(client, what);
+    }
   });
 
   return client;
