@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.12](https://github.com/jimmy-guzman/notras/compare/v0.12.11...v0.12.12) (2026-12-02)
+
+
+### Features
+
+* **notes:** ✨ search notes from anywhere ([#603](https://github.com/jimmy-guzman/notras/issues/603)) ([4a122d3](https://github.com/jimmy-guzman/notras/commit/4a122d320e6fcb9cbe805c3a0c276f38c12ed035))
+
+
+### Bug Fixes
+
+* **ui:** 🐛 keep a refresh error up until it recovers ([#606](https://github.com/jimmy-guzman/notras/issues/606)) ([8190c43](https://github.com/jimmy-guzman/notras/commit/8190c430c313940c3e95b4f72256a54c6e6c9964))
+* **ui:** 🐛 retry a failed save and show shortcuts like macOS ([#605](https://github.com/jimmy-guzman/notras/issues/605)) ([c8ec0d4](https://github.com/jimmy-guzman/notras/commit/c8ec0d4a7f444b4fe3b2adf141afcf6c04f5bb36))
+
 ## [0.12.11](https://github.com/jimmy-guzman/notras/compare/v0.12.10...v0.12.11) (2026-11-30)
 
 
