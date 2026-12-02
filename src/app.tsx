@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { CaptureWindow } from "@/components/capture-window";
 import { SearchWindow } from "@/components/search-window";
+import { SettingsWindow } from "@/components/settings-window";
 import { Toaster, toast } from "@/components/ui/toast";
 import { createQueryClient } from "@/lib/query-client";
 import { reasonOf } from "@/lib/ui/failure";
@@ -58,7 +59,9 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {windowKind === "search" ? <SearchWindow /> : <Layout />}
+      {windowKind === "search" && <SearchWindow />}
+      {windowKind === "settings" && <SettingsWindow />}
+      {windowKind === null && <Layout />}
       <Toaster />
     </QueryClientProvider>
   );

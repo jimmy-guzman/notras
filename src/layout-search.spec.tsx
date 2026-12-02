@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { InvokeArgs } from "@tauri-apps/api/core";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -310,10 +310,6 @@ describe("global search delivery", () => {
           return installed;
         }
 
-        case "plugin:dialog|open": {
-          return "/new";
-        }
-
         case "set_notes_dir": {
           installed = "/new";
 
@@ -373,8 +369,11 @@ describe("global search delivery", () => {
     });
     await screen.findByText("Old plan", { selector: "h1" });
     const user = userEvent.setup();
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/new" });
     await waitFor(() => {
       expect(classifiedPaths).toStrictEqual([
         { openPaths: ["/old/plan.md"], path: "/new" },
@@ -386,8 +385,6 @@ describe("global search delivery", () => {
       await emit("notes-changed", { paths: ["plan.md"] });
     });
 
-    await user.keyboard("{Escape}");
-    expect(screen.getByRole("dialog", { name: "settings" })).toBeVisible();
     expect(drains).toBe(1);
     expect(fileDrains).toBe(1);
     expect(newLibraryReads).toBe(0);
@@ -397,8 +394,9 @@ describe("global search delivery", () => {
         files: [{ kind: "external", path: "/old/plan.md" }],
       });
     });
-    await screen.findByText("notes folder updated");
-    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     expect(
       await screen.findByText("Open With note", { selector: "h1" })
     ).toBeVisible();
@@ -431,10 +429,6 @@ describe("global search delivery", () => {
           ];
         }
 
-        case "plugin:dialog|open": {
-          return "/vault/sub";
-        }
-
         case "set_notes_dir": {
           installed = "/vault/sub";
 
@@ -455,10 +449,14 @@ describe("global search delivery", () => {
     });
     await screen.findByText("Plan", { selector: "h1" });
     const user = userEvent.setup();
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
-    await screen.findByText("notes folder updated");
-    await user.keyboard("{Escape}");
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/vault/sub" });
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
 
     await user.pointer({
       keys: "[MouseRight]",
@@ -538,10 +536,6 @@ describe("global search delivery", () => {
           ];
         }
 
-        case "plugin:dialog|open": {
-          return "/new";
-        }
-
         case "set_notes_dir": {
           installed = "/new";
 
@@ -571,14 +565,17 @@ describe("global search delivery", () => {
       }
     });
     await screen.findByText("Old plan", { selector: "h1" });
-    const user = userEvent.setup();
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
-    await screen.findByText("notes folder updated");
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/new" });
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     await act(async () => {
       await emit("notes-changed", { paths: [] });
     });
-    await user.keyboard("{Escape}");
 
     expect(
       await screen.findByText("Old plan", { selector: "h1" })
@@ -772,10 +769,6 @@ describe("global search delivery", () => {
           return [];
         }
 
-        case "plugin:dialog|open": {
-          return "/new";
-        }
-
         case "set_notes_dir": {
           switching = true;
 
@@ -816,9 +809,11 @@ describe("global search delivery", () => {
     });
 
     await screen.findByRole("button", { name: "browse notes" });
-    const user = userEvent.setup();
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/new" });
     await waitFor(() => {
       expect(switching).toBeTruthy();
     });
@@ -834,8 +829,9 @@ describe("global search delivery", () => {
       await emit("notes-changed", { paths: [] });
     });
 
-    await screen.findByText("notes folder updated");
-    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
     ).toBeVisible();
@@ -871,10 +867,6 @@ describe("global search delivery", () => {
           return [];
         }
 
-        case "plugin:dialog|open": {
-          return "/new";
-        }
-
         case "set_notes_dir": {
           switching = true;
 
@@ -915,7 +907,6 @@ describe("global search delivery", () => {
     });
 
     await screen.findByRole("button", { name: "browse notes" });
-    const user = userEvent.setup();
     await act(async () => {
       jots.push({ caret: 4, hostPath: "/old/jot.md" });
       await emit("jot-queued");
@@ -924,8 +915,11 @@ describe("global search delivery", () => {
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(4);
     });
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/new" });
     await waitFor(() => {
       expect(switching).toBeTruthy();
     });
@@ -938,8 +932,9 @@ describe("global search delivery", () => {
       await emit("notes-changed", { paths: [] });
     });
 
-    await screen.findByText("notes folder updated");
-    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
     ).toBeVisible();
@@ -1213,10 +1208,6 @@ describe("global search delivery", () => {
         return installed;
       }
 
-      if (command === "plugin:dialog|open") {
-        return "/old/nested";
-      }
-
       if (command === "set_notes_dir") {
         installed = "/old/nested";
 
@@ -1262,16 +1253,19 @@ describe("global search delivery", () => {
     await waitFor(() => {
       expect(oldReads).toBe(1);
     });
-    const user = userEvent.setup();
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
-    await screen.findByText("notes folder updated");
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/old/nested" });
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     expect(getTabState().tabs[0]).toMatchObject({
       kind: "note",
       openingNotesDir: "/old/nested",
       path: "plan.md",
     });
-    await user.keyboard("{Escape}");
     await act(async () => {
       old.reject({ kind: "failed", message: "The notes folder changed." });
     });

@@ -39,6 +39,34 @@ pub struct JotQueued;
 #[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
 pub struct SearchResultQueued;
 
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingKey {
+    Appearance,
+    Theme,
+}
+
+/// A setting saved and painted, for every window showing it to read again.
+#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+pub struct SettingChanged {
+    pub key: SettingKey,
+}
+
+/// The settings window asks the main window to switch to a folder, since the
+/// main window holds the open notes that have to land first.
+#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+pub struct NotesDirChosen {
+    pub path: String,
+}
+
+/// The main window's answer to `NotesDirChosen`.
+#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+#[serde(tag = "outcome", rename_all = "kebab-case")]
+pub enum NotesDirSwitch {
+    Done,
+    Failed { reason: Option<String> },
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum IndexStatus {
@@ -111,6 +139,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             windows::set_appearance::<tauri::Wry>,
             windows::set_theme::<tauri::Wry>,
             windows::show_capture::<tauri::Wry>,
+            windows::show_settings::<tauri::Wry>,
         ])
         .events(tauri_specta::collect_events![
             AppQuit,
@@ -118,7 +147,10 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             MutationWarnings,
             IndexStatus,
             JotQueued,
-            SearchResultQueued
+            SearchResultQueued,
+            SettingChanged,
+            NotesDirChosen,
+            NotesDirSwitch
         ])
 }
 

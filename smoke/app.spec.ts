@@ -726,6 +726,126 @@ describe("native smoke", () => {
     }
   });
 
+  it("should pick a theme in the settings window and see it checked in the main window's palette", async () => {
+    const { artifacts, binary } = inject("smoke");
+    const session = await launchApp(binary, artifacts);
+
+    const press = async (key: string, code: string, shift: boolean) => {
+      await session.execute(
+        (eventKey, eventCode, held) => {
+          for (const type of ["keydown", "keyup"]) {
+            document.dispatchEvent(
+              new KeyboardEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                code: eventCode,
+                key: eventKey,
+                metaKey: true,
+                shiftKey: held,
+              })
+            );
+          }
+        },
+        key,
+        code,
+        shift
+      );
+    };
+
+    const click = async (selector: string, text: string) => {
+      await session.execute(
+        (query, label) => {
+          const target = [...document.querySelectorAll(query)].find(
+            (candidate) => candidate.textContent === label
+          );
+
+          if (target === undefined) {
+            throw new Error(`Nothing named ${label} matches ${query}.`);
+          }
+
+          target.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+        },
+        selector,
+        text
+      );
+    };
+
+    try {
+      // The theme test before this one leaves its pick saved.
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("set_theme", { theme: "inki" })
+      );
+      await session
+        .$('html[data-theme="inki"]')
+        .waitForExist({ timeout: 10_000 });
+      const main = await session.getWindowHandle();
+
+      await press(",", "Comma", false);
+      await expect
+        .poll(
+          async () => {
+            const open = await session.getWindowHandles();
+
+            return open.length;
+          },
+          { timeout: 15_000 }
+        )
+        .toBeGreaterThan(1);
+      const handles = await session.getWindowHandles();
+      const settings = handles.find((handle) => handle !== main);
+
+      if (settings === undefined) {
+        throw new Error("The settings window has no handle.");
+      }
+
+      await session.switchToWindow(settings);
+      await session
+        .$('html[data-theme="inki"] [role="tab"][aria-selected="true"]')
+        .waitForExist({ timeout: 15_000 });
+      await click('[role="tab"]', "appearance");
+      await session
+        .$('[aria-labelledby="theme-label"]')
+        .waitForExist({ timeout: 10_000 });
+      await click('[role="radio"]', "catppuccin");
+      await session
+        .$('html[data-theme="catppuccin"]')
+        .waitForExist({ timeout: 10_000 });
+
+      await session.switchToWindow(main);
+      await session
+        .$('html[data-theme="catppuccin"]')
+        .waitForExist({ timeout: 10_000 });
+      await press("P", "KeyP", true);
+      await session
+        .$('[placeholder="run an action…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+      await click('[role="option"]', "theme…");
+      await session
+        .$('[placeholder="find a theme…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+
+      const checked = await session.execute(() =>
+        [
+          ...document.querySelectorAll('[role="option"][aria-checked="true"]'),
+        ].map((option) => option.textContent)
+      );
+
+      expect(checked).toStrictEqual(["catppuccin"]);
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Picking a theme in settings: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(session);
+    }
+  });
+
   it("should resize each side panel while the other is closed", async () => {
     const { artifacts, binary } = inject("smoke");
     const session = await launchApp(binary, artifacts);

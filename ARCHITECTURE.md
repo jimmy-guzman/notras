@@ -52,6 +52,8 @@ The shell owns settings validation, the settings path, and the cached values in 
 
 Each update holds the store mutex while staging and synchronizing a sibling temporary file, replacing `settings.json`, and then publishing the cached values. Failed writes or replacements preserve the prior file and cached values. Folder changes persist before replacing the active library; appearance and theme changes persist before painting. This coordinates updates within one process, without promising coordination between processes or durability across arbitrary power loss.
 
+The settings window saves appearance and theme through their commands, and the shell announces each saved change so each window that shows the setting reads it again. A folder change chosen there runs in the main window, which holds the open documents and their pending writes, and the main window answers with the outcome.
+
 ## Test boundaries
 
 React component tests use Testing Library and happy-dom; shared setup owns cleanup and DOM matchers. Frontend integration tests fake IPC while retaining the real adapters, query cache, and editor. DOM tests cannot establish native IME behavior, layout, or selection feel.

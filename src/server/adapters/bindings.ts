@@ -98,6 +98,8 @@ export const commands = {
 	setTheme: (theme: Theme) => __TAURI_INVOKE<null>("set_theme", { theme }),
 	/**  Open quick capture, or focus its existing window. */
 	showCapture: () => __TAURI_INVOKE<void>("show_capture"),
+	/**  Open the settings window, or focus its existing one. */
+	showSettings: () => __TAURI_INVOKE<null>("show_settings"),
 };
 
 /** Events */
@@ -107,7 +109,10 @@ export const events = {
 	jotQueued: makeEvent<JotQueued, JotQueued>("jot-queued"),
 	mutationWarnings: makeEvent<MutationWarnings, MutationWarnings>("mutation-warnings"),
 	notesChanged: makeEvent<NotesChanged, NotesChanged>("notes-changed"),
+	notesDirChosen: makeEvent<NotesDirChosen, NotesDirChosen>("notes-dir-chosen"),
+	notesDirSwitch: makeEvent<NotesDirSwitch_Serialize, NotesDirSwitch_Deserialize>("notes-dir-switch"),
 	searchResultQueued: makeEvent<SearchResultQueued, SearchResultQueued>("search-result-queued"),
+	settingChanged: makeEvent<SettingChanged, SettingChanged>("setting-changed"),
 };
 
 /* Types */
@@ -394,6 +399,23 @@ export type NotesDirChange = {
 	files: PendingOpen[],
 };
 
+/**
+ *  The settings window asks the main window to switch to a folder, since the
+ *  main window holds the open notes that have to land first.
+ */
+export type NotesDirChosen = {
+	path: string,
+};
+
+/**  The main window's answer to `NotesDirChosen`. */
+export type NotesDirSwitch = NotesDirSwitch_Serialize | NotesDirSwitch_Deserialize;
+
+/**  The main window's answer to `NotesDirChosen`. */
+export type NotesDirSwitch_Deserialize = { outcome: "done" } | { outcome: "failed"; reason?: string | null };
+
+/**  The main window's answer to `NotesDirChosen`. */
+export type NotesDirSwitch_Serialize = { outcome: "done" } | { outcome: "failed"; reason: string | null };
+
 export type OpenKind = "code" | "csv" | "external" | "note";
 
 export type PathMutationReceipt = PathMutationReceipt_Serialize | PathMutationReceipt_Deserialize;
@@ -463,6 +485,13 @@ export type SearchSelection_Serialize = {
 	snippet: string | null,
 	title: string,
 };
+
+/**  A setting saved and painted, for every window showing it to read again. */
+export type SettingChanged = {
+	key: SettingKey,
+};
+
+export type SettingKey = "appearance" | "theme";
 
 /**
  *  The palette the app paints with. Each theme has a dark and a light scheme,

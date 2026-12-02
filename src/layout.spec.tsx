@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import {
   clearMocks,
   mockConvertFileSrc,
@@ -350,80 +350,79 @@ describe("layout", () => {
     const externalReads: string[] = [];
     const calls: string[] = [];
     const folderRequests: object[] = [];
-    mockLayoutIpc((command, args) => {
-      calls.push(command);
+    mockLayoutIpc(
+      (command, args) => {
+        calls.push(command);
 
-      if (command === "write_external") {
-        return {
-          kind: "committed",
-          receipt: { path, revision: "r3", updatedAt: 2, warnings: [] },
-        };
-      }
-
-      if (command === "classify_open_paths") {
-        if (notesDir !== "/notes") {
-          throw new Error("Classification belongs to the folder switch");
+        if (command === "write_external") {
+          return {
+            kind: "committed",
+            receipt: { path, revision: "r3", updatedAt: 2, warnings: [] },
+          };
         }
 
-        return [
-          { kind: "external", path },
-          { kind: "note", path: "left.md" },
-        ];
-      }
+        if (command === "classify_open_paths") {
+          if (notesDir !== "/notes") {
+            throw new Error("Classification belongs to the folder switch");
+          }
 
-      if (command === "get_notes_dir") {
-        return notesDir;
-      }
-
-      if (command === "set_notes_dir") {
-        if (args !== undefined) {
-          folderRequests.push(args);
+          return [
+            { kind: "external", path },
+            { kind: "note", path: "left.md" },
+          ];
         }
 
-        notesDir = "/new";
+        if (command === "get_notes_dir") {
+          return notesDir;
+        }
 
-        return {
-          directory: notesDir,
-          files: [
-            { kind: "note", path: "chosen.md" },
-            { kind: "external", path: "/notes/left.md" },
-          ],
-        };
-      }
+        if (command === "set_notes_dir") {
+          if (args !== undefined) {
+            folderRequests.push(args);
+          }
 
-      if (command === "plugin:dialog|open") {
-        return "/new";
-      }
+          notesDir = "/new";
 
-      if (command === "index_status") {
-        return { state: "ready" };
-      }
+          return {
+            directory: notesDir,
+            files: [
+              { kind: "note", path: "chosen.md" },
+              { kind: "external", path: "/notes/left.md" },
+            ],
+          };
+        }
 
-      if (command === "list_notes" || command === "list_tags") {
-        return [];
-      }
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
 
-      if (command === "read_conflict") {
-        return null;
-      }
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
 
-      if (command === "read_external" || command === "read_note") {
-        const { path: file } = parse(object({ path: string() }), args);
-        (command === "read_note" ? noteReads : externalReads).push(file);
+        if (command === "read_conflict") {
+          return null;
+        }
 
-        return fileAt(file);
-      }
+        if (command === "read_external" || command === "read_note") {
+          const { path: file } = parse(object({ path: string() }), args);
+          (command === "read_note" ? noteReads : externalReads).push(file);
 
-      if (command === "take_pending_open") {
-        return [];
-      }
+          return fileAt(file);
+        }
 
-      if (command.startsWith("plugin:")) {
-        return 0;
-      }
+        if (command === "take_pending_open") {
+          return [];
+        }
 
-      throw new Error(`unexpected command: ${command}`);
-    });
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
 
     const client = new QueryClient({
       defaultOptions: {
@@ -440,6 +439,10 @@ describe("layout", () => {
       clearMocks();
       localStorage.removeItem("tabs");
     });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
     render(
       <QueryClientProvider client={client}>
         <Layout />
@@ -451,8 +454,7 @@ describe("layout", () => {
     // Only the showing tab mounts, so nothing has read the note yet.
     expect(noteReads).toHaveLength(0);
     await user.keyboard("typed ");
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await emit("notes-dir-chosen", { path: "/new" });
 
     await waitFor(() => {
       expect(getTabState().tabs).toStrictEqual([
@@ -463,6 +465,9 @@ describe("layout", () => {
     expect(folderRequests).toStrictEqual([
       { openPaths: [path, "/notes/left.md"], path: "/new" },
     ]);
+    await waitFor(() => {
+      expect(answers).toStrictEqual([{ outcome: "done" }]);
+    });
     // The edit landed where the tab was, before the folder moved under it.
     expect(calls.indexOf("write_external")).toBeGreaterThan(-1);
     expect(calls.indexOf("write_external")).toBeLessThan(
@@ -472,7 +477,6 @@ describe("layout", () => {
     await waitFor(() => {
       expect(noteReads).toContain("chosen.md");
     });
-    await user.keyboard("{Escape}");
     // The tab left behind opens as an external file at its old path.
     await user.click(await screen.findByRole("tab", { name: /left/iu }));
     await waitFor(() => {
@@ -483,6 +487,130 @@ describe("layout", () => {
       await screen.findByRole("tab", { name: "Chosen" })
     ).toBeInTheDocument();
     expect(await screen.findByText("Available document")).toBeInTheDocument();
+  });
+
+  it("should keep the notes folder and tell settings why when an open note cannot be saved", async () => {
+    mockWindows("main");
+    const calls: string[] = [];
+    mockLayoutIpc(
+      (command) => {
+        calls.push(command);
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const unregister = registerPendingFlush(async () => false);
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      unregister();
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new" });
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "failed", reason: "An open note could not be saved" },
+      ]);
+    });
+    expect(calls).not.toContain("set_notes_dir");
+  });
+
+  it("should say in the main window why the notes folder could not change", async () => {
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const unregister = registerPendingFlush(async () => false);
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      unregister();
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new" });
+
+    expect(
+      await screen.findByText("could not update notes folder")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("An open note could not be saved")
+    ).toBeInTheDocument();
   });
 
   it.each([

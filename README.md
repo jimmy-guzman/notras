@@ -133,6 +133,7 @@ xattr -dr com.apple.quarantine /Applications/notras.app
 | `⌘⇧Y` | edit tags, in the note panel |
 | `⌘⇧D` | pin or unpin the note |
 | `⌘,` | settings |
+| `esc` / `⌘W` | (settings window) close |
 | `⌘⌥P` | global note search |
 | `esc` | (search window) dismiss |
 | `⏎` | (search window) open selected note |

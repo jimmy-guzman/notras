@@ -16,6 +16,8 @@ macOS conventions guide desktop interaction. Window dragging and controls must c
 
 Use the system sans stack for interface text and prose, and the system monospace stack for code and machine text. Follow existing component sizes instead of introducing per-control typography. The reading column constrains prose; wide content scrolls within its surface rather than widening the window.
 
+Settings is a window of its own, so the note stays in view while a setting changes it. Its sections sit in a column on the shell fill, and a section's rows sit on the note fill, divided by hairlines. A pick saves at once.
+
 A theme in `src/themes/` owns the palette: every color token, in a dark and a light scheme. `src/styles.css` owns the other interface tokens and the `.typeset-note` preset. Tune the note surface there. `src/typeset.css` is vendored and remains byte-for-byte upstream. The preset owns reading rhythm; components should not recreate it with isolated margins.
 
 Color carries a role. The primary color identifies actions and the current item in a set, such as the outline heading being read or a lit toggle in the note panel. A browser row marks the note that shows with a neutral fill, one step from the shell. The selection color identifies text selection, and the accent identifies active command rows. Use semantic tokens and derive tints from them so every theme and scheme stays consistent. Contrast tests cover declared pairs; inspect rendered interaction states too.

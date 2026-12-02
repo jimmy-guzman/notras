@@ -86,7 +86,7 @@ import { setTabListOpen } from "@/lib/ui/tab-list";
 import { pressView, useTabView } from "@/lib/ui/view";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands } from "@/server/adapters/bindings";
-import type { Appearance, Theme } from "@/server/adapters/bindings";
+import type { Appearance } from "@/server/adapters/bindings";
 
 import { ActionsView } from "./palette-actions";
 import type { PaletteAction, PaletteScope } from "./palette-actions";
@@ -99,14 +99,13 @@ import {
   TagsView,
 } from "./palette-note-views";
 import { PaletteSearch } from "./palette-search";
+import { PaletteThemes } from "./palette-themes";
 
 const APPEARANCES = [
   { Icon: SunMoonIcon, appearance: "auto" },
   { Icon: SunIcon, appearance: "light" },
   { Icon: MoonIcon, appearance: "dark" },
 ] satisfies { Icon: LucideIcon; appearance: Appearance }[];
-
-const THEMES = ["inki", "catppuccin"] satisfies Theme[];
 
 const DARK_SCHEME = "(prefers-color-scheme: dark)";
 
@@ -138,7 +137,8 @@ type PaletteView =
   | "links"
   | "move"
   | "rename"
-  | "tags";
+  | "tags"
+  | "themes";
 
 function PaletteFooter({
   label,
@@ -218,11 +218,9 @@ export function CommandPalette({
 
   const { data: theme } = useQuery(themeQuery);
 
-  // Shares the settings dialog's key and scope, so a pick here waits behind a
-  // settings pick still saving instead of landing first and being overwritten.
   const { mutate: writeTheme } = useMutation({
     mutationFn: setTheme,
-    mutationKey: ["theme"],
+    mutationKey: themeQuery.queryKey,
     onError: (error) => {
       toast.add({
         description: reasonOf(error),
@@ -231,12 +229,13 @@ export function CommandPalette({
       });
     },
     onSettled: async () => {
-      if (queryClient.isMutating({ mutationKey: ["theme"] }) > 1) {
+      if (queryClient.isMutating({ mutationKey: themeQuery.queryKey }) > 1) {
         return;
       }
 
       await queryClient.invalidateQueries({ queryKey: themeQuery.queryKey });
     },
+    // Two quick picks must reach Rust in the order they were made.
     scope: { id: "theme" },
   });
 
@@ -750,23 +749,17 @@ export function CommandPalette({
               ]
         )
       : []),
-    ...THEMES.flatMap((choice) =>
-      choice === theme
-        ? []
-        : [
-            {
-              Icon: PaletteIcon,
-              label: `${choice} theme`,
-              needs: "none",
-              onSelect: () => {
-                close();
-                writeTheme(choice);
-              },
-              text: `${choice} theme`,
-              value: `theme-${choice}`,
-            } satisfies PaletteAction,
-          ]
-    ),
+    {
+      Icon: PaletteIcon,
+      label: "theme",
+      needs: "none",
+      onSelect: () => {
+        setQuery("");
+        setView("themes");
+      },
+      text: "theme…",
+      value: "theme",
+    },
     {
       Icon: RefreshCwIcon,
       label: "reindex library",
@@ -912,6 +905,12 @@ export function CommandPalette({
             "h-auto min-h-0 **:data-[slot=command-input-wrapper]:shrink-0",
             { "flex-1": listView }
           )}
+          // The cursor starts on the saved theme, so enter keeps it.
+          defaultValue={
+            view === "themes" && theme !== undefined
+              ? `theme-${theme}`
+              : undefined
+          }
           key={view}
           label={
             {
@@ -923,6 +922,7 @@ export function CommandPalette({
               move: "move to folder",
               rename: "rename note",
               tags: "edit tags",
+              themes: "choose a theme",
             }[view]
           }
           onKeyDownCapture={trackNewTab}
@@ -943,6 +943,7 @@ export function CommandPalette({
                 move: "move to folder… (type a new name to create it)",
                 rename: "new title…",
                 tags: "find or create a tag…",
+                themes: "find a theme…",
               }[view]
             }
             readOnly={view === "delete"}
@@ -957,6 +958,17 @@ export function CommandPalette({
 
             {view === "filters" ? (
               <PaletteFilters onSelect={chooseFilter} query={filterQuery} />
+            ) : null}
+
+            {view === "themes" ? (
+              <PaletteThemes
+                current={theme}
+                onPick={(choice) => {
+                  close();
+                  writeTheme(choice);
+                }}
+                query={query}
+              />
             ) : null}
 
             {view === "find" ? (

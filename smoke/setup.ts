@@ -74,10 +74,11 @@ export async function setup(
           security: {
             capabilities: [
               "default",
+              "settings",
               {
                 identifier: "smoke",
                 permissions: ["wdio:default"],
-                windows: ["main", "capture"],
+                windows: ["main", "capture", "settings"],
               },
             ],
           },
