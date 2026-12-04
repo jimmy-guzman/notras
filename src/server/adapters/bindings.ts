@@ -423,25 +423,27 @@ export type NotesDirChange = {
  */
 export type NotesDirChosen = {
 	path: string,
+	/**  Names this request, so its answers cannot settle a later one. */
+	request: string,
 };
 
 /**
- *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
- *  takes the request, then `Done` or `Failed`.
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
  */
 export type NotesDirSwitch = NotesDirSwitch_Serialize | NotesDirSwitch_Deserialize;
 
 /**
- *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
- *  takes the request, then `Done` or `Failed`.
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
  */
-export type NotesDirSwitch_Deserialize = { outcome: "started" } | { outcome: "done" } | { outcome: "failed"; reason?: string | null };
+export type NotesDirSwitch_Deserialize = { outcome: "started"; request: string } | { outcome: "done"; request: string } | { outcome: "failed"; request: string; reason?: string | null };
 
 /**
- *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
- *  takes the request, then `Done` or `Failed`.
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
  */
-export type NotesDirSwitch_Serialize = { outcome: "started" } | { outcome: "done" } | { outcome: "failed"; reason: string | null };
+export type NotesDirSwitch_Serialize = { outcome: "started"; request: string } | { outcome: "done"; request: string } | { outcome: "failed"; request: string; reason: string | null };
 
 export type OpenKind = "code" | "csv" | "external" | "note";
 

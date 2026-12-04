@@ -377,7 +377,7 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
     await waitFor(() => {
       expect(classifiedPaths).toStrictEqual([
         { openPaths: ["/old/plan.md"], path: "/new" },
@@ -400,8 +400,8 @@ describe("global search delivery", () => {
     });
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     expect(
@@ -460,11 +460,11 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/vault/sub" });
+    await emit("notes-dir-chosen", { path: "/vault/sub", request: "r1" });
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
 
@@ -579,11 +579,11 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     await act(async () => {
@@ -826,7 +826,7 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
     await waitFor(() => {
       expect(switching).toBeTruthy();
     });
@@ -844,8 +844,8 @@ describe("global search delivery", () => {
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     expect(
@@ -935,7 +935,7 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
     await waitFor(() => {
       expect(switching).toBeTruthy();
     });
@@ -950,8 +950,8 @@ describe("global search delivery", () => {
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     expect(
@@ -1276,11 +1276,11 @@ describe("global search delivery", () => {
     await listen("notes-dir-switch", ({ payload }) => {
       answers.push(payload);
     });
-    await emit("notes-dir-chosen", { path: "/old/nested" });
+    await emit("notes-dir-chosen", { path: "/old/nested", request: "r1" });
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     expect(getTabState().tabs[0]).toMatchObject({

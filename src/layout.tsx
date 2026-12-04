@@ -48,6 +48,7 @@ import { commands, events } from "@/server/adapters/bindings";
 import type {
   Ending,
   JotContinued,
+  NotesDirChosen,
   NotesDirSwitch_Deserialize,
   SearchSelection_Serialize,
 } from "@/server/adapters/bindings";
@@ -373,14 +374,14 @@ async function switchNotesDir(
 async function answerNotesDirRequest(
   queryClient: QueryClient,
   notesDir: string,
-  path: string,
+  { path, request }: NotesDirChosen,
   countSwitch: (change: 1 | -1) => void
 ) {
   // Counted before the answer is sent, so the window is inert by the time
   // the switch flushes. A settings window reopened mid-switch can send a
   // second request, so the window stays inert until every switch ends.
   countSwitch(1);
-  await answerSettings({ outcome: "started" });
+  await answerSettings({ outcome: "started", request });
 
   try {
     await switchNotesDir(queryClient, notesDir, path);
@@ -390,14 +391,18 @@ async function answerNotesDirRequest(
       title: "could not update notes folder",
       type: "error",
     });
-    await answerSettings({ outcome: "failed", reason: reasonOf(error) });
+    await answerSettings({
+      outcome: "failed",
+      reason: reasonOf(error),
+      request,
+    });
 
     return;
   } finally {
     countSwitch(-1);
   }
 
-  await answerSettings({ outcome: "done" });
+  await answerSettings({ outcome: "done", request });
 }
 
 function listenForNotesDirRequests(
@@ -406,15 +411,34 @@ function listenForNotesDirRequests(
   countSwitch: (change: 1 | -1) => void
 ) {
   const unlisten = events.notesDirChosen.listen(({ payload }) => {
-    void answerNotesDirRequest(
-      queryClient,
-      notesDir,
-      payload.path,
-      countSwitch
-    );
+    void answerNotesDirRequest(queryClient, notesDir, payload, countSwitch);
   });
 
   return disposeLater(unlisten);
+}
+
+/**
+ * Answer the settings window's folder requests, and say whether a switch is
+ * running. A note the palette lists names a path in the folder being
+ * replaced, so `onSwitchStart` closes it.
+ */
+function useNotesDirRequests(notesDir: string, onSwitchStart: () => void) {
+  const queryClient = useQueryClient();
+  const [switches, setSwitches] = useState(0);
+
+  useEffect(
+    () =>
+      listenForNotesDirRequests(queryClient, notesDir, (change) => {
+        setSwitches((count) => count + change);
+
+        if (change === 1) {
+          onSwitchStart();
+        }
+      }),
+    [notesDir, onSwitchStart, queryClient]
+  );
+
+  return switches > 0;
 }
 
 async function showSettings() {
@@ -444,24 +468,20 @@ function MainWindow() {
   const [paletteView, setPaletteView] = useState<PaletteMode>("find");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const [switches, setSwitches] = useState(0);
-
-  usePendingJots();
-  usePendingSearchResults(setPaletteOpen);
-  useSettingChanges();
-  useEffect(
-    () =>
-      listenForNotesDirRequests(queryClient, notesDir, (change) => {
-        setSwitches((count) => count + change);
-      }),
-    [notesDir, queryClient]
-  );
-
   const closePalette = () => {
     setPaletteOpen(false);
   };
 
+  usePendingJots();
+  usePendingSearchResults(setPaletteOpen);
+  useSettingChanges();
+  const switching = useNotesDirRequests(notesDir, closePalette);
+
   const handlePaletteOpenChange = (next: boolean) => {
+    if (next && switching) {
+      return;
+    }
+
     if (next) {
       setPaletteSession((session) => session + 1);
       setPaletteView("find");
@@ -474,6 +494,10 @@ function MainWindow() {
   };
 
   const togglePaletteMode = (next: PaletteMode) => {
+    if (switching) {
+      return;
+    }
+
     if (paletteOpen && paletteView === next) {
       closePalette();
 
@@ -701,7 +725,7 @@ function MainWindow() {
     <TooltipProvider>
       <div
         className="bg-background text-foreground flex h-svh flex-col"
-        inert={switches > 0}
+        inert={switching}
       >
         <Workspace
           onOpenSearch={() => {

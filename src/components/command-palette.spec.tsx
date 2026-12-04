@@ -166,34 +166,6 @@ describe("command palette keyboard", () => {
     expect(noteFind.store.state.open).toBeFalsy();
   });
 
-  it("should open a note against the folder the palette listed it from", async () => {
-    const palette = mount("find", []);
-    palette.client.setQueryData(
-      noteQueries.search(parseSearch("ledger")).queryKey,
-      [
-        {
-          createdAt: new Date(0),
-          folder: "",
-          path: "ledger.md",
-          pinned: false,
-          snippet: null,
-          tags: [],
-          title: `${SNIPPET_START}Ledger${SNIPPET_END}`,
-          updatedAt: new Date(0),
-        },
-      ]
-    );
-    await palette.user.clear(palette.input);
-    await palette.user.type(palette.input, "ledger");
-    await palette.user.click(
-      await screen.findByRole("option", { name: /Ledger/u })
-    );
-
-    expect(
-      getTabState().tabs.find((tab) => tab.path === "ledger.md")
-    ).toMatchObject({ openingNotesDir: "/notes" });
-  });
-
   it("should open a title hit without find when its body also matches", async () => {
     const palette = mount("find", []);
     palette.client.setQueryData(

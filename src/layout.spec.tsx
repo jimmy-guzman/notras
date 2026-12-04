@@ -455,7 +455,7 @@ describe("layout", () => {
     // Only the showing tab mounts, so nothing has read the note yet.
     expect(noteReads).toHaveLength(0);
     await user.keyboard("typed ");
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     await waitFor(() => {
       expect(getTabState().tabs).toStrictEqual([
@@ -468,8 +468,8 @@ describe("layout", () => {
     ]);
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     // The edit landed where the tab was, before the folder moved under it.
@@ -548,12 +548,16 @@ describe("layout", () => {
     );
 
     await screen.findAllByRole("button", { name: "browse notes" });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "failed", reason: "An open note could not be saved" },
+        { outcome: "started", request: "r1" },
+        {
+          outcome: "failed",
+          reason: "An open note could not be saved",
+          request: "r1",
+        },
       ]);
     });
     expect(calls).not.toContain("set_notes_dir");
@@ -615,22 +619,28 @@ describe("layout", () => {
       </QueryClientProvider>
     );
 
+    const user = userEvent.setup();
+
     const [browse] = await screen.findAllByRole("button", {
       name: "browse notes",
     });
 
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     await waitFor(() => {
       expect(browse?.closest("[inert]")).not.toBeNull();
     });
 
+    // The palette lists paths in the folder being replaced.
+    await user.keyboard("{Control>}p{/Control}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
     installed.resolve(null);
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
     expect(browse?.closest("[inert]")).toBeNull();
@@ -701,8 +711,8 @@ describe("layout", () => {
       name: "browse notes",
     });
 
-    await emit("notes-dir-chosen", { path: "/new" });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
     await waitFor(() => {
       expect(started).toBe(1);
     });
@@ -798,19 +808,19 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     await screen.findAllByRole("button", { name: "browse notes" });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     expect(
       await screen.findByText("could not tell settings about the notes folder")
     ).toBeInTheDocument();
-    expect(answers).toStrictEqual([{ outcome: "started" }]);
+    expect(answers).toStrictEqual([{ outcome: "started", request: "r1" }]);
 
     await user.click(screen.getByRole("button", { name: "retry" }));
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
-        { outcome: "started" },
-        { outcome: "done" },
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
       ]);
     });
   });
@@ -864,7 +874,7 @@ describe("layout", () => {
     );
 
     await screen.findAllByRole("button", { name: "browse notes" });
-    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     expect(
       await screen.findByText("could not update notes folder")

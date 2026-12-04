@@ -27,7 +27,7 @@ import {
   SearchIcon,
   SettingsIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
@@ -137,18 +137,21 @@ function NotesFolderRow() {
   const queryClient = useQueryClient();
   const notesDirRead = useQuery(notesDirQuery);
   const notesDir = notesDirRead.data;
-  const [changing, setChanging] = useState(false);
-  const [requested, setRequested] = useState(false);
+  const [request, setRequest] = useState<{ id: string; taken: boolean }>();
+  // The latest request stays here after settings stops waiting on it, so a
+  // late `started` still marks its switch as running. An answer that names
+  // any other request is stale.
+  const latest = useRef<string | undefined>(undefined);
+  const changing = request !== undefined;
 
   useFirstReadFailure(notesDirRead, "could not read the notes folder");
 
   // A main window that shows its error, or has closed, never takes the request.
   useEffect(
     () =>
-      requested
+      request !== undefined && !request.taken
         ? waitForTakenRequest(() => {
-            setRequested(false);
-            setChanging(false);
+            setRequest(undefined);
             toast.add({
               description: "The main window did not answer",
               title: "could not update notes folder",
@@ -156,23 +159,31 @@ function NotesFolderRow() {
             });
           })
         : undefined,
-    [requested]
+    [request]
   );
 
   useEffect(
     () =>
       listenForNotesDirSwitch((answer) => {
-        setRequested(false);
-
-        // A `started` that comes after settings stopped waiting still means
-        // the switch is running.
-        if (answer.outcome === "started") {
-          setChanging(true);
+        if (answer.request !== latest.current) {
+          // An earlier request that settings gave up on can still switch.
+          if (answer.outcome === "done") {
+            void queryClient.invalidateQueries({
+              queryKey: notesDirQuery.queryKey,
+            });
+          }
 
           return;
         }
 
-        setChanging(false);
+        if (answer.outcome === "started") {
+          setRequest({ id: answer.request, taken: true });
+
+          return;
+        }
+
+        latest.current = undefined;
+        setRequest(undefined);
 
         if (answer.outcome === "failed") {
           toast.add({
@@ -202,13 +213,15 @@ function NotesFolderRow() {
       });
 
       if (selected !== null) {
-        setChanging(true);
-        setRequested(true);
-        await events.notesDirChosen.emit({ path: selected });
+        const id = crypto.randomUUID();
+
+        latest.current = id;
+        setRequest({ id, taken: false });
+        await events.notesDirChosen.emit({ path: selected, request: id });
       }
     } catch (error) {
-      setRequested(false);
-      setChanging(false);
+      latest.current = undefined;
+      setRequest(undefined);
       toast.add({
         description: reasonOf(error),
         title: "could not update notes folder",

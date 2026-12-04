@@ -15,6 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
 import { createQueryClient } from "@/lib/query-client";
+import type { NotesDirChosen } from "@/server/adapters/bindings";
 
 import { SettingsWindow } from "./settings-window";
 
@@ -48,8 +49,8 @@ describe(SettingsWindow, () => {
       client.clear();
       clearMocks();
     });
-    const requests: unknown[] = [];
-    await listen("notes-dir-chosen", ({ payload }) => {
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
       requests.push(payload);
     });
     render(
@@ -66,10 +67,13 @@ describe(SettingsWindow, () => {
     expect(
       await screen.findByRole("button", { name: "changing…" })
     ).toBeDisabled();
-    expect(requests).toStrictEqual([{ path: "/new" }]);
+    expect(requests.map(({ path }) => path)).toStrictEqual(["/new"]);
 
     notesDir = "/new";
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
 
     expect(await screen.findByText("/new")).toBeInTheDocument();
     expect(screen.getByText("notes folder updated")).toBeInTheDocument();
@@ -165,6 +169,10 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
     await user.click(await screen.findByRole("button", { name: "change…" }));
@@ -175,15 +183,85 @@ describe(SettingsWindow, () => {
     await screen.findByRole("button", { name: "change…" });
 
     await act(async () => {
-      await emit("notes-dir-switch", { outcome: "started" });
+      await emit("notes-dir-switch", {
+        outcome: "started",
+        request: requests[0]?.request,
+      });
     });
 
     expect(screen.getByRole("button", { name: "changing…" })).toBeDisabled();
 
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
 
     expect(await screen.findByText("notes folder updated")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "change…" })).toBeEnabled();
+  });
+
+  it("should ignore a late answer to a request it gave up on once a new one is waiting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockIPC(
+      (command) => {
+        if (command === "plugin:dialog|open") {
+          return "/new";
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+      client.clear();
+      clearMocks();
+    });
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByRole("button", { name: "changing…" });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByRole("button", { name: "changing…" });
+
+    await act(async () => {
+      await emit("notes-dir-switch", {
+        outcome: "failed",
+        reason: "An open note could not be saved",
+        request: requests[0]?.request,
+      });
+    });
+
+    expect(screen.getByRole("button", { name: "changing…" })).toBeDisabled();
+    expect(
+      screen.queryByText("An open note could not be saved")
+    ).not.toBeInTheDocument();
   });
 
   it("should keep waiting once the main window takes the folder", async () => {
@@ -222,12 +300,19 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 
     await user.click(await screen.findByRole("button", { name: "change…" }));
     await screen.findByRole("button", { name: "changing…" });
     await act(async () => {
-      await emit("notes-dir-switch", { outcome: "started" });
+      await emit("notes-dir-switch", {
+        outcome: "started",
+        request: requests[0]?.request,
+      });
     });
     act(() => {
       vi.advanceTimersByTime(5000);
@@ -238,7 +323,10 @@ describe(SettingsWindow, () => {
       screen.queryByText("could not update notes folder")
     ).not.toBeInTheDocument();
 
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
 
     expect(await screen.findByText("notes folder updated")).toBeInTheDocument();
   });
@@ -277,6 +365,10 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "change…" }));
@@ -284,6 +376,7 @@ describe(SettingsWindow, () => {
     await emit("notes-dir-switch", {
       outcome: "failed",
       reason: "An open note could not be saved",
+      request: requests[0]?.request,
     });
 
     expect(
@@ -1064,6 +1157,10 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "change…" }));
@@ -1071,7 +1168,10 @@ describe(SettingsWindow, () => {
     await user.click(screen.getByRole("tab", { name: "appearance" }));
 
     notesDir = "/new";
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
     await user.click(screen.getByRole("tab", { name: "general" }));
 
     expect(await screen.findByText("/new")).toBeInTheDocument();
@@ -1473,12 +1573,19 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: "change…" }));
     await screen.findByRole("button", { name: "changing…" });
     readable = false;
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
 
     expect(
       await screen.findByText("could not refresh the notes folder")
@@ -1695,13 +1802,20 @@ describe(SettingsWindow, () => {
         <SettingsWindow />
       </QueryClientProvider>
     );
+    const requests: NotesDirChosen[] = [];
+    await listen<NotesDirChosen>("notes-dir-chosen", ({ payload }) => {
+      requests.push(payload);
+    });
     const user = userEvent.setup();
     await screen.findByText("could not read the notes folder");
 
     await user.click(screen.getByRole("button", { name: "change…" }));
     await screen.findByRole("button", { name: "changing…" });
     readable = true;
-    await emit("notes-dir-switch", { outcome: "done" });
+    await emit("notes-dir-switch", {
+      outcome: "done",
+      request: requests[0]?.request,
+    });
 
     expect(await screen.findByText("/new")).toBeInTheDocument();
     await waitFor(() => {

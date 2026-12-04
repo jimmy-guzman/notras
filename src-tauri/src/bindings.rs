@@ -62,16 +62,25 @@ pub struct SettingChanged {
 #[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 pub struct NotesDirChosen {
     pub path: String,
+    /// Names this request, so its answers cannot settle a later one.
+    pub request: String,
 }
 
-/// The main window's answers to `NotesDirChosen`: `Started` as soon as it
-/// takes the request, then `Done` or `Failed`.
+/// The main window's answers to `NotesDirChosen`, each naming its request:
+/// `Started` as soon as it takes the request, then `Done` or `Failed`.
 #[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum NotesDirSwitch {
-    Started,
-    Done,
-    Failed { reason: Option<String> },
+    Started {
+        request: String,
+    },
+    Done {
+        request: String,
+    },
+    Failed {
+        request: String,
+        reason: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize, specta::Type, tauri_specta::Event)]
