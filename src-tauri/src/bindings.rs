@@ -42,6 +42,10 @@ pub struct SearchResultQueued;
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SettingKey {
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "only macOS can change the appearance")
+    )]
     Appearance,
     Shortcuts,
     Theme,
