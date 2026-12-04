@@ -68,6 +68,34 @@ async function launchApp(binary: string, artifacts: string) {
   });
 }
 
+/** Dispatch a key press with ⌘ held, the way the app's own listeners hear one. */
+async function pressWithCommand(
+  session: WebdriverIO.Browser,
+  key: string,
+  code: string,
+  shift: boolean
+) {
+  await session.execute(
+    (eventKey, eventCode, held) => {
+      for (const type of ["keydown", "keyup"]) {
+        document.dispatchEvent(
+          new KeyboardEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            code: eventCode,
+            key: eventKey,
+            metaKey: true,
+            shiftKey: held,
+          })
+        );
+      }
+    },
+    key,
+    code,
+    shift
+  );
+}
+
 /** Opens quick capture and switches the session to its window. */
 async function openCapture(session: WebdriverIO.Browser) {
   const main = await session.getWindowHandle();
@@ -730,28 +758,6 @@ describe("native smoke", () => {
     const { artifacts, binary } = inject("smoke");
     const session = await launchApp(binary, artifacts);
 
-    const press = async (key: string, code: string, shift: boolean) => {
-      await session.execute(
-        (eventKey, eventCode, held) => {
-          for (const type of ["keydown", "keyup"]) {
-            document.dispatchEvent(
-              new KeyboardEvent(type, {
-                bubbles: true,
-                cancelable: true,
-                code: eventCode,
-                key: eventKey,
-                metaKey: true,
-                shiftKey: held,
-              })
-            );
-          }
-        },
-        key,
-        code,
-        shift
-      );
-    };
-
     const click = async (selector: string, text: string) => {
       await session.execute(
         (query, label) => {
@@ -783,7 +789,7 @@ describe("native smoke", () => {
         .waitForExist({ timeout: 10_000 });
       const main = await session.getWindowHandle();
 
-      await press(",", "Comma", false);
+      await pressWithCommand(session, ",", "Comma", false);
       await expect
         .poll(
           async () => {
@@ -818,7 +824,7 @@ describe("native smoke", () => {
       await session
         .$('html[data-theme="catppuccin"]')
         .waitForExist({ timeout: 10_000 });
-      await press("P", "KeyP", true);
+      await pressWithCommand(session, "P", "KeyP", true);
       await session
         .$('[placeholder="run an action…"]')
         .waitForDisplayed({ timeout: 10_000 });
@@ -843,6 +849,149 @@ describe("native smoke", () => {
       throw error;
     } finally {
       await cleanupWdioSession(session);
+    }
+  });
+
+  it("should record chords in the settings window, running one in the main window and one from any app, before and after restarting", async () => {
+    const { artifacts, binary } = inject("smoke");
+
+    const first = await launchApp(binary, artifacts);
+
+    try {
+      await first.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      const main = await first.getWindowHandle();
+
+      await pressWithCommand(first, ",", "Comma", false);
+      await expect
+        .poll(
+          async () => {
+            const open = await first.getWindowHandles();
+
+            return open.length;
+          },
+          { timeout: 15_000 }
+        )
+        .toBeGreaterThan(1);
+      const handles = await first.getWindowHandles();
+      const settings = handles.find((handle) => handle !== main);
+
+      if (settings === undefined) {
+        throw new Error("The settings window has no handle.");
+      }
+
+      await first.switchToWindow(settings);
+      await first
+        .$('[role="tab"][aria-selected="true"]')
+        .waitForExist({ timeout: 15_000 });
+      // Only the settings window may save shortcuts, and `tauri.execute`
+      // always runs in the main window.
+      await first.execute(async () => {
+        await window.__TAURI__?.core?.invoke?.("set_shortcuts", {
+          shortcuts: {},
+        });
+      });
+      await first.execute(() => {
+        const tab = [...document.querySelectorAll('[role="tab"]')].find(
+          (candidate) => candidate.textContent === "shortcuts"
+        );
+
+        if (tab === undefined) {
+          throw new Error("The settings window has no shortcuts tab.");
+        }
+
+        tab.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true })
+        );
+      });
+      const change = first.$('[aria-label="change find a note"]');
+      await change.waitForEnabled({ timeout: 10_000 });
+      await first.execute(() => {
+        document
+          .querySelector('[aria-label="change find a note"]')
+          ?.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+      });
+      await expect
+        .poll(async () => await change.getText(), { timeout: 10_000 })
+        .toBe("press a chord…");
+      await pressWithCommand(first, "J", "KeyJ", true);
+      await first
+        .$('[aria-label="reset find a note"]')
+        .waitForExist({ timeout: 10_000 });
+
+      // The system takes the chord from any app, which a synthetic key event
+      // cannot reach, so the plugin reports what it holds.
+      await first.execute(() => {
+        document
+          .querySelector('[aria-label="change quick capture"]')
+          ?.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+      });
+      await pressWithCommand(first, "U", "KeyU", true);
+      await expect
+        .poll(
+          async () =>
+            await first.execute(async () => [
+              await window.__TAURI__?.core?.invoke?.(
+                "plugin:global-shortcut|is_registered",
+                { shortcut: "CmdOrCtrl+Shift+U" }
+              ),
+              await window.__TAURI__?.core?.invoke?.(
+                "plugin:global-shortcut|is_registered",
+                { shortcut: "CmdOrCtrl+Shift+N" }
+              ),
+            ]),
+          { timeout: 10_000 }
+        )
+        .toStrictEqual([true, false]);
+
+      await first.switchToWindow(main);
+      await pressWithCommand(first, "J", "KeyJ", true);
+      await first
+        .$('[placeholder="find a note…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Recording a chord: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(first);
+    }
+
+    const second = await launchApp(binary, artifacts);
+
+    try {
+      await second.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      await pressWithCommand(second, "J", "KeyJ", true);
+      await second
+        .$('[placeholder="find a note…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+      await expect(
+        second.execute(async () => [
+          await window.__TAURI__?.core?.invoke?.(
+            "plugin:global-shortcut|is_registered",
+            { shortcut: "CmdOrCtrl+Shift+U" }
+          ),
+          await window.__TAURI__?.core?.invoke?.(
+            "plugin:global-shortcut|is_registered",
+            { shortcut: "CmdOrCtrl+Shift+N" }
+          ),
+        ])
+      ).resolves.toStrictEqual([true, false]);
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Chord after restart: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(second);
     }
   });
 

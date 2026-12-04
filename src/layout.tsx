@@ -1,4 +1,5 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import {
   QueryErrorResetBoundary,
   useQueryClient,
@@ -13,6 +14,7 @@ import type { FallbackProps } from "react-error-boundary";
 
 import { CommandPalette } from "@/components/command-palette";
 import type { PaletteMode } from "@/components/command-palette";
+import { SavedShortcuts } from "@/components/saved-shortcuts";
 import { toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceError } from "@/components/workspace-error";
@@ -23,6 +25,7 @@ import { nativeCommand } from "@/data/native-command";
 import { classifyOpenPaths, getNotesDir, setNotesDir } from "@/data/notes-dir";
 import { invalidateImages, noteQueries, notesDirQuery } from "@/data/queries";
 import { startupQuery } from "@/data/restore-session";
+import { shortcuts } from "@/data/shortcuts";
 import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { reloadExternalImages, reloadImages } from "@/lib/image-reloads";
@@ -40,7 +43,6 @@ import {
 } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
 import { noteFind, openSearchResult } from "@/lib/ui/find";
-import { useHotkey } from "@/lib/ui/shortcuts";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands, events } from "@/server/adapters/bindings";
 import type {
@@ -643,25 +645,17 @@ function MainWindow() {
     return disposeLater(unlisten);
   }, []);
 
-  useHotkey(
-    "Mod+P",
-    () => {
-      togglePaletteMode("find");
-    },
-    { meta: { name: "find a note" } }
-  );
+  useHotkey(shortcuts["find a note"], () => {
+    togglePaletteMode("find");
+  });
   // Pressing one while the other shows switches mode rather than closing.
-  useHotkey("Mod+Shift+P", () => {
+  useHotkey(shortcuts["run an action"], () => {
     togglePaletteMode("actions");
   });
-  useHotkey("Mod+N", openDraft, { meta: { name: "new note" } });
-  useHotkey(
-    "Mod+,",
-    () => {
-      void showSettings();
-    },
-    { meta: { name: "settings" } }
-  );
+  useHotkey(shortcuts["new note"], openDraft);
+  useHotkey(shortcuts.settings, () => {
+    void showSettings();
+  });
 
   return (
     <TooltipProvider>
@@ -698,7 +692,9 @@ export function Layout() {
       {({ reset }) => (
         <ErrorBoundary fallbackRender={renderWorkspaceError} onReset={reset}>
           <Suspense fallback={null}>
-            <MainWindow />
+            <SavedShortcuts>
+              <MainWindow />
+            </SavedShortcuts>
           </Suspense>
         </ErrorBoundary>
       )}

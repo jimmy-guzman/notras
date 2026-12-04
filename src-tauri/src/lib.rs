@@ -5,6 +5,7 @@ mod library;
 mod notes;
 mod pdf;
 mod settings;
+mod shortcuts;
 mod state;
 #[cfg(target_os = "macos")]
 mod termination;
@@ -258,7 +259,7 @@ pub(crate) fn open_settings<R: Runtime>(
     let theme = app.state::<Settings>().theme()?;
 
     let builder = themed_window(app, "settings", "settings", theme)
-        .inner_size(600.0, 440.0)
+        .inner_size(720.0, 520.0)
         .min_inner_size(480.0, 320.0);
 
     #[cfg(target_os = "macos")]
@@ -305,7 +306,7 @@ fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::Comman
     Ok(())
 }
 
-fn show_search<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn show_search<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     let open = move || {
         #[cfg(windows)]
@@ -463,27 +464,13 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build(app)?;
 
-    // Global quick-capture shortcut.
     #[cfg(desktop)]
     {
-        use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-
         app.handle()
             .plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
-        let shortcuts = app.global_shortcut();
-        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Shift+N", |handle, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                open_capture(handle);
-            }
-        }) {
-            log::error!("could not register quick capture shortcut: {error}");
-        }
-        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Alt+P", |handle, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                show_search(handle);
-            }
-        }) {
-            log::error!("could not register note search shortcut: {error}");
+        let changed = app.state::<Settings>().shortcuts()?;
+        if let Err(error) = shortcuts::listen_anywhere(app.handle(), &changed) {
+            log::error!("could not register a shortcut that runs from any app: {error:?}");
         }
     }
 

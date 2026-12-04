@@ -3,13 +3,14 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 
 import { toast } from "@/components/ui/toast";
-import { appearanceQuery, themeQuery } from "@/data/queries";
+import { appearanceQuery, shortcutsQuery, themeQuery } from "@/data/queries";
 import { reasonOf } from "@/lib/ui/failure";
 import { events } from "@/server/adapters/bindings";
 import type { SettingKey } from "@/server/adapters/bindings";
 
 const settingQueries = {
   appearance: appearanceQuery.queryKey,
+  shortcuts: shortcutsQuery.queryKey,
   theme: themeQuery.queryKey,
 } satisfies Record<SettingKey, QueryKey>;
 

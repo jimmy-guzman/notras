@@ -1540,6 +1540,77 @@ describe("layout", () => {
     });
   });
 
+  it("should find a note on the chord settings saved, and no longer on the default", async () => {
+    let stored = {};
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_shortcuts") {
+          return stored;
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const find = await screen.findByRole("button", { name: /^find a note/u });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/P$/u);
+    });
+
+    stored = { "find a note": "Mod+Shift+K" };
+    await emit("setting-changed", { key: "shortcuts" });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/K$/u);
+    });
+
+    await user.keyboard("{Control>}p{/Control}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    await user.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
+    expect(await screen.findByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "find a note…"
+    );
+  });
+
   it("should keep a picked toggle's label while the palette fades out", async () => {
     localStorage.setItem(
       "tabs",

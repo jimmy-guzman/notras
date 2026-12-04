@@ -91,7 +91,7 @@ pub fn show_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> 
     crate::open_settings(&app)
 }
 
-fn announce(app: &AppHandle<impl Runtime>, key: SettingKey) {
+pub(crate) fn announce(app: &AppHandle<impl Runtime>, key: SettingKey) {
     if let Err(error) = (SettingChanged { key }).emit(app) {
         log::error!("could not emit setting-changed: {error}");
     }

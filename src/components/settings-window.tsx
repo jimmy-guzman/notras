@@ -1,4 +1,16 @@
-import { detectPlatform } from "@tanstack/react-hotkeys";
+import {
+  detectPlatform,
+  isHotkeySequence,
+  normalizeHotkey,
+  useAppHotkeyList,
+  useCustomHotkeys,
+  useHotkeyRecorder,
+  useHotkeys,
+} from "@tanstack/react-hotkeys";
+import type {
+  HotkeyChord,
+  HotkeyChordRecorderValidationContext,
+} from "@tanstack/react-hotkeys";
 import {
   queryOptions,
   useMutation,
@@ -9,24 +21,54 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { cn } from "cn";
+import {
+  KeyboardIcon,
+  PaletteIcon,
+  SearchIcon,
+  SettingsIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+  FieldTitle,
+} from "@/components/ui/field";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { setAppearance } from "@/data/appearance";
-import { appearanceQuery, notesDirQuery, themeQuery } from "@/data/queries";
+import {
+  appearanceQuery,
+  notesDirQuery,
+  shortcutsQuery,
+  themeQuery,
+} from "@/data/queries";
+import { setShortcuts, SHORTCUT_GROUPS } from "@/data/shortcuts";
+import type { CustomShortcuts } from "@/data/shortcuts";
 import { setTheme, themes } from "@/data/theme";
 import { disposeLater } from "@/lib/dispose-later";
 import { useSettingChanges } from "@/lib/setting-changes";
 import { reasonOf } from "@/lib/ui/failure";
-import { useHotkeys } from "@/lib/ui/shortcuts";
-import { events } from "@/server/adapters/bindings";
+import { TAB_CYCLES, TAB_JUMPS } from "@/lib/ui/shortcuts";
+import { events, SHORTCUTS_ANYWHERE } from "@/server/adapters/bindings";
 import type {
   Appearance,
   NotesDirSwitch_Serialize,
@@ -34,6 +76,8 @@ import type {
 } from "@/server/adapters/bindings";
 
 import { Chord } from "./chord";
+import { FailureNotice } from "./failure-notice";
+import { SavedShortcuts } from "./saved-shortcuts";
 
 // Autostart belongs to the OS and must not be invalidated by index changes.
 const autostartQuery = queryOptions({
@@ -52,13 +96,6 @@ async function closeSettings() {
       type: "error",
     });
   }
-}
-
-/** A section's rows. The selected tab names the section, so the rows carry no heading. */
-function Section({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex flex-col divide-y px-6 pb-6 *:py-3">{children}</div>
-  );
 }
 
 /**
@@ -163,14 +200,22 @@ function NotesFolderRow() {
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm leading-none font-medium">notes folder</span>
-      <p className="text-muted-foreground text-xs">
+    <Field>
+      <FieldTitle>notes folder</FieldTitle>
+      <FieldDescription>
         Your notes are plain Markdown files. Point any editor or AI agent at the
         folder.
-      </p>
+      </FieldDescription>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate text-xs">{notesDir}</code>
+        {/* Right to left, so a long path loses its start and keeps the
+            folder's own name. */}
+        <code
+          className="min-w-0 flex-1 truncate text-left text-xs"
+          dir="rtl"
+          title={notesDir}
+        >
+          <bdi dir="ltr">{notesDir}</bdi>
+        </code>
         <Button
           disabled={changing}
           onClick={() => {
@@ -182,7 +227,7 @@ function NotesFolderRow() {
           {changing ? "changing…" : "change…"}
         </Button>
       </div>
-    </div>
+    </Field>
   );
 }
 
@@ -220,9 +265,15 @@ function LaunchAtLoginRow() {
   });
 
   return (
-    <div className="flex items-center justify-between">
-      <Label htmlFor="autostart">launch at login</Label>
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldLabel htmlFor="autostart">launch at login</FieldLabel>
+        <FieldDescription id="autostart-description">
+          Start notras when you log in.
+        </FieldDescription>
+      </FieldContent>
       <Switch
+        aria-describedby="autostart-description"
         checked={autostart ?? false}
         disabled={
           isPending || autostartError !== null || autostart === undefined
@@ -234,7 +285,7 @@ function LaunchAtLoginRow() {
           writeAutostart(value);
         }}
       />
-    </div>
+    </Field>
   );
 }
 
@@ -277,11 +328,15 @@ function AppearanceRow() {
   });
 
   return (
-    <div className="flex items-center justify-between">
-      <span className="text-sm leading-none font-medium" id="appearance-label">
-        appearance
-      </span>
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldTitle id="appearance-label">appearance</FieldTitle>
+        <FieldDescription id="appearance-description">
+          Follow the system, or always use light or dark.
+        </FieldDescription>
+      </FieldContent>
       <ToggleGroup
+        aria-describedby="appearance-description"
         aria-labelledby="appearance-label"
         disabled={appearance === undefined}
         onValueChange={([value]) => {
@@ -299,7 +354,7 @@ function AppearanceRow() {
         <ToggleGroupItem value="light">light</ToggleGroupItem>
         <ToggleGroupItem value="dark">dark</ToggleGroupItem>
       </ToggleGroup>
-    </div>
+    </Field>
   );
 }
 
@@ -338,29 +393,379 @@ function ThemeRow() {
   });
 
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-sm leading-none font-medium" id="theme-label">
-        theme
-      </span>
-      <RadioGroup<Theme | null>
-        aria-labelledby="theme-label"
-        className="-mx-2"
-        disabled={theme === undefined}
-        onValueChange={(value) => {
-          if (value !== null) {
-            writeTheme(value);
-          }
-        }}
-        // `undefined` would leave the group uncontrolled.
-        value={theme ?? null}
-      >
-        {themes.map((choice) => (
-          <RadioGroupItem key={choice} value={choice}>
-            {choice}
-          </RadioGroupItem>
-        ))}
-      </RadioGroup>
+    <Field>
+      <FieldTitle id="theme-label">theme</FieldTitle>
+      <FieldDescription id="theme-description">
+        The colors notras uses, in light and dark.
+      </FieldDescription>
+      {/* Field sets its children's width, which would turn the group's
+          negative margin into a shift instead of a wider row. */}
+      <div>
+        <RadioGroup<Theme | null>
+          aria-describedby="theme-description"
+          aria-labelledby="theme-label"
+          className="-mx-2"
+          disabled={theme === undefined}
+          onValueChange={(value) => {
+            if (value !== null) {
+              writeTheme(value);
+            }
+          }}
+          // `undefined` would leave the group uncontrolled.
+          value={theme ?? null}
+        >
+          {themes.map((choice) => (
+            <RadioGroupItem key={choice} value={choice}>
+              {choice}
+            </RadioGroupItem>
+          ))}
+        </RadioGroup>
+      </div>
+    </Field>
+  );
+}
+
+// The main window runs these keys in a note whatever is held, as the hotkey
+// library does, and none of them types a character. The library also runs
+// Escape, which the recorder takes as cancel.
+const NON_TYPING_KEY =
+  /^(?:F(?:[1-9]|1\d|2[0-4])$|Audio|Browser|Launch|Media)/u;
+
+/** Why a recorded chord cannot run `id`, or nothing when it can. */
+function refusalOf(
+  id: string,
+  hotkey: HotkeyChord,
+  context: HotkeyChordRecorderValidationContext,
+  findConflicts: ReturnType<typeof useCustomHotkeys>["findConflicts"]
+) {
+  const { alt, ctrl, key, meta } = context.parsedChord;
+  const anywhere = Object.hasOwn(SHORTCUTS_ANYWHERE, id);
+
+  // A key recorded by position has no name, and only keys that type are.
+  const inNote =
+    !anywhere && alt && key !== undefined && NON_TYPING_KEY.test(key);
+
+  if (context.platform === "mac") {
+    if (!(ctrl || meta || inNote)) {
+      // Option alone types a character: in a note, and in every app for a
+      // chord the system takes from any app.
+      return "Hold ⌘ or Control";
+    }
+  } else if (anywhere) {
+    if (!(alt || ctrl || meta)) {
+      return "Hold a modifier other than Shift";
+    }
+  } else if (!(ctrl || meta || inNote)) {
+    // Without one of these the main window ignores the chord while the caret
+    // is in a note.
+    return "Hold Ctrl";
+  }
+
+  const [holder] = findConflicts(id, hotkey, context);
+
+  if (holder !== undefined) {
+    return `Used by ${holder.id}`;
+  }
+
+  const recorded = normalizeHotkey(hotkey, context.platform);
+
+  // The editor, the find bar, the palette and conflict review bind these by
+  // chord, and a press runs their handler instead of the app hotkey, or as well
+  // as it.
+  const fixed = [
+    ...TAB_JUMPS.map(([chord]) => [chord, "jump to a tab"] as const),
+    ...TAB_CYCLES.map(([chord, , name]) => [chord, name] as const),
+    ["Mod+A", "select all"],
+    ["Mod+C", "copy"],
+    ["Mod+V", "paste"],
+    ["Mod+X", "cut"],
+    ["Mod+Z", "undo"],
+    ["Mod+Shift+Z", "redo"],
+    ["Mod+Y", "redo"],
+    ["Mod+B", "bold"],
+    ["Mod+I", "italic"],
+    ["Mod+U", "underline"],
+    ["Mod+Shift+S", "strikethrough"],
+    ["Mod+Shift+B", "quote"],
+    ["Mod+Shift+7", "numbered list"],
+    ["Mod+Shift+8", "bullet list"],
+    ["Mod+Shift+9", "task list"],
+    ["Mod+Alt+0", "paragraph"],
+    ["Mod+Alt+5", "heading 5"],
+    ["Mod+Alt+6", "heading 6"],
+    ["Mod+Alt+C", "code block"],
+    ["Mod+Backspace", "delete back"],
+    ["Mod+Delete", "delete forward"],
+    ...(context.platform === "mac"
+      ? [
+          ["Control+A", "go to line start"],
+          ["Control+E", "go to line end"],
+          ["Control+H", "delete back"],
+          ["Control+D", "delete forward"],
+          ["Control+Alt+Backspace", "delete forward"],
+        ]
+      : []),
+    ["Mod+Shift+K", "add or edit link"],
+    ["Mod+Shift+O", "open the link"],
+    ["Mod+Alt+Shift+V", "paste as plain text"],
+    ["Control+Mod+ArrowUp", "previous heading"],
+    ["Control+Mod+ArrowDown", "next heading"],
+    ["Mod+G", "next match"],
+    ["Mod+Shift+G", "previous match"],
+    ["Control+G", "next match"],
+    ["Control+Shift+G", "previous match"],
+    ["Mod+Enter", "open in a new tab"],
+  ].find(([chord]) => normalizeHotkey(chord, context.platform) === recorded);
+
+  return fixed === undefined ? undefined : `Used by ${fixed[1]}`;
+}
+
+/**
+ * One row per action. The provider shows only saved chords, so a change goes
+ * to `onSave` and shows once saved. A save that fails leaves the old chord and
+ * shows its reason on the row that changed.
+ */
+function ShortcutRows({
+  failure,
+  onSave,
+  ready,
+}: {
+  failure: string | undefined;
+  onSave: (changed: CustomShortcuts) => void;
+  ready: boolean;
+}) {
+  const items = useAppHotkeyList();
+  const { customHotkeys, findConflicts } = useCustomHotkeys();
+
+  const [search, setSearch] = useState("");
+  const [recording, setRecording] = useState<string | null>(null);
+  const [changed, setChanged] = useState<string | null>(null);
+
+  const [refusal, setRefusal] = useState<
+    { id: string; reason: string } | undefined
+  >();
+
+  const stop = () => {
+    setRecording(null);
+    setRefusal(undefined);
+  };
+
+  /** Save `hotkey` for `id`, or its default when there is none. */
+  const save = (id: string, hotkey?: HotkeyChord) => {
+    const others = Object.fromEntries(
+      Object.entries(customHotkeys).filter(([other]) => other !== id)
+    );
+
+    setChanged(id);
+    onSave(hotkey === undefined ? others : { ...others, [id]: hotkey });
+  };
+
+  const recorder = useHotkeyRecorder({
+    onCancel: stop,
+    onRecord: (hotkey, context) => {
+      const recorded = items.find(
+        ({ appHotkey }) => appHotkey.id === recording
+      )?.appHotkey;
+
+      if (recorded !== undefined) {
+        const isDefault =
+          recorded.defaultHotkey !== null &&
+          !isHotkeySequence(recorded.defaultHotkey) &&
+          normalizeHotkey(recorded.defaultHotkey, context.platform) ===
+            normalizeHotkey(hotkey, context.platform);
+
+        save(recorded.id, isDefault ? undefined : hotkey);
+      }
+
+      stop();
+    },
+    onReject: ({ message }) => {
+      setRefusal(
+        recording === null || message === undefined
+          ? undefined
+          : { id: recording, reason: message }
+      );
+    },
+    validate: (hotkey, context) =>
+      recording === null ||
+      (refusalOf(recording, hotkey, context, findConflicts) ?? true),
+  });
+
+  const needle = search.trim().toLowerCase();
+  const shown = items.filter(({ appHotkey }) => appHotkey.id.includes(needle));
+
+  return (
+    <div className="flex flex-col gap-4 px-6 pt-3 pb-6">
+      <InputGroup>
+        <InputGroupInput
+          aria-label="find a shortcut"
+          onChange={(event) => {
+            setSearch(event.target.value);
+          }}
+          placeholder="find a shortcut…"
+          type="search"
+          value={search}
+        />
+        <InputGroupAddon>
+          <SearchIcon />
+        </InputGroupAddon>
+      </InputGroup>
+      {shown.length === 0 ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>no shortcut matches</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        SHORTCUT_GROUPS.map((group) => {
+          const rows = shown.filter(
+            ({ appHotkey }) => appHotkey.meta?.group === group
+          );
+
+          return rows.length === 0 ? null : (
+            <FieldSet key={group}>
+              <FieldLegend>{group}</FieldLegend>
+              <ul className="flex flex-col divide-y">
+                {rows.map(({ appHotkey, isCustom }) => {
+                  const { defaultHotkey, hotkey, id } = appHotkey;
+                  const listening = recording === id && recorder.isRecording;
+                  const failed = changed === id ? failure : undefined;
+                  const reason = refusal?.id === id ? refusal.reason : failed;
+                  const chordId = `chord-${id.replaceAll(" ", "-")}`;
+
+                  return (
+                    <li className="flex flex-col gap-1 py-1.5" key={id}>
+                      <Field orientation="horizontal">
+                        <FieldTitle>{id}</FieldTitle>
+                        {isCustom && (
+                          <Button
+                            aria-label={`reset ${id}`}
+                            disabled={!ready}
+                            onClick={() => {
+                              const [holder] =
+                                defaultHotkey === null
+                                  ? []
+                                  : findConflicts(id, defaultHotkey);
+
+                              if (holder === undefined) {
+                                setRefusal(undefined);
+                                save(id);
+                              } else {
+                                setChanged(null);
+                                setRefusal({
+                                  id,
+                                  reason: `Used by ${holder.id}`,
+                                });
+                              }
+                            }}
+                            size="xs"
+                            variant="link"
+                          >
+                            reset
+                          </Button>
+                        )}
+                        {/* The name says what the button does, and the chord it
+                      shows is read after it. */}
+                        <Button
+                          aria-describedby={chordId}
+                          aria-label={
+                            listening
+                              ? `press a chord for ${id}`
+                              : `change ${id}`
+                          }
+                          // At rest the chord lines up with the row's end, not the button's padding.
+                          className={cn({ "-me-2.5": !listening })}
+                          disabled={!ready}
+                          onClick={() => {
+                            setRefusal(undefined);
+                            setChanged(null);
+                            setRecording(id);
+                            recorder.startRecording();
+                          }}
+                          size="sm"
+                          // The chord's own box shows at rest; a recording shows as a field.
+                          variant={listening ? "outline" : "ghost"}
+                        >
+                          <span id={chordId}>
+                            {listening && "press a chord…"}
+                            {/* Until the saved chords are read, the default would
+                          claim to be the chord that runs. */}
+                            {!listening &&
+                              ready &&
+                              hotkey !== null &&
+                              !isHotkeySequence(hotkey) && (
+                                <Chord hotkey={hotkey} />
+                              )}
+                          </span>
+                        </Button>
+                      </Field>
+                      {reason !== undefined && (
+                        <FieldError>{reason}</FieldError>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </FieldSet>
+          );
+        })
+      )}
     </div>
+  );
+}
+
+function ShortcutsSection() {
+  const queryClient = useQueryClient();
+  const shortcutsRead = useQuery(shortcutsQuery);
+
+  const { error, mutate: writeShortcuts } = useMutation({
+    mutationFn: setShortcuts,
+    mutationKey: shortcutsQuery.queryKey,
+    onMutate: async (value: CustomShortcuts) => {
+      await queryClient.cancelQueries({ queryKey: shortcutsQuery.queryKey });
+      queryClient.setQueryData(shortcutsQuery.queryKey, value);
+    },
+    // A later change is already on screen while an earlier one settles, so
+    // only the last change re-reads what was saved.
+    onSettled: async () => {
+      if (
+        queryClient.isMutating({ mutationKey: shortcutsQuery.queryKey }) > 1
+      ) {
+        return;
+      }
+
+      await queryClient.invalidateQueries({
+        queryKey: shortcutsQuery.queryKey,
+      });
+    },
+    // Two quick changes must reach Rust in the order they were made.
+    scope: { id: "shortcuts" },
+  });
+
+  // Without the saved chords the rows would show defaults that may not run.
+  if (shortcutsRead.isLoadingError) {
+    return (
+      <FailureNotice
+        reason={reasonOf(shortcutsRead.error)}
+        retry={() => {
+          void shortcutsRead.refetch();
+        }}
+        title="could not read the shortcuts"
+      />
+    );
+  }
+
+  // A change before the saved chords are read would save over them.
+  return (
+    <SavedShortcuts>
+      <ShortcutRows
+        failure={error === null ? undefined : reasonOf(error)}
+        onSave={(changed) => {
+          writeShortcuts(changed);
+        }}
+        ready={shortcutsRead.data !== undefined}
+      />
+    </SavedShortcuts>
   );
 }
 
@@ -385,38 +790,82 @@ export function SettingsWindow() {
     },
   ]);
 
+  const [section, setSection] = useState("general");
+
   return (
     <div className="bg-shell text-foreground">
-      <Tabs className="h-svh" defaultValue="general" orientation="vertical">
+      <Tabs
+        className="h-svh"
+        onValueChange={(value: string) => {
+          setSection(value);
+        }}
+        orientation="vertical"
+        value={section}
+      >
         <nav className="flex w-44 shrink-0 flex-col" aria-label="settings">
           {/* Room for the window buttons, and a handle to move the window by. */}
           <div className="h-8 shrink-0" data-tauri-drag-region />
           <TabsList activateOnFocus className="my-1">
             <TabsTrigger autoFocus value="general">
+              <SettingsIcon />
               general
             </TabsTrigger>
-            <TabsTrigger value="appearance">appearance</TabsTrigger>
+            <TabsTrigger value="appearance">
+              <PaletteIcon />
+              appearance
+            </TabsTrigger>
+            <TabsTrigger value="shortcuts">
+              <KeyboardIcon />
+              shortcuts
+            </TabsTrigger>
           </TabsList>
         </nav>
         <div className="bg-background flex min-w-0 flex-1 flex-col border-s">
           <div className="h-8 shrink-0" data-tauri-drag-region />
-          {/* The folder row listens for the main window's answer, so it stays
-              mounted while another section is shown. */}
-          <TabsContent className="overflow-y-auto" keepMounted value="general">
-            <Section>
-              <NotesFolderRow />
-              <LaunchAtLoginRow />
-              <p className="text-muted-foreground text-xs">
-                Quick capture from anywhere with <Chord hotkey="Mod+Shift+N" />
-              </p>
-            </Section>
+          <h1 className="px-6 pt-1 text-base leading-none font-medium">
+            {section}
+          </h1>
+          {/* Every section holds its own controls, so no panel takes a tab
+              stop of its own. The folder row listens for the main window's
+              answer, so it stays mounted while another section is shown. */}
+          <TabsContent
+            className="overflow-y-auto"
+            keepMounted
+            tabIndex={-1}
+            value="general"
+          >
+            <div className="px-6 pt-3 pb-6">
+              <FieldGroup>
+                <NotesFolderRow />
+                <FieldSeparator />
+                <LaunchAtLoginRow />
+              </FieldGroup>
+            </div>
           </TabsContent>
-          <TabsContent className="overflow-y-auto" value="appearance">
-            <Section>
-              {/* The setting exists on macOS alone. */}
-              {detectPlatform() === "mac" && <AppearanceRow />}
-              <ThemeRow />
-            </Section>
+          <TabsContent
+            className="overflow-y-auto"
+            tabIndex={-1}
+            value="appearance"
+          >
+            <div className="px-6 pt-3 pb-6">
+              <FieldGroup>
+                {/* The setting exists on macOS alone. */}
+                {detectPlatform() === "mac" && (
+                  <>
+                    <AppearanceRow />
+                    <FieldSeparator />
+                  </>
+                )}
+                <ThemeRow />
+              </FieldGroup>
+            </div>
+          </TabsContent>
+          <TabsContent
+            className="overflow-y-auto"
+            tabIndex={-1}
+            value="shortcuts"
+          >
+            <ShortcutsSection />
           </TabsContent>
         </div>
       </Tabs>

@@ -1,130 +1,31 @@
-import {
-  detectPlatform,
-  getHotkeyManager,
-  normalizeHotkey,
-  useHotkeyRegistrations,
-} from "@tanstack/react-hotkeys";
-import type {
-  HotkeyChord,
-  HotkeyCallback,
-  HotkeyRegistrationHandle,
-} from "@tanstack/react-hotkeys";
-import { useLayoutEffect, useRef } from "react";
+import { useHotkeyRegistrations } from "@tanstack/react-hotkeys";
 
-interface ShortcutOptions {
-  capture?: boolean;
-  enabled?: boolean;
-  meta?: { name?: string };
-}
+/** ⌘9 is the last tab rather than the ninth, which is the macOS convention. */
+export const TAB_JUMPS = [
+  ["Mod+1", 0],
+  ["Mod+2", 1],
+  ["Mod+3", 2],
+  ["Mod+4", 3],
+  ["Mod+5", 4],
+  ["Mod+6", 5],
+  ["Mod+7", 6],
+  ["Mod+8", 7],
+  ["Mod+9", -1],
+] as const;
 
-interface ShortcutDefinition {
-  callback: HotkeyCallback;
-  hotkey: HotkeyChord;
-  options?: ShortcutOptions;
-}
-
-interface Registration {
-  capture: boolean;
-  enabled: boolean;
-  handle: HotkeyRegistrationHandle;
-  name: string | undefined;
-}
-
-/** Register window shortcuts and publish changes only from committed renders. */
-export function useHotkeys(
-  definitions: ShortcutDefinition[],
-  commonOptions: ShortcutOptions = {}
-): void {
-  const registrations = useRef(new Map<string, Registration>());
-
-  useLayoutEffect(() => {
-    const rows = definitions.map((definition, index) => {
-      const {
-        capture = false,
-        enabled = true,
-        meta,
-      } = {
-        ...commonOptions,
-        ...definition.options,
-      };
-
-      const hotkey = normalizeHotkey(definition.hotkey, detectPlatform());
-
-      return {
-        callback: definition.callback,
-        capture,
-        enabled,
-        hotkey,
-        key: `${index}:${hotkey}`,
-        name: meta?.name,
-      };
-    });
-
-    const nextKeys = new Set(rows.map(({ key }) => key));
-
-    for (const [key, registration] of registrations.current) {
-      if (!nextKeys.has(key)) {
-        registration.handle.unregister();
-        registrations.current.delete(key);
-      }
-    }
-
-    for (const { callback, capture, enabled, hotkey, key, name } of rows) {
-      const previous = registrations.current.get(key);
-      const options = { capture, enabled, meta: { name } };
-
-      if (previous === undefined) {
-        const handle = getHotkeyManager().register(hotkey, callback, options);
-        registrations.current.set(key, { capture, enabled, handle, name });
-      } else {
-        previous.handle.callback = callback;
-
-        // setOptions publishes even equal values; publishing them here would
-        // make a component reading its own bindings keep committing.
-        if (
-          previous.capture !== capture ||
-          previous.enabled !== enabled ||
-          previous.name !== name
-        ) {
-          previous.handle.setOptions(options);
-          registrations.current.set(key, {
-            capture,
-            enabled,
-            handle: previous.handle,
-            name,
-          });
-        }
-      }
-    }
-  });
-
-  useLayoutEffect(
-    () => () => {
-      for (const { handle } of registrations.current.values()) {
-        handle.unregister();
-      }
-
-      registrations.current.clear();
-    },
-    []
-  );
-}
-
-/** Register one window shortcut with the current committed callback and options. */
-export function useHotkey(
-  hotkey: HotkeyChord,
-  callback: HotkeyCallback,
-  options?: ShortcutOptions
-): void {
-  useHotkeys([{ callback, hotkey, options }]);
-}
+/** The browser's keys for the next and previous tab, beside the shortcuts that can change. */
+export const TAB_CYCLES = [
+  ["Control+Tab", "next", "next tab"],
+  ["Control+Shift+Tab", "previous", "previous tab"],
+] as const;
 
 /**
  * Every live binding, keyed by the action name its `meta` carries, so a
  * surface that already names an action can find its chords without
- * restating them. An action with no binding is simply absent.
- * Registration changes are published after commit, so readers can also
- * register shortcuts without updating themselves during render.
+ * restating them, including a chord the user changed. An action with no
+ * binding is simply absent. Registration changes are published after
+ * commit, so readers can also register shortcuts without updating themselves
+ * during render.
  */
 export function useChordsByName() {
   return Map.groupBy(

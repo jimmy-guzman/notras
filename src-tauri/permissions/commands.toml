@@ -18,8 +18,10 @@ description = "Allows the settings window to read and save settings"
 commands.allow = [
   "get_appearance",
   "get_notes_dir",
+  "get_shortcuts",
   "get_theme",
   "set_appearance",
+  "set_shortcuts",
   "set_theme",
 ]
 
@@ -38,6 +40,7 @@ commands.allow = [
   "export_pdf",
   "get_appearance",
   "get_notes_dir",
+  "get_shortcuts",
   "get_theme",
   "index_status",
   "list_folders",

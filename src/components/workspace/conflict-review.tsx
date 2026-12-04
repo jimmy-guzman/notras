@@ -1,3 +1,4 @@
+import { useHotkeys } from "@tanstack/react-hotkeys";
 import { cn } from "cn";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
@@ -20,7 +21,6 @@ import type {
   MergeConflict,
   MergeResult,
 } from "@/core/merge";
-import { useHotkeys } from "@/lib/ui/shortcuts";
 
 interface ReviewRows {
   choices: HunkChoice[];

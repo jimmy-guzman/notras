@@ -3,7 +3,7 @@ use specta_typescript::semantic::{Configuration, Transform};
 use tauri::Runtime;
 
 use crate::state::Ending;
-use crate::{clipboard, notes, pdf, windows};
+use crate::{clipboard, notes, pdf, shortcuts, windows};
 use notras_core::{MutationWarning, UnixMillis};
 
 /// The main and capture windows flush their unsaved buffers and answer
@@ -43,6 +43,7 @@ pub struct SearchResultQueued;
 #[serde(rename_all = "camelCase")]
 pub enum SettingKey {
     Appearance,
+    Shortcuts,
     Theme,
 }
 
@@ -129,6 +130,8 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             notes::save_note::<tauri::Wry>,
             pdf::export_pdf::<tauri::Wry>,
             pdf::pdf_layout_width,
+            shortcuts::get_shortcuts::<tauri::Wry>,
+            shortcuts::set_shortcuts::<tauri::Wry>,
             windows::continue_jot::<tauri::Wry>,
             windows::dismiss_search::<tauri::Wry>,
             windows::get_appearance::<tauri::Wry>,
@@ -152,6 +155,12 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             NotesDirChosen,
             NotesDirSwitch
         ])
+        .constant(
+            "SHORTCUTS_ANYWHERE",
+            shortcuts::ANYWHERE
+                .into_iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        )
 }
 
 #[cfg(test)]
@@ -1553,6 +1562,113 @@ mod tests {
                 "kind": "failed",
                 "message": "The saved appearance \"sepia\" is not auto, light or dark"
             })
+        );
+    }
+
+    #[test]
+    fn should_save_changed_shortcuts_and_refuse_ones_that_could_not_fire_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let contract = builder::<tauri::test::MockRuntime>();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().identifier =
+            directory.path().join("settings").to_string_lossy().into();
+        let app = tauri::test::mock_builder()
+            .manage(
+                crate::settings::Settings::load(directory.path().join("settings/settings.json"))
+                    .unwrap(),
+            )
+            .invoke_handler(contract.invoke_handler())
+            .build(context)
+            .unwrap();
+        contract.mount_events(&app);
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let settings = directory.path().join("settings/settings.json");
+        let (sender, announced) = mpsc::channel();
+        app.listen("setting-changed", move |event| {
+            sender
+                .send(serde_json::from_str::<Value>(event.payload()).unwrap())
+                .unwrap();
+        });
+
+        assert_eq!(invoke(&window, "get_shortcuts", json!({})), Ok(json!({})));
+
+        let changed = json!({"close tab": "Mod+Shift+K", "new note": "Mod+Alt+N"});
+        assert_eq!(
+            invoke(&window, "set_shortcuts", json!({ "shortcuts": changed })),
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            announced
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
+            json!({"key": "shortcuts"})
+        );
+        let saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        assert_eq!(saved["shortcuts"], changed);
+        assert_eq!(
+            invoke(&window, "get_shortcuts", json!({})),
+            Ok(changed.clone())
+        );
+
+        for refused in [
+            json!({"close tab": "K"}),
+            json!({"close tab": "Shift+K"}),
+            json!({"close everything": "Mod+K"}),
+            json!({"close tab": "Mod+K", "new note": "Mod+K"}),
+        ] {
+            assert!(
+                invoke(&window, "set_shortcuts", json!({ "shortcuts": refused })).is_err(),
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            invoke(
+                &window,
+                "set_shortcuts",
+                json!({ "shortcuts": {"quick capture": "Mod+é"} })
+            ),
+            Err(json!({"kind": "failed", "message": "é cannot work from other apps"}))
+        );
+        assert_eq!(
+            invoke(
+                &window,
+                "set_shortcuts",
+                json!({ "shortcuts": {"quick capture": "Mod+K", "close tab": "Mod+K"} })
+            ),
+            Err(json!({"kind": "failed", "message": "The shortcuts give Mod+K to two actions"}))
+        );
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            invoke(
+                &window,
+                "set_shortcuts",
+                json!({ "shortcuts": {"quick capture": "Alt+K"} })
+            ),
+            Err(json!({"kind": "failed", "message": "Alt+K needs ⌘ or Control"}))
+        );
+        let unchanged: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        assert_eq!(unchanged["shortcuts"], changed);
+
+        fs::write(&settings, br#"{"shortcuts":{"close tab":"K"}}"#).unwrap();
+        let unparsed = crate::settings::Settings::load(settings.clone())
+            .err()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(unparsed).unwrap(),
+            json!({"kind": "failed", "message": "The saved shortcuts are invalid"})
+        );
+
+        fs::write(
+            &settings,
+            br#"{"shortcuts":{"close tab":"Mod+K","new note":"Mod+K"}}"#,
+        )
+        .unwrap();
+        let shared = crate::settings::Settings::load(settings).err().unwrap();
+        assert_eq!(
+            serde_json::to_value(shared).unwrap(),
+            json!({"kind": "failed", "message": "The shortcuts give Mod+K to two actions"})
         );
     }
 

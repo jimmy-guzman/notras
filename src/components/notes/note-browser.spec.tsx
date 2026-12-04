@@ -66,6 +66,10 @@ function mount(
       return "inki";
     }
 
+    if (command === "get_shortcuts") {
+      return {};
+    }
+
     if (command === "list_notes") {
       const { filters } = parse(
         object({ filters: object({ query: nullish(string()) }) }),

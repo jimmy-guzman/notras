@@ -20,6 +20,7 @@ import {
   SortableContext,
   useSortable,
 } from "@dnd-kit/sortable";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
@@ -37,7 +38,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { BarButton } from "@/components/bar-button";
-import { Chord } from "@/components/chord";
+import { ShortcutChord } from "@/components/chord";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -60,6 +61,7 @@ import {
 } from "@/components/ui/tooltip";
 import { noteTitle } from "@/core/notes";
 import { noteQueries, notesDirQuery } from "@/data/queries";
+import { shortcuts } from "@/data/shortcuts";
 import { copyTabPath } from "@/lib/tabs/copy-path";
 import {
   activateTab,
@@ -83,7 +85,6 @@ import {
   tabRun,
 } from "@/lib/tabs/tab";
 import { BAR_GLYPH } from "@/lib/ui/bar";
-import { useHotkey } from "@/lib/ui/shortcuts";
 import { setTabListOpen, useTabListOpen } from "@/lib/ui/tab-list";
 import { useTabView } from "@/lib/ui/view";
 import type { TabView } from "@/lib/ui/view";
@@ -105,8 +106,6 @@ const TAB_MAX_PX = 224;
 
 /** The new note button's `icon-xs` box after the last tab, the `ps-1` before it and the list's own line. */
 const NEW_NOTE_PX = 29;
-
-const SHOW_TABS = "Mod+Shift+A";
 
 /** dnd-kit defaults to 250ms; the bars use 150ms. */
 const TAB_TRANSITION = { duration: 150, easing: "ease" };
@@ -378,13 +377,9 @@ function TabListMenu({ activeId, tabs }: TabListMenuProps) {
   const picked = useRef(false);
   const chevron = useRef<HTMLButtonElement>(null);
 
-  useHotkey(
-    SHOW_TABS,
-    () => {
-      setTabListOpen(true);
-    },
-    { meta: { name: "show tabs" } }
-  );
+  useHotkey(shortcuts["show tabs"], () => {
+    setTabListOpen(true);
+  });
 
   // The store outlives the strip, so a list left open would greet the next tab.
   useEffect(
@@ -445,7 +440,7 @@ function TabListMenu({ activeId, tabs }: TabListMenuProps) {
           <ChevronDownIcon className={BAR_GLYPH} />
         </TooltipTrigger>
         <TooltipContent>
-          show tabs <Chord hotkey={SHOW_TABS} />
+          show tabs <ShortcutChord name="show tabs" />
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent className="w-56" finalFocus={focusOnClose}>

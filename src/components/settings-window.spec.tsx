@@ -1,8 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { emit, listen } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { object, parse, record, string } from "valibot";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
@@ -878,12 +886,55 @@ describe(SettingsWindow, () => {
     const user = userEvent.setup();
 
     expect(screen.getByRole("tab", { name: "general" })).toHaveFocus();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "general" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "launch at login" })
+    ).toHaveAccessibleDescription("Start notras when you log in.");
     await user.keyboard("{ArrowDown}");
 
     expect(screen.getByRole("tab", { name: "appearance" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
+    expect(
+      screen.getByRole("heading", { level: 1, name: "appearance" })
+    ).toBeInTheDocument();
+  });
+
+  it("should tab from the sections straight to the section's first control", async () => {
+    mockIPC((command) => {
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+
+    expect(screen.getByRole("tab", { name: "general" })).toHaveFocus();
+    await user.tab();
+
+    expect(screen.getByRole("button", { name: "change…" })).toHaveFocus();
   });
 
   it("should report a notes folder that cannot be read", async () => {
@@ -1624,5 +1675,723 @@ describe(SettingsWindow, () => {
         screen.queryByText("could not read the theme")
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("should say the shortcuts could not be read in place of the list, and show them once a retry reads them", async () => {
+    let reads = 0;
+    mockIPC((command) => {
+      if (command === "get_shortcuts") {
+        reads += 1;
+
+        if (reads === 1) {
+          throw Object.assign(new Error("The saved shortcuts are invalid"), {
+            kind: "failed",
+          });
+        }
+
+        return {};
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    expect(
+      await screen.findByText("could not read the shortcuts")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The saved shortcuts are invalid")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "general" })
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "try again" }));
+
+    expect(
+      await screen.findByRole("group", { name: "general" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("could not read the shortcuts")
+    ).not.toBeInTheDocument();
+  });
+
+  it("should keep no change for an action given its default chord again", async () => {
+    const saved: unknown[] = [];
+    mockIPC((command, payload) => {
+      if (command === "get_shortcuts") {
+        return { "close tab": "Mod+Shift+K", "new note": "Mod+Alt+N" };
+      }
+
+      if (command === "set_shortcuts") {
+        saved.push(payload);
+
+        return null;
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    const change = await screen.findByRole("button", {
+      name: "change new note",
+    });
+
+    await waitFor(() => {
+      expect(change).toBeEnabled();
+    });
+
+    await user.click(change);
+    await user.keyboard("{Control>}n{/Control}");
+
+    await waitFor(() => {
+      expect(saved).toStrictEqual([
+        { shortcuts: { "close tab": "Mod+Shift+K" } },
+      ]);
+    });
+  });
+
+  it("should save a recorded chord as the only change, and reset it to the default", async () => {
+    const saved: unknown[] = [];
+    let stored = {};
+    mockIPC((command, payload) => {
+      if (command === "get_shortcuts") {
+        return stored;
+      }
+
+      if (command === "set_shortcuts") {
+        saved.push(payload);
+        stored = parse(
+          object({ shortcuts: record(string(), string()) }),
+          payload
+        ).shortcuts;
+
+        return null;
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    const change = await screen.findByRole("button", {
+      name: "change close tab",
+    });
+
+    await waitFor(() => {
+      expect(change).toBeEnabled();
+    });
+    expect(change).toHaveAccessibleDescription("Ctrl+W");
+
+    await user.click(change);
+    expect(change).toHaveAccessibleName("press a chord for close tab");
+    expect(change).toHaveTextContent("press a chord…");
+    await user.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
+
+    await waitFor(() => {
+      expect(saved).toStrictEqual([
+        { shortcuts: { "close tab": "Mod+Shift+J" } },
+      ]);
+    });
+    expect(change).not.toHaveTextContent("press a chord…");
+
+    await user.click(
+      await screen.findByRole("button", { name: "reset close tab" })
+    );
+
+    await waitFor(() => {
+      expect(saved).toStrictEqual([
+        { shortcuts: { "close tab": "Mod+Shift+J" } },
+        { shortcuts: {} },
+      ]);
+    });
+    expect(
+      screen.queryByRole("button", { name: "reset close tab" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("should say on the row why a chord could not be saved, and keep the old one", async () => {
+    mockIPC((command) => {
+      if (command === "get_shortcuts") {
+        return {};
+      }
+
+      if (command === "set_shortcuts") {
+        throw Object.assign(new Error("The system refused this shortcut"), {
+          kind: "failed",
+        });
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    const change = await screen.findByRole("button", {
+      name: "change quick capture",
+    });
+
+    await waitFor(() => {
+      expect(change).toBeEnabled();
+    });
+
+    await user.click(change);
+    await user.keyboard("{Control>}{Shift>}u{/Shift}{/Control}");
+
+    const row = change.closest("li");
+
+    if (row === null) {
+      throw new Error("The change button sits outside a row.");
+    }
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "The system refused this shortcut"
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "reset quick capture" })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should refuse to reset an action whose default chord another action now holds", async () => {
+    const saved: unknown[] = [];
+    let stored = {};
+    mockIPC((command, payload) => {
+      if (command === "get_shortcuts") {
+        return stored;
+      }
+
+      if (command === "set_shortcuts") {
+        saved.push(payload);
+        stored = parse(
+          object({ shortcuts: record(string(), string()) }),
+          payload
+        ).shortcuts;
+
+        return null;
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    const newNote = await screen.findByRole("button", {
+      name: "change new note",
+    });
+
+    await waitFor(() => {
+      expect(newNote).toBeEnabled();
+    });
+    await user.click(newNote);
+    await user.keyboard("{Control>}{Alt>}n{/Alt}{/Control}");
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+
+    const closeTab = screen.getByRole("button", { name: "change close tab" });
+
+    await waitFor(() => {
+      expect(closeTab).toBeEnabled();
+    });
+    await user.click(closeTab);
+    await user.keyboard("{Control>}n{/Control}");
+    await waitFor(() => {
+      expect(saved).toHaveLength(2);
+    });
+
+    const reset = await screen.findByRole("button", { name: "reset new note" });
+
+    await waitFor(() => {
+      expect(reset).toBeEnabled();
+    });
+    await user.click(reset);
+
+    const row = reset.closest("li");
+
+    if (row === null) {
+      throw new Error("The reset button sits outside a row.");
+    }
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent(
+      "Used by close tab"
+    );
+    expect(saved).toStrictEqual([
+      { shortcuts: { "new note": "Mod+Alt+N" } },
+      { shortcuts: { "close tab": "Mod+N", "new note": "Mod+Alt+N" } },
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "reset close tab" }));
+    await waitFor(() => {
+      expect(saved).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(reset).toBeEnabled();
+    });
+    await user.click(reset);
+    await waitFor(() => {
+      expect(saved).toHaveLength(4);
+    });
+
+    expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("should clear a refusal when the next press cannot be recorded", async () => {
+    mockIPC((command) => {
+      if (command === "get_shortcuts") {
+        return {};
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    const change = await screen.findByRole("button", {
+      name: "change close tab",
+    });
+
+    await waitFor(() => {
+      expect(change).toBeEnabled();
+    });
+    await user.click(change);
+    await user.keyboard("{Shift>}k{/Shift}");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Hold Ctrl");
+
+    fireEvent.keyDown(change, { ctrlKey: true, key: "Dead" });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(change).toHaveTextContent("press a chord…");
+  });
+
+  it.each([
+    ["quick capture", "{Alt>}k{/Alt}", "Alt+K", "Win32"],
+    ["close tab", "{Control>}d{/Control}", "Mod+D", "Win32"],
+    ["close tab", "{Alt>}{F5}{/Alt}", "Alt+F5", "Win32"],
+    ["close tab", "{Alt>}{F24}{/Alt}", "Alt+F24", "Win32"],
+    ["close tab", "{Alt>}{AudioVolumeUp}{/Alt}", "Alt+AudioVolumeUp", "Win32"],
+    ["close tab", "{Alt>}{BrowserBack}{/Alt}", "Alt+BrowserBack", "Win32"],
+    ["close tab", "{Alt>}{LaunchMail}{/Alt}", "Alt+LaunchMail", "Win32"],
+    [
+      "close tab",
+      "{Alt>}{MediaPlayPause}{/Alt}",
+      "Alt+MediaPlayPause",
+      "Win32",
+    ],
+    ["close tab", "{Alt>}{F5}{/Alt}", "Alt+F5", "MacIntel"],
+  ])(
+    "should save %s on %s as %s on %s",
+    async (action, keys, chord, platform) => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      const saved: unknown[] = [];
+      mockIPC((command, payload) => {
+        if (command === "get_shortcuts") {
+          return {};
+        }
+
+        if (command === "set_shortcuts") {
+          saved.push(payload);
+
+          return null;
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return false;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      });
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      onTestFinished(() => {
+        client.clear();
+        clearMocks();
+        vi.restoreAllMocks();
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <SettingsWindow />
+        </QueryClientProvider>
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+      const change = await screen.findByRole("button", {
+        name: `change ${action}`,
+      });
+
+      await waitFor(() => {
+        expect(change).toBeEnabled();
+      });
+      await user.click(change);
+      await user.keyboard(keys);
+      await waitFor(() => {
+        expect(saved).toStrictEqual([{ shortcuts: { [action]: chord } }]);
+      });
+    }
+  );
+
+  it.each([
+    ["close tab", "{Control>}n{/Control}", "Used by new note", "Win32"],
+    [
+      "close tab",
+      "{Control>}{Shift>}n{/Shift}{/Control}",
+      "Used by quick capture",
+      "Win32",
+    ],
+    ["close tab", "{Control>}1{/Control}", "Used by jump to a tab", "Win32"],
+    [
+      "close tab",
+      "{Control>}{Shift>}k{/Shift}{/Control}",
+      "Used by add or edit link",
+      "Win32",
+    ],
+    ["close tab", "{Control>}b{/Control}", "Used by bold", "Win32"],
+    ["close tab", "{Control>}g{/Control}", "Used by next match", "MacIntel"],
+    [
+      "close tab",
+      "{Control>}a{/Control}",
+      "Used by go to line start",
+      "MacIntel",
+    ],
+    [
+      "close tab",
+      "{Control>}{Delete}{/Control}",
+      "Used by delete forward",
+      "Win32",
+    ],
+    ["close tab", "{Alt>}k{/Alt}", "Hold Ctrl", "Win32"],
+    ["close tab", "{Alt>}k{/Alt}", "Hold ⌘ or Control", "MacIntel"],
+    ["quick capture", "{Alt>}k{/Alt}", "Hold ⌘ or Control", "MacIntel"],
+    [
+      "quick capture",
+      "{Alt>}{Backspace}{/Alt}",
+      "Hold ⌘ or Control",
+      "MacIntel",
+    ],
+    ["quick capture", "{Alt>}{F5}{/Alt}", "Hold ⌘ or Control", "MacIntel"],
+    ["close tab", "{Shift>}k{/Shift}", "Hold Ctrl", "Win32"],
+    [
+      "quick capture",
+      "{Shift>}k{/Shift}",
+      "Hold a modifier other than Shift",
+      "Win32",
+    ],
+  ])(
+    "should refuse %s on %s and say why, then cancel on esc without closing the window",
+    async (action, keys, reason, platform) => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      mockWindows("settings");
+      const calls: string[] = [];
+      mockIPC((command) => {
+        calls.push(command);
+
+        if (command === "get_shortcuts") {
+          return {};
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return false;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      });
+
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      onTestFinished(() => {
+        client.clear();
+        clearMocks();
+        vi.restoreAllMocks();
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <SettingsWindow />
+        </QueryClientProvider>
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+      const change = await screen.findByRole("button", {
+        name: `change ${action}`,
+      });
+
+      await waitFor(() => {
+        expect(change).toBeEnabled();
+      });
+
+      await user.click(change);
+      await user.keyboard(keys);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(reason);
+      expect(change).toHaveTextContent("press a chord…");
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(change).not.toHaveTextContent("press a chord…");
+      expect(calls).not.toContain("set_shortcuts");
+      expect(calls).not.toContain("plugin:window|close");
+    }
+  );
+
+  it("should find shortcuts by name and say when none match", async () => {
+    mockIPC((command) => {
+      if (command === "get_shortcuts") {
+        return {};
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command.startsWith("plugin:")) {
+        return false;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "find a shortcut" }),
+      "tab"
+    );
+
+    expect(
+      screen
+        .getAllByRole("button", { name: /^change /u })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toStrictEqual([
+      "change close other tabs",
+      "change close tab",
+      "change move tab left",
+      "change move tab right",
+      "change next tab",
+      "change previous tab",
+      "change reopen last closed tab",
+      "change show tabs",
+    ]);
+    expect(screen.getByRole("group", { name: "tabs" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "general" })
+    ).not.toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "find a shortcut" }),
+      "zzz"
+    );
+
+    expect(screen.getByText("no shortcut matches")).toBeInTheDocument();
+  });
+
+  it("should show a chord another window saved", async () => {
+    let stored = {};
+    mockIPC(
+      (command) => {
+        if (command === "get_shortcuts") {
+          return stored;
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return false;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "shortcuts" }));
+    await screen.findByRole("button", { name: "change close tab" });
+
+    stored = { "close tab": "Mod+Shift+K" };
+    await emit("setting-changed", { key: "shortcuts" });
+
+    expect(
+      await screen.findByRole("button", { name: "reset close tab" })
+    ).toBeInTheDocument();
   });
 });

@@ -97,6 +97,8 @@ xattr -dr com.apple.quarantine /Applications/notras.app
 
 ## Keyboard shortcuts
 
+Change a main window shortcut, quick capture or search notes under shortcuts in settings (`⌘,`). The tab number keys, `⌃⇥`, the editor's keys and the palette's, find bar's, review's and windows' own keys stay as listed.
+
 <details>
 <summary>All shortcuts</summary>
 
@@ -134,10 +136,10 @@ xattr -dr com.apple.quarantine /Applications/notras.app
 | `⌘⇧D` | pin or unpin the note |
 | `⌘,` | settings |
 | `esc` / `⌘W` | (settings window) close |
-| `⌘⌥P` | global note search |
+| `⌘⌥P` | search notes, from any app |
 | `esc` | (search window) dismiss |
 | `⏎` | (search window) open selected note |
-| `⌘⇧N` | global quick capture |
+| `⌘⇧N` | quick capture, from any app |
 | `esc` | (capture window) save + hide |
 | `⌘⏎` | (capture window) save + hide |
 | `⌘O` | (capture window) save + continue in the main window |

@@ -1,3 +1,4 @@
+import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { useSelector } from "@tanstack/react-store";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -10,7 +11,6 @@ import { createNote } from "@/data/create-note";
 import { disposeLater } from "@/lib/dispose-later";
 import { reasonOf } from "@/lib/ui/failure";
 import { createFindController } from "@/lib/ui/find";
-import { useHotkey, useHotkeys } from "@/lib/ui/shortcuts";
 import { commands, events } from "@/server/adapters/bindings";
 import type { Ending, JotContinued } from "@/server/adapters/bindings";
 
@@ -85,6 +85,7 @@ export function CaptureWindow() {
     () => (findHandle === null ? undefined : find.bind(findHandle)),
     [find, findHandle]
   );
+  // Capture keeps its keys fixed, so this stays ⌘F whatever the main window uses.
   useHotkey("Mod+F", find.open, { meta: { name: "find in note" } });
 
   // Esc, ⌘⏎, ⌘O, close and quit all write the jot, and two overlapping runs would
