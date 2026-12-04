@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.13](https://github.com/jimmy-guzman/notras/compare/v0.12.12...v0.12.13) (2026-12-04)
+
+
+### Features
+
+* **ui:** ✨ open settings in a window & remap shortcuts ([#608](https://github.com/jimmy-guzman/notras/issues/608)) ([02d96f7](https://github.com/jimmy-guzman/notras/commit/02d96f7880f84a571da32880a5def984f803b54c))
+
+
+### Bug Fixes
+
+* **deps:** 🐛 patch cookie and url advisories ([#609](https://github.com/jimmy-guzman/notras/issues/609)) ([bd5022d](https://github.com/jimmy-guzman/notras/commit/bd5022dbd4c79555ebb62cf7f4b0b67b0d3419fa))
+
 ## [0.12.12](https://github.com/jimmy-guzman/notras/compare/v0.12.11...v0.12.12) (2026-12-02)
 
 
