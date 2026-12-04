@@ -16,7 +16,7 @@ import {
 import { writeRecentActions } from "@/lib/recent-actions";
 import type { useChordsByName } from "@/lib/ui/shortcuts";
 
-import { Chord } from "./chord";
+import { Chord, ShortcutChord } from "./chord";
 import { Mark } from "./mark";
 
 /**
@@ -89,7 +89,7 @@ export function ActionsView({
             </EmptyMedia>
             <EmptyTitle>nothing found</EmptyTitle>
             <EmptyDescription>
-              <Chord hotkey="Mod+P" /> to search notes
+              <ShortcutChord name="find a note" /> to search notes
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

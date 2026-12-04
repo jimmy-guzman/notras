@@ -5,6 +5,7 @@ mod library;
 mod notes;
 mod pdf;
 mod settings;
+mod shortcuts;
 mod state;
 #[cfg(target_os = "macos")]
 mod termination;
@@ -191,6 +192,32 @@ pub(crate) fn begin_quit<R: Runtime>(app: &AppHandle<R>, ending: Ending) {
     });
 }
 
+/// Start a centred window whose page is `index.html?window=<label>`. It paints
+/// the saved theme from its first frame, over a background in the main
+/// window's scheme.
+fn themed_window<'a, R: Runtime>(
+    app: &'a AppHandle<R>,
+    label: &str,
+    title: &str,
+    theme: Theme,
+) -> WebviewWindowBuilder<'a, R, AppHandle<R>> {
+    WebviewWindowBuilder::new(
+        app,
+        label,
+        WebviewUrl::App(format!("index.html?window={label}").into()),
+    )
+    .title(title)
+    .initialization_script(theme.script())
+    .on_page_load(|window, _| mark_saved_theme(&window))
+    .background_color(background_for(
+        theme,
+        app.get_webview_window("main")
+            .and_then(|window| window.theme().ok())
+            .unwrap_or(tauri::Theme::Dark),
+    ))
+    .center()
+}
+
 pub(crate) fn open_capture<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("capture") {
         show_and_focus(&window);
@@ -204,25 +231,11 @@ pub(crate) fn open_capture<R: Runtime>(app: &AppHandle<R>) {
         }
     };
 
-    let builder = WebviewWindowBuilder::new(
-        app,
-        "capture",
-        WebviewUrl::App("index.html?window=capture".into()),
-    )
-    .title("quick capture")
-    .inner_size(560.0, 320.0)
-    .resizable(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .initialization_script(theme.script())
-    .on_page_load(|window, _| mark_saved_theme(&window))
-    .background_color(background_for(
-        theme,
-        app.get_webview_window("main")
-            .and_then(|window| window.theme().ok())
-            .unwrap_or(tauri::Theme::Dark),
-    ))
-    .center();
+    let builder = themed_window(app, "capture", "quick capture", theme)
+        .inner_size(560.0, 320.0)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true);
 
     #[cfg(target_os = "macos")]
     let builder = builder
@@ -233,6 +246,34 @@ pub(crate) fn open_capture<R: Runtime>(app: &AppHandle<R>) {
     if let Ok(window) = builder.build() {
         use_compact_window_controls(&window);
     }
+}
+
+pub(crate) fn open_settings<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), notras_core::CommandError> {
+    if let Some(window) = app.get_webview_window("settings") {
+        show_and_focus(&window);
+        return Ok(());
+    }
+
+    let theme = app.state::<Settings>().theme()?;
+
+    // The page shows the window once its first section has its values, so
+    // the window never appears empty or half filled.
+    let builder = themed_window(app, "settings", "settings", theme)
+        .inner_size(720.0, 520.0)
+        .min_inner_size(480.0, 320.0)
+        .visible(false);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(TRAFFIC_LIGHTS);
+
+    let window = builder.build().map_err(windows::tauri_error)?;
+    use_compact_window_controls(&window);
+    Ok(())
 }
 
 fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::CommandError> {
@@ -246,28 +287,14 @@ fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::Comman
     #[cfg(target_os = "macos")]
     app.state::<windows::SearchOrigin>().record();
 
-    let window = WebviewWindowBuilder::new(
-        app,
-        "search",
-        WebviewUrl::App("index.html?window=search".into()),
-    )
-    .title("search notes")
-    .inner_size(560.0, 320.0)
-    .resizable(false)
-    .decorations(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .initialization_script(theme.script())
-    .on_page_load(|window, _| mark_saved_theme(&window))
-    .background_color(background_for(
-        theme,
-        app.get_webview_window("main")
-            .and_then(|window| window.theme().ok())
-            .unwrap_or(tauri::Theme::Dark),
-    ))
-    .center()
-    .build()
-    .map_err(windows::tauri_error)?;
+    let window = themed_window(app, "search", "search notes", theme)
+        .inner_size(560.0, 320.0)
+        .resizable(false)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()
+        .map_err(windows::tauri_error)?;
 
     let search = window.clone();
     window.on_window_event(move |event| {
@@ -282,7 +309,7 @@ fn open_search<R: Runtime>(app: &AppHandle<R>) -> Result<(), notras_core::Comman
     Ok(())
 }
 
-fn show_search<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn show_search<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     let open = move || {
         #[cfg(windows)]
@@ -440,27 +467,13 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build(app)?;
 
-    // Global quick-capture shortcut.
     #[cfg(desktop)]
     {
-        use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-
         app.handle()
             .plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
-        let shortcuts = app.global_shortcut();
-        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Shift+N", |handle, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                open_capture(handle);
-            }
-        }) {
-            log::error!("could not register quick capture shortcut: {error}");
-        }
-        if let Err(error) = shortcuts.on_shortcut("CmdOrCtrl+Alt+P", |handle, _, event| {
-            if event.state() == ShortcutState::Pressed {
-                show_search(handle);
-            }
-        }) {
-            log::error!("could not register note search shortcut: {error}");
+        let changed = app.state::<Settings>().shortcuts()?;
+        if let Err(error) = shortcuts::listen_anywhere(app.handle(), &changed) {
+            log::error!("could not register a shortcut that runs from any app: {error:?}");
         }
     }
 

@@ -1,3 +1,4 @@
+import { useHotkey, useHotkeys } from "@tanstack/react-hotkeys";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { cn } from "cn";
 import { PanelLeftIcon, PanelRightIcon, SearchIcon } from "lucide-react";
@@ -9,7 +10,6 @@ import { BarButton } from "@/components/bar-button";
 import { FindBar } from "@/components/find-bar";
 import { TabGraph } from "@/components/graph/note-graph";
 import { NoteBrowser, NoteBrowserModes } from "@/components/notes/note-browser";
-import { NOTE_BROWSER_BUTTONS } from "@/components/notes/note-browser-buttons";
 import { TabStrip } from "@/components/tabs/tab-strip";
 import { Titlebar } from "@/components/titlebar";
 import type { DialogHandle } from "@/components/ui/dialog";
@@ -21,6 +21,7 @@ import {
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
 import { attachFile } from "@/data/attach-file";
+import { shortcuts } from "@/data/shortcuts";
 import { disposeLater } from "@/lib/dispose-later";
 import {
   activateTab,
@@ -58,7 +59,7 @@ import {
   toggleNotePanel,
   useNotePanel,
 } from "@/lib/ui/note-panel";
-import { useHotkey, useHotkeys } from "@/lib/ui/shortcuts";
+import { TAB_CYCLES, TAB_JUMPS } from "@/lib/ui/shortcuts";
 import { pressView, useGraphMode } from "@/lib/ui/view";
 import { attachmentLink } from "@/lib/utils/attachments";
 
@@ -67,19 +68,6 @@ import { CsvSession } from "./csv-session";
 import { Home } from "./home";
 import { NotePanel, NotePanelToggles } from "./note-panel";
 import { NoteSession } from "./note-session";
-
-/** ⌘9 is the last tab rather than the ninth, which is the macOS convention. */
-const TAB_JUMPS = [
-  ["Mod+1", 0],
-  ["Mod+2", 1],
-  ["Mod+3", 2],
-  ["Mod+4", 3],
-  ["Mod+5", 4],
-  ["Mod+6", 5],
-  ["Mod+7", 6],
-  ["Mod+8", 7],
-  ["Mod+9", -1],
-] as const;
 
 function closeActive() {
   closeTab(getTabState().activeId);
@@ -421,100 +409,59 @@ export function Workspace({
     return disposeLater(unlisten);
   }, []);
 
-  useHotkey("Mod+W", closeActive, { meta: { name: "close tab" } });
-  useHotkey("Mod+Alt+Shift+W", closeOthers, {
-    meta: { name: "close other tabs" },
+  useHotkey(shortcuts["close tab"], closeActive);
+  useHotkey(shortcuts["close other tabs"], closeOthers);
+  useHotkey(shortcuts["reopen last closed tab"], reopenTab);
+  useHotkey(shortcuts["markdown source"], pressSource);
+  useHotkey(shortcuts["graph view"], pressGraph);
+  useHotkey(shortcuts["find in note"], openNoteFind);
+  useHotkey(shortcuts["browse notes"], toggleNoteBrowser);
+  useHotkey(shortcuts["browse folders"], () => {
+    showNoteBrowserMode("folders");
   });
-  useHotkey("Mod+Shift+T", reopenTab, {
-    meta: { name: "reopen last closed tab" },
+  useHotkey(shortcuts["browse tags"], () => {
+    showNoteBrowserMode("tags");
   });
-  useHotkey("Mod+E", pressSource, { meta: { name: "markdown source" } });
-  useHotkey("Mod+Alt+G", pressGraph, { meta: { name: "graph view" } });
-  useHotkey("Mod+F", openNoteFind, { meta: { name: "find in note" } });
-  useHotkey("Mod+\\", toggleNoteBrowser, { meta: { name: "browse notes" } });
+  useHotkey(shortcuts["browse history"], () => {
+    showNoteBrowserMode("history");
+  });
+  useHotkey(shortcuts["browse pinned"], () => {
+    showNoteBrowserMode("pinned");
+  });
+  useHotkey(shortcuts["note panel"], toggleNotePanel);
+  useHotkey(shortcuts.outline, () => {
+    openNotePanel("outline");
+  });
+  useHotkey(shortcuts.links, () => {
+    openNotePanel("links");
+  });
+  useHotkey(shortcuts.tags, () => {
+    openNotePanel("tags");
+  });
+  useHotkey(shortcuts.pin, () => {
+    void togglePinned();
+  });
+  useHotkey(shortcuts["next tab"], () => {
+    cycleTab("next");
+  });
+  useHotkey(shortcuts["previous tab"], () => {
+    cycleTab("previous");
+  });
   useHotkeys(
-    NOTE_BROWSER_BUTTONS.map(({ hotkey, label, mode }) => ({
+    TAB_CYCLES.map(([hotkey, direction, name]) => ({
       callback: () => {
-        showNoteBrowserMode(mode);
+        cycleTab(direction);
       },
       hotkey,
-      options: { meta: { name: label } },
+      options: { meta: { name } },
     }))
   );
-  // The browser's chord with Shift, for the panel on the other side.
-  useHotkey("Mod+Shift+\\", toggleNotePanel, {
-    meta: { name: "note panel" },
+  useHotkey(shortcuts["move tab left"], () => {
+    carryTab(-1);
   });
-  useHotkey(
-    "Mod+Shift+H",
-    () => {
-      openNotePanel("outline");
-    },
-    { meta: { name: "outline" } }
-  );
-  useHotkey(
-    "Mod+Shift+L",
-    () => {
-      openNotePanel("links");
-    },
-    // Named for the panel's toggle, the place it opens; the palette's "show
-    // links to this note…" row stays in the palette, so it carries no chord.
-    { meta: { name: "links" } }
-  );
-  useHotkey(
-    "Mod+Shift+Y",
-    () => {
-      openNotePanel("tags");
-    },
-    { meta: { name: "tags" } }
-  );
-  useHotkey(
-    "Mod+Shift+D",
-    () => {
-      void togglePinned();
-    },
-    { meta: { name: "pin" } }
-  );
-  useHotkeys([
-    {
-      callback: () => {
-        cycleTab("next");
-      },
-      hotkey: "Control+Tab",
-    },
-    {
-      callback: () => {
-        cycleTab("previous");
-      },
-      hotkey: "Control+Shift+Tab",
-    },
-    {
-      callback: () => {
-        cycleTab("next");
-      },
-      hotkey: "Mod+Alt+ArrowRight",
-    },
-    {
-      callback: () => {
-        cycleTab("previous");
-      },
-      hotkey: "Mod+Alt+ArrowLeft",
-    },
-  ]);
-  useHotkeys([
-    {
-      callback: () => {
-        carryTab(-1);
-      },
-      hotkey: "Mod+Alt+Shift+ArrowLeft",
-    },
-    {
-      callback: () => {
-        carryTab(1);
-      },
-      hotkey: "Mod+Alt+Shift+ArrowRight",
-    },
-  ]);
+  useHotkey(shortcuts["move tab right"], () => {
+    carryTab(1);
+  });
 
   // Every tab kind gets the panel, even one with nothing in it, so switching
   // tabs never moves the tab strip.

@@ -7,6 +7,7 @@ use notras_core::CommandError;
 use serde_json::{Map, Value};
 use tempfile::NamedTempFile;
 
+use crate::shortcuts::{check_modifiers, check_unique, CustomShortcuts};
 use crate::windows::{Appearance, Theme};
 
 fn io_error(error: io::Error) -> CommandError {
@@ -35,6 +36,20 @@ fn theme(values: &Map<String, Value>) -> Result<Theme, CommandError> {
             )
         })
     })
+}
+
+fn shortcuts(values: &Map<String, Value>) -> Result<CustomShortcuts, CommandError> {
+    let shortcuts: CustomShortcuts =
+        values
+            .get("shortcuts")
+            .map_or(Ok(CustomShortcuts::new()), |value| {
+                serde_json::from_value(value.clone()).map_err(|error| {
+                    CommandError::with_source("The saved shortcuts are invalid", error)
+                })
+            })?;
+    check_modifiers(&shortcuts)?;
+    check_unique(&shortcuts)?;
+    Ok(shortcuts)
 }
 
 fn notes_dir(values: &Map<String, Value>) -> Result<Option<PathBuf>, CommandError> {
@@ -80,6 +95,7 @@ impl Settings {
         proposed.insert(key.into(), value);
         appearance(&proposed)?;
         theme(&proposed)?;
+        shortcuts(&proposed)?;
         notes_dir(&proposed)?;
         let bytes = serde_json::to_vec_pretty(&proposed)
             .map_err(|error| CommandError::with_source("The settings data is invalid", error))?;
@@ -125,6 +141,7 @@ impl Settings {
         };
         appearance(&values)?;
         theme(&values)?;
+        shortcuts(&values)?;
         notes_dir(&values)?;
         Ok(Self {
             path,
@@ -140,6 +157,10 @@ impl Settings {
         theme(&self.values())
     }
 
+    pub(crate) fn shortcuts(&self) -> Result<CustomShortcuts, CommandError> {
+        shortcuts(&self.values())
+    }
+
     pub(crate) fn notes_dir(&self) -> Result<Option<PathBuf>, CommandError> {
         notes_dir(&self.values())
     }
@@ -151,6 +172,10 @@ impl Settings {
 
     pub(crate) fn save_theme(&self, value: Theme) -> Result<(), CommandError> {
         self.save("theme", serde_json::json!(value))
+    }
+
+    pub(crate) fn save_shortcuts(&self, value: &CustomShortcuts) -> Result<(), CommandError> {
+        self.save("shortcuts", serde_json::json!(value))
     }
 
     pub(crate) fn save_notes_dir(&self, path: &str) -> Result<(), CommandError> {
@@ -338,6 +363,18 @@ mod tests {
             assert!(error.source().is_some());
             assert_eq!(fs::read(path).unwrap(), bytes);
         }
+    }
+
+    #[test]
+    fn should_reject_a_saved_chord_its_action_cannot_run_on() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let bytes = serde_json::to_vec(&json!({"shortcuts": {"close tab": "Alt+K"}})).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let error = Settings::load(path.clone()).err().unwrap();
+        assert_eq!(error.kind, ErrorKind::Failed);
+        assert!(error.to_string().starts_with("Alt+K needs "));
+        assert_eq!(fs::read(path).unwrap(), bytes);
     }
 
     #[test]

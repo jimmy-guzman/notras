@@ -13,6 +13,19 @@ commands.allow = [
 ]
 
 [[permission]]
+identifier = "settings-commands"
+description = "Allows the settings window to read and save settings"
+commands.allow = [
+  "get_appearance",
+  "get_notes_dir",
+  "get_shortcuts",
+  "get_theme",
+  "set_appearance",
+  "set_shortcuts",
+  "set_theme",
+]
+
+[[permission]]
 identifier = "workspace-commands"
 description = "Allows the main and capture windows to use workspace commands"
 commands.allow = [
@@ -27,6 +40,7 @@ commands.allow = [
   "export_pdf",
   "get_appearance",
   "get_notes_dir",
+  "get_shortcuts",
   "get_theme",
   "index_status",
   "list_folders",
@@ -61,6 +75,7 @@ commands.allow = [
   "set_notes_dir",
   "set_theme",
   "show_capture",
+  "show_settings",
   "stash_conflict",
   "take_pending_jots",
   "write_external",

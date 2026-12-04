@@ -37,7 +37,6 @@ import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
 
 import { CommandPalette } from "./command-palette";
-import { SettingsDialog } from "./settings-dialog";
 
 const FOUND_NOTE = /Found/u;
 const CREATE_NOTE = /create/u;
@@ -690,7 +689,7 @@ describe("recent commands", () => {
         "reopen last closed tab",
         "quick capture",
         "settings",
-        "catppuccin theme",
+        "theme…",
         "reindex library",
         "check for updates…",
         "browse folders",
@@ -796,7 +795,7 @@ describe("recent commands", () => {
     expect(document.body.textContent).toContain("nothing found");
   });
 
-  it("should switch to the chosen theme and stop offering it", async () => {
+  it("should list every theme from one row, start on the saved one, and save a pick", async () => {
     const saved: unknown[] = [];
     mockIPC((command, payload) => {
       if (command === "set_theme") {
@@ -816,91 +815,70 @@ describe("recent commands", () => {
     });
     const palette = mount("actions", []);
 
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+
     expect(
-      screen.queryByRole("option", { name: "inki theme" })
-    ).not.toBeInTheDocument();
+      screen.getAllByRole("option").map((row) => row.textContent)
+    ).toStrictEqual(["catppuccin", "inki"]);
+    expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+    expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
 
     await palette.user.click(
-      screen.getByRole("option", { name: "catppuccin theme" })
+      screen.getByRole("option", { name: "catppuccin" })
     );
 
     expect(saved).toStrictEqual([{ theme: "catppuccin" }]);
     expect(palette.closed).toStrictEqual([false]);
-    expect(
-      await screen.findByRole("option", { name: "inki theme" })
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: "catppuccin theme" })
-    ).not.toBeInTheDocument();
   });
 
-  it("should send a palette theme pick after a settings pick still saving", async () => {
-    const firstSave = Promise.withResolvers<null>();
-    const calls: unknown[] = [];
-    mockIPC(async (command, payload) => {
-      if (command === "set_theme") {
-        calls.push(payload);
-
-        return calls.length === 1 ? await firstSave.promise : null;
-      }
-
+  it("should move the cursor to the saved theme when it arrives after the list opens", async () => {
+    const read = Promise.withResolvers<string>();
+    mockIPC(async (command) => {
       if (command === "get_theme") {
-        return "inki";
-      }
-
-      if (command.startsWith("plugin:")) {
-        return false;
+        return await read.promise;
       }
 
       throw new Error(`unexpected command: ${command}`);
     });
-    const client = createQueryClient();
-    client.setQueryData(noteQueries.list().queryKey, []);
-    client.setQueryData(noteQueries.folders().queryKey, []);
-    client.setQueryData(noteQueries.tags().queryKey, []);
-    client.setQueryData(appearanceQuery.queryKey, "auto");
-    client.setQueryData(themeQuery.queryKey, "inki");
     onTestFinished(() => {
-      client.clear();
       clearMocks();
     });
+    const palette = mount("actions", []);
+    palette.client.removeQueries({ queryKey: themeQuery.queryKey });
 
-    const screenWith = (dialog: "palette" | "settings") => (
-      <QueryClientProvider client={client}>
-        <SettingsDialog
-          notesDir="/notes"
-          onOpenChange={() => {}}
-          open={dialog === "settings"}
-        />
-        <CommandPalette
-          handle={Dialog.createHandle()}
-          mode="actions"
-          notesDir="/notes"
-          onOpenChange={() => {}}
-          onOpenSettings={() => {}}
-          open={dialog === "palette"}
-        />
-      </QueryClientProvider>
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+    expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
+      "aria-selected",
+      "true"
     );
 
-    const { rerender } = render(screenWith("settings"));
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: "catppuccin" }));
-    rerender(screenWith("palette"));
-    await user.click(await screen.findByRole("option", { name: "inki theme" }));
-    await sleep(50);
-
-    expect(calls).toStrictEqual([{ theme: "catppuccin" }]);
-
-    firstSave.resolve(null);
+    read.resolve("inki");
 
     await waitFor(() => {
-      expect(calls).toStrictEqual([{ theme: "catppuccin" }, { theme: "inki" }]);
+      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
     });
   });
 
-  it("should report a theme that cannot be saved and keep offering it", async () => {
+  it("should go back to the actions when esc leaves the themes", async () => {
+    const palette = mount("actions", []);
+
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+    await palette.user.keyboard("{Escape}");
+
+    expect(screen.getByRole("option", { name: "theme…" })).toBeInTheDocument();
+    expect(palette.closed).toStrictEqual([]);
+  });
+
+  it("should report a theme that cannot be saved and keep the saved one", async () => {
     mockIPC((command) => {
       if (command === "set_theme") {
         throw Object.assign(new Error("The theme could not be saved"), {
@@ -920,8 +898,9 @@ describe("recent commands", () => {
     render(<Toaster />);
     const palette = mount("actions", []);
 
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
     await palette.user.click(
-      screen.getByRole("option", { name: "catppuccin theme" })
+      screen.getByRole("option", { name: "catppuccin" })
     );
 
     expect(
@@ -930,9 +909,16 @@ describe("recent commands", () => {
     expect(
       screen.getByText("The theme could not be saved")
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("option", { name: "catppuccin theme" })
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
+    });
+    expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
   });
 
   it("should offer and run commands when recent history cannot be read", async () => {

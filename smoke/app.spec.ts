@@ -68,6 +68,34 @@ async function launchApp(binary: string, artifacts: string) {
   });
 }
 
+/** Dispatch a key press with ⌘ held, the way the app's own listeners hear one. */
+async function pressWithCommand(
+  session: WebdriverIO.Browser,
+  key: string,
+  code: string,
+  shift: boolean
+) {
+  await session.execute(
+    (eventKey, eventCode, held) => {
+      for (const type of ["keydown", "keyup"]) {
+        document.dispatchEvent(
+          new KeyboardEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            code: eventCode,
+            key: eventKey,
+            metaKey: true,
+            shiftKey: held,
+          })
+        );
+      }
+    },
+    key,
+    code,
+    shift
+  );
+}
+
 /** Opens quick capture and switches the session to its window. */
 async function openCapture(session: WebdriverIO.Browser) {
   const main = await session.getWindowHandle();
@@ -202,23 +230,13 @@ describe("native smoke", () => {
       await expect
         .poll(async () => await editor.getText(), { timeout: 15_000 })
         .toContain("Original body.");
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await first.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
-      await editor.addValue(` ${marker}`);
+      // The driver moves the caret to the end of an element that is not
+      // focused and types in the same script. A caret moved in a script of
+      // its own loses to ProseMirror's next render, which puts it back at
+      // the title's start.
+      await first
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
       await expect
         .poll(async () => await readFile(note, "utf-8"), { timeout: 15_000 })
         .toContain(`Original body. ${marker}`);
@@ -303,23 +321,9 @@ describe("native smoke", () => {
       await capture.waitForDisplayed({ timeout: 15_000 });
       await capture.addValue(jot);
       await session.switchToWindow(main);
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await session.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
-      await editor.addValue(` ${marker}`);
+      await session
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
 
       const processId = await processIdOf(binary);
       await askMacOSToQuit(processId);
@@ -495,24 +499,10 @@ describe("native smoke", () => {
       // The first test left the seeded note open, and this launch restores it.
       const editor = session.$('[contenteditable="true"]');
       await editor.waitForDisplayed({ timeout: 30_000 });
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await session.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
       await chmod(library, 0o555);
-      await editor.addValue(` ${marker}`);
+      await session
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
       await session.execute(async () => {
         await window.__TAURI__?.core?.invoke?.("plugin:window|hide", {
           label: "main",
@@ -726,6 +716,308 @@ describe("native smoke", () => {
     }
   });
 
+  it("should pick a theme in the settings window and see it checked in the main window's palette", async () => {
+    const { artifacts, binary } = inject("smoke");
+    const session = await launchApp(binary, artifacts);
+
+    const click = async (selector: string, text: string) => {
+      await session.execute(
+        (query, label) => {
+          const target = [...document.querySelectorAll(query)].find(
+            (candidate) => candidate.textContent === label
+          );
+
+          if (target === undefined) {
+            throw new Error(`Nothing named ${label} matches ${query}.`);
+          }
+
+          target.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+        },
+        selector,
+        text
+      );
+    };
+
+    try {
+      // The theme test before this one leaves its pick saved.
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("set_theme", { theme: "inki" })
+      );
+      await session
+        .$('html[data-theme="inki"]')
+        .waitForExist({ timeout: 10_000 });
+      const main = await session.getWindowHandle();
+
+      // The theme is set before the page renders, so a press can land before
+      // the main window listens. Another press only focuses an open window.
+      await expect
+        .poll(
+          async () => {
+            const open = await session.getWindowHandles();
+
+            if (open.length === 1) {
+              await pressWithCommand(session, ",", "Comma", false);
+            }
+
+            return open.length;
+          },
+          { interval: 500, timeout: 15_000 }
+        )
+        .toBeGreaterThan(1);
+      const handles = await session.getWindowHandles();
+      const settings = handles.find((handle) => handle !== main);
+
+      if (settings === undefined) {
+        throw new Error("The settings window has no handle.");
+      }
+
+      await session.switchToWindow(settings);
+      await session
+        .$('html[data-theme="inki"] [role="tab"][aria-selected="true"]')
+        .waitForExist({ timeout: 15_000 });
+      await click('[role="tab"]', "appearance");
+      // The theme list stays disabled, and ignores a click, until the saved
+      // theme is read.
+      await session
+        .$(
+          '[aria-labelledby="theme-label"] [role="radio"][aria-checked="true"]'
+        )
+        .waitForExist({ timeout: 10_000 });
+      await click('[role="radio"]', "catppuccin");
+      await session
+        .$('html[data-theme="catppuccin"]')
+        .waitForExist({ timeout: 10_000 });
+
+      await session.switchToWindow(main);
+      await session
+        .$('html[data-theme="catppuccin"]')
+        .waitForExist({ timeout: 10_000 });
+      // Settings still holds focus, and a WebView without it can hold the
+      // palette's entrance at opacity zero.
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await session.waitUntil(
+        async () => await session.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
+      await pressWithCommand(session, "P", "KeyP", true);
+      await session
+        .$('[placeholder="run an action…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+      await click('[role="option"]', "theme…");
+      await session
+        .$('[placeholder="find a theme…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+
+      // Rust repaints the window before the palette reads the theme again.
+      await expect
+        .poll(
+          async () =>
+            await session.execute(() =>
+              [
+                ...document.querySelectorAll(
+                  '[role="option"][aria-checked="true"]'
+                ),
+              ].map((option) => option.textContent)
+            ),
+          { timeout: 10_000 }
+        )
+        .toStrictEqual(["catppuccin"]);
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Picking a theme in settings: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(session);
+    }
+  });
+
+  it("should record chords in the settings window, running one in the main window and one from any app, before and after restarting", async () => {
+    const { artifacts, binary } = inject("smoke");
+
+    const first = await launchApp(binary, artifacts);
+
+    try {
+      await first.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      const main = await first.getWindowHandle();
+
+      // The theme is set before the page renders, so a press can land before
+      // the main window listens. Another press only focuses an open window.
+      await expect
+        .poll(
+          async () => {
+            const open = await first.getWindowHandles();
+
+            if (open.length === 1) {
+              await pressWithCommand(first, ",", "Comma", false);
+            }
+
+            return open.length;
+          },
+          { interval: 500, timeout: 15_000 }
+        )
+        .toBeGreaterThan(1);
+      const handles = await first.getWindowHandles();
+      const settings = handles.find((handle) => handle !== main);
+
+      if (settings === undefined) {
+        throw new Error("The settings window has no handle.");
+      }
+
+      await first.switchToWindow(settings);
+      await first
+        .$('[role="tab"][aria-selected="true"]')
+        .waitForExist({ timeout: 15_000 });
+      // Only the settings window may save shortcuts, and `tauri.execute`
+      // always runs in the main window.
+      await first.execute(async () => {
+        await window.__TAURI__?.core?.invoke?.("set_shortcuts", {
+          shortcuts: {},
+        });
+      });
+      await first.execute(() => {
+        const tab = [...document.querySelectorAll('[role="tab"]')].find(
+          (candidate) => candidate.textContent === "shortcuts"
+        );
+
+        if (tab === undefined) {
+          throw new Error("The settings window has no shortcuts tab.");
+        }
+
+        tab.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true })
+        );
+      });
+      const change = first.$('[aria-label="change find a note"]');
+      await change.waitForEnabled({ timeout: 10_000 });
+      await first.execute(() => {
+        document
+          .querySelector('[aria-label="change find a note"]')
+          ?.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+      });
+      await expect
+        .poll(async () => await change.getText(), { timeout: 10_000 })
+        .toBe("press a chord…");
+      await pressWithCommand(first, "J", "KeyJ", true);
+      await first
+        .$('[aria-label="reset find a note"]')
+        .waitForExist({ timeout: 10_000 });
+
+      // The system takes the chord from any app, which a synthetic key event
+      // cannot reach, so the plugin reports what it holds.
+      await first.execute(() => {
+        document
+          .querySelector('[aria-label="change quick capture"]')
+          ?.dispatchEvent(
+            new MouseEvent("click", { bubbles: true, cancelable: true })
+          );
+      });
+      await pressWithCommand(first, "U", "KeyU", true);
+      await expect
+        .poll(
+          async () =>
+            await first.execute(async () => [
+              await window.__TAURI__?.core?.invoke?.(
+                "plugin:global-shortcut|is_registered",
+                { shortcut: "CmdOrCtrl+Shift+U" }
+              ),
+              await window.__TAURI__?.core?.invoke?.(
+                "plugin:global-shortcut|is_registered",
+                { shortcut: "CmdOrCtrl+Shift+N" }
+              ),
+            ]),
+          { timeout: 10_000 }
+        )
+        .toStrictEqual([true, false]);
+
+      await first.switchToWindow(main);
+      // Settings still holds focus, and a WebView without it can hold the
+      // palette's entrance at opacity zero.
+      await first.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await first.waitUntil(
+        async () => await first.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
+      await pressWithCommand(first, "J", "KeyJ", true);
+      await first
+        .$('[placeholder="find a note…"]')
+        .waitForDisplayed({ timeout: 10_000 });
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Recording a chord: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(first);
+    }
+
+    const second = await launchApp(binary, artifacts);
+
+    try {
+      await second.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      await second.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await second.waitUntil(
+        async () => await second.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
+      // The theme is set before the page renders, and the window answers the
+      // default chords until it has read the saved ones, so a press can land
+      // before the saved chord listens.
+      await expect
+        .poll(
+          async () => {
+            await pressWithCommand(second, "J", "KeyJ", true);
+
+            try {
+              return await second
+                .$('[placeholder="find a note…"]')
+                .waitForDisplayed({ timeout: 2000 });
+            } catch {
+              return false;
+            }
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true);
+      await expect(
+        second.execute(async () => [
+          await window.__TAURI__?.core?.invoke?.(
+            "plugin:global-shortcut|is_registered",
+            { shortcut: "CmdOrCtrl+Shift+U" }
+          ),
+          await window.__TAURI__?.core?.invoke?.(
+            "plugin:global-shortcut|is_registered",
+            { shortcut: "CmdOrCtrl+Shift+N" }
+          ),
+        ])
+      ).resolves.toStrictEqual([true, false]);
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Chord after restart: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(second);
+    }
+  });
+
   it("should resize each side panel while the other is closed", async () => {
     const { artifacts, binary } = inject("smoke");
     const session = await launchApp(binary, artifacts);
@@ -743,6 +1035,14 @@ describe("native smoke", () => {
       }
 
       await session.$(editor).waitForDisplayed({ timeout: 30_000 });
+      // A window without focus can stop drawing frames, which the drag waits on.
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await session.waitUntil(
+        async () => await session.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
 
       const browserDivider =
         '[role="separator"][aria-label="resize note browser"]';

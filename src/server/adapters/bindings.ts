@@ -74,6 +74,14 @@ export const commands = {
 	 *  on a paper narrower than 8in.
 	 */
 	pdfLayoutWidth: () => __TAURI_INVOKE<number | null>("pdf_layout_width"),
+	getShortcuts: () => __TAURI_INVOKE<Partial<{ [key in Shortcut]: Chord }>>("get_shortcuts"),
+	/**
+	 *  Replace the saved chords with these, then tell every window to read them.
+	 *  The set is checked before the system sees it. A chord that runs from any
+	 *  app is then registered before the save, so one the system refuses is never
+	 *  saved.
+	 */
+	setShortcuts: (shortcuts: Partial<{ [key in Shortcut]: Chord }>) => __TAURI_INVOKE<null>("set_shortcuts", { shortcuts }),
 	/**  Bring up the main window and queue a saved jot for it to open. */
 	continueJot: (jot: JotContinued | null) => __TAURI_INVOKE<null>("continue_jot", { jot }),
 	dismissSearch: () => __TAURI_INVOKE<null>("dismiss_search"),
@@ -98,6 +106,8 @@ export const commands = {
 	setTheme: (theme: Theme) => __TAURI_INVOKE<null>("set_theme", { theme }),
 	/**  Open quick capture, or focus its existing window. */
 	showCapture: () => __TAURI_INVOKE<void>("show_capture"),
+	/**  Open the settings window, or focus its existing one. */
+	showSettings: () => __TAURI_INVOKE<null>("show_settings"),
 };
 
 /** Events */
@@ -107,8 +117,14 @@ export const events = {
 	jotQueued: makeEvent<JotQueued, JotQueued>("jot-queued"),
 	mutationWarnings: makeEvent<MutationWarnings, MutationWarnings>("mutation-warnings"),
 	notesChanged: makeEvent<NotesChanged, NotesChanged>("notes-changed"),
+	notesDirChosen: makeEvent<NotesDirChosen, NotesDirChosen>("notes-dir-chosen"),
+	notesDirSwitch: makeEvent<NotesDirSwitch_Serialize, NotesDirSwitch_Deserialize>("notes-dir-switch"),
 	searchResultQueued: makeEvent<SearchResultQueued, SearchResultQueued>("search-result-queued"),
+	settingChanged: makeEvent<SettingChanged, SettingChanged>("setting-changed"),
 };
+
+/* Constants */
+export const SHORTCUTS_ANYWHERE = {"quick capture":"Mod+Shift+N","search notes":"Mod+Alt+P"} as const;
 
 /* Types */
 /**
@@ -121,6 +137,13 @@ export type AppQuit = {
 
 /**  The scheme the app paints in. `Auto` follows the system. */
 export type Appearance = "auto" | "light" | "dark";
+
+/**
+ *  A key held with at least one modifier other than Shift, written as the
+ *  frontend's hotkey library writes it, such as `Mod+Shift+K`. A key alone
+ *  would fire while typing.
+ */
+export type Chord = string;
 
 /**  Where the pasted text came from, as far as the native clipboard says. */
 export type ClipboardSource = ClipboardSource_Serialize | ClipboardSource_Deserialize;
@@ -394,6 +417,34 @@ export type NotesDirChange = {
 	files: PendingOpen[],
 };
 
+/**
+ *  The settings window asks the main window to switch to a folder, since the
+ *  main window holds the open notes that have to land first.
+ */
+export type NotesDirChosen = {
+	path: string,
+	/**  Names this request, so its answers cannot settle a later one. */
+	request: string,
+};
+
+/**
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
+ */
+export type NotesDirSwitch = NotesDirSwitch_Serialize | NotesDirSwitch_Deserialize;
+
+/**
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
+ */
+export type NotesDirSwitch_Deserialize = { outcome: "started"; request: string } | { outcome: "done"; request: string } | { outcome: "failed"; request: string; reason?: string | null };
+
+/**
+ *  The main window's answers to `NotesDirChosen`, each naming its request:
+ *  `Started` as soon as it takes the request, then `Done` or `Failed`.
+ */
+export type NotesDirSwitch_Serialize = { outcome: "started"; request: string } | { outcome: "done"; request: string } | { outcome: "failed"; request: string; reason: string | null };
+
 export type OpenKind = "code" | "csv" | "external" | "note";
 
 export type PathMutationReceipt = PathMutationReceipt_Serialize | PathMutationReceipt_Deserialize;
@@ -463,6 +514,20 @@ export type SearchSelection_Serialize = {
 	snippet: string | null,
 	title: string,
 };
+
+/**  A setting saved and painted, for every window showing it to read again. */
+export type SettingChanged = {
+	key: SettingKey,
+};
+
+export type SettingKey = "appearance" | "shortcuts" | "theme";
+
+/**
+ *  An action a shortcut runs, named as the app shows it. The frontend holds
+ *  the default chord of each main window action, and [`ANYWHERE`] holds the
+ *  rest.
+ */
+export type Shortcut = "browse folders" | "browse history" | "browse notes" | "browse pinned" | "browse tags" | "close other tabs" | "close tab" | "find a note" | "find in note" | "graph view" | "links" | "markdown source" | "move tab left" | "move tab right" | "new note" | "next tab" | "note panel" | "outline" | "pin" | "previous tab" | "quick capture" | "reopen last closed tab" | "run an action" | "search notes" | "settings" | "show tabs" | "tags";
 
 /**
  *  The palette the app paints with. Each theme has a dark and a light scheme,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { emit } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import {
   clearMocks,
   mockConvertFileSrc,
@@ -26,6 +26,7 @@ import { registerPendingFlush } from "@/lib/pending-flush";
 import { closeTab, getTabState } from "@/lib/tabs/store";
 import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
+import { events } from "@/server/adapters/bindings";
 
 import { Layout } from "./layout";
 
@@ -350,80 +351,79 @@ describe("layout", () => {
     const externalReads: string[] = [];
     const calls: string[] = [];
     const folderRequests: object[] = [];
-    mockLayoutIpc((command, args) => {
-      calls.push(command);
+    mockLayoutIpc(
+      (command, args) => {
+        calls.push(command);
 
-      if (command === "write_external") {
-        return {
-          kind: "committed",
-          receipt: { path, revision: "r3", updatedAt: 2, warnings: [] },
-        };
-      }
-
-      if (command === "classify_open_paths") {
-        if (notesDir !== "/notes") {
-          throw new Error("Classification belongs to the folder switch");
+        if (command === "write_external") {
+          return {
+            kind: "committed",
+            receipt: { path, revision: "r3", updatedAt: 2, warnings: [] },
+          };
         }
 
-        return [
-          { kind: "external", path },
-          { kind: "note", path: "left.md" },
-        ];
-      }
+        if (command === "classify_open_paths") {
+          if (notesDir !== "/notes") {
+            throw new Error("Classification belongs to the folder switch");
+          }
 
-      if (command === "get_notes_dir") {
-        return notesDir;
-      }
-
-      if (command === "set_notes_dir") {
-        if (args !== undefined) {
-          folderRequests.push(args);
+          return [
+            { kind: "external", path },
+            { kind: "note", path: "left.md" },
+          ];
         }
 
-        notesDir = "/new";
+        if (command === "get_notes_dir") {
+          return notesDir;
+        }
 
-        return {
-          directory: notesDir,
-          files: [
-            { kind: "note", path: "chosen.md" },
-            { kind: "external", path: "/notes/left.md" },
-          ],
-        };
-      }
+        if (command === "set_notes_dir") {
+          if (args !== undefined) {
+            folderRequests.push(args);
+          }
 
-      if (command === "plugin:dialog|open") {
-        return "/new";
-      }
+          notesDir = "/new";
 
-      if (command === "index_status") {
-        return { state: "ready" };
-      }
+          return {
+            directory: notesDir,
+            files: [
+              { kind: "note", path: "chosen.md" },
+              { kind: "external", path: "/notes/left.md" },
+            ],
+          };
+        }
 
-      if (command === "list_notes" || command === "list_tags") {
-        return [];
-      }
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
 
-      if (command === "read_conflict") {
-        return null;
-      }
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
 
-      if (command === "read_external" || command === "read_note") {
-        const { path: file } = parse(object({ path: string() }), args);
-        (command === "read_note" ? noteReads : externalReads).push(file);
+        if (command === "read_conflict") {
+          return null;
+        }
 
-        return fileAt(file);
-      }
+        if (command === "read_external" || command === "read_note") {
+          const { path: file } = parse(object({ path: string() }), args);
+          (command === "read_note" ? noteReads : externalReads).push(file);
 
-      if (command === "take_pending_open") {
-        return [];
-      }
+          return fileAt(file);
+        }
 
-      if (command.startsWith("plugin:")) {
-        return 0;
-      }
+        if (command === "take_pending_open") {
+          return [];
+        }
 
-      throw new Error(`unexpected command: ${command}`);
-    });
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
 
     const client = new QueryClient({
       defaultOptions: {
@@ -440,6 +440,10 @@ describe("layout", () => {
       clearMocks();
       localStorage.removeItem("tabs");
     });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
     render(
       <QueryClientProvider client={client}>
         <Layout />
@@ -451,8 +455,7 @@ describe("layout", () => {
     // Only the showing tab mounts, so nothing has read the note yet.
     expect(noteReads).toHaveLength(0);
     await user.keyboard("typed ");
-    await user.keyboard("{Control>},{/Control}");
-    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
     await waitFor(() => {
       expect(getTabState().tabs).toStrictEqual([
@@ -463,6 +466,12 @@ describe("layout", () => {
     expect(folderRequests).toStrictEqual([
       { openPaths: [path, "/notes/left.md"], path: "/new" },
     ]);
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
+      ]);
+    });
     // The edit landed where the tab was, before the folder moved under it.
     expect(calls.indexOf("write_external")).toBeGreaterThan(-1);
     expect(calls.indexOf("write_external")).toBeLessThan(
@@ -472,7 +481,6 @@ describe("layout", () => {
     await waitFor(() => {
       expect(noteReads).toContain("chosen.md");
     });
-    await user.keyboard("{Escape}");
     // The tab left behind opens as an external file at its old path.
     await user.click(await screen.findByRole("tab", { name: /left/iu }));
     await waitFor(() => {
@@ -483,6 +491,397 @@ describe("layout", () => {
       await screen.findByRole("tab", { name: "Chosen" })
     ).toBeInTheDocument();
     expect(await screen.findByText("Available document")).toBeInTheDocument();
+  });
+
+  it("should keep the notes folder and tell settings why when an open note cannot be saved", async () => {
+    mockWindows("main");
+    const calls: string[] = [];
+    mockLayoutIpc(
+      (command) => {
+        calls.push(command);
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const unregister = registerPendingFlush(async () => false);
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      unregister();
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started", request: "r1" },
+        {
+          outcome: "failed",
+          reason: "An open note could not be saved",
+          request: "r1",
+        },
+      ]);
+    });
+    expect(calls).not.toContain("set_notes_dir");
+  });
+
+  it("should take no input while the notes folder switches", async () => {
+    mockWindows("main");
+    const installed = Promise.withResolvers<null>();
+    mockLayoutIpc(
+      async (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          await installed.promise;
+
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    const user = userEvent.setup();
+
+    const [browse] = await screen.findAllByRole("button", {
+      name: "browse notes",
+    });
+
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+
+    await waitFor(() => {
+      expect(browse?.closest("[inert]")).not.toBeNull();
+    });
+
+    // The palette lists paths in the folder being replaced.
+    await user.keyboard("{Control>}p{/Control}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    installed.resolve(null);
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
+      ]);
+    });
+    expect(browse?.closest("[inert]")).toBeNull();
+  });
+
+  it("should take no input until every requested folder switch ends", async () => {
+    mockWindows("main");
+
+    const installs = [
+      Promise.withResolvers<null>(),
+      Promise.withResolvers<null>(),
+    ];
+
+    let started = 0;
+
+    mockLayoutIpc(
+      async (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          const install = installs[started];
+          started += 1;
+          await install?.promise;
+
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    const [browse] = await screen.findAllByRole("button", {
+      name: "browse notes",
+    });
+
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+    await waitFor(() => {
+      expect(started).toBe(1);
+    });
+
+    installs[0]?.resolve(null);
+    await waitFor(() => {
+      expect(started).toBe(2);
+    });
+
+    expect(browse?.closest("[inert]")).not.toBeNull();
+
+    installs[1]?.resolve(null);
+
+    await waitFor(() => {
+      expect(browse?.closest("[inert]")).toBeNull();
+    });
+  });
+
+  it("should send settings an answer again when the first one could not be sent", async () => {
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "get_shortcuts") {
+          return {};
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (
+          command === "take_pending_open" ||
+          command === "pending_search_results"
+        ) {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const send = events.notesDirSwitch.emit;
+    let refused = false;
+    vi.spyOn(events.notesDirSwitch, "emit").mockImplementation(
+      async (answer) => {
+        if (answer.outcome === "done" && !refused) {
+          refused = true;
+
+          throw new Error("The event could not be sent");
+        }
+
+        await send(answer);
+      }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+
+    expect(
+      await screen.findByText("could not tell settings about the notes folder")
+    ).toBeInTheDocument();
+    expect(answers).toStrictEqual([{ outcome: "started", request: "r1" }]);
+
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started", request: "r1" },
+        { outcome: "done", request: "r1" },
+      ]);
+    });
+  });
+
+  it("should say in the main window why the notes folder could not change", async () => {
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const unregister = registerPendingFlush(async () => false);
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      unregister();
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+
+    expect(
+      await screen.findByText("could not update notes folder")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("An open note could not be saved")
+    ).toBeInTheDocument();
   });
 
   it.each([
@@ -1410,6 +1809,154 @@ describe("layout", () => {
     await waitFor(() => {
       expect(screen.queryByText("pin note")).not.toBeInTheDocument();
     });
+  });
+
+  it("should report shortcuts it cannot read, and use the saved ones once a retry reads them", async () => {
+    let readable = false;
+    mockWindows("main");
+    mockLayoutIpc((command) => {
+      if (command === "get_shortcuts") {
+        if (readable) {
+          return { "find a note": "Mod+Shift+K" };
+        }
+
+        throw Object.assign(new Error("The settings file is unreadable"), {
+          kind: "failed",
+        });
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command === "index_status") {
+        return { state: "ready" };
+      }
+
+      if (command === "list_notes" || command === "list_tags") {
+        return [];
+      }
+
+      if (
+        command === "take_pending_open" ||
+        command === "pending_search_results"
+      ) {
+        return [];
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText("could not read the shortcuts")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The settings file is unreadable")
+    ).toBeInTheDocument();
+
+    readable = true;
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    const find = await screen.findByRole("button", { name: /^find a note/u });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/K$/u);
+    });
+    expect(
+      screen.queryByText("could not read the shortcuts")
+    ).not.toBeInTheDocument();
+  });
+
+  it("should find a note on the chord settings saved, and no longer on the default", async () => {
+    let stored = {};
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_shortcuts") {
+          return stored;
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const find = await screen.findByRole("button", { name: /^find a note/u });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/P$/u);
+    });
+
+    stored = { "find a note": "Mod+Shift+K" };
+    await emit("setting-changed", { key: "shortcuts" });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/K$/u);
+    });
+
+    await user.keyboard("{Control>}p{/Control}");
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+
+    await user.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
+    expect(await screen.findByRole("combobox")).toHaveAttribute(
+      "placeholder",
+      "find a note…"
+    );
   });
 
   it("should keep a picked toggle's label while the palette fades out", async () => {

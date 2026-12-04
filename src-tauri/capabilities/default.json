@@ -15,12 +15,6 @@
     "dialog:default",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister",
-    "global-shortcut:allow-is-registered",
-    "autostart:allow-enable",
-    "autostart:allow-disable",
-    "autostart:allow-is-enabled",
     "updater:default"
   ]
 }

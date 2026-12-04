@@ -24,6 +24,8 @@ Expected native failures must retain their reason across IPC; the UI owns the ac
 
 React Compiler owns memoization. Compiler diagnostics cannot be suppressed to hide compilation bailouts.
 
+`src/data/shortcuts.ts` declares every shortcut a user can change, with its default chord. Rust owns the action names, and `settings.json` holds only the chords the user changed, which Rust checks on load and on save. Quick capture and search notes run from any app, so Rust owns their defaults and moves a registration with the system before it saves the change. A chord the system refuses is never saved. A call site registers an action through its declaration and never by a chord, and a surface that shows the chord reads the live registration, so it shows the user's own. Keys that stand for a position, the browser's tab keys, the editor's, find bar's and conflict review's keys, keys local to one dialog and the capture window's keys stay fixed at their call site.
+
 ## Document ownership
 
 Markdown files are the source of note content. The index must remain disposable and rebuildable from those files. A library note's identity is its relative path; an editing session's identity must survive a path change.
@@ -51,6 +53,8 @@ Poisoned mutexes cannot expose potentially interrupted state. Blocking-task pani
 The shell owns settings validation, the settings path, and the cached values in one application state. Loading settings never writes; only an absent file permits defaults. Unknown JSON keys survive updates.
 
 Each update holds the store mutex while staging and synchronizing a sibling temporary file, replacing `settings.json`, and then publishing the cached values. Failed writes or replacements preserve the prior file and cached values. Folder changes persist before replacing the active library; appearance and theme changes persist before painting. This coordinates updates within one process, without promising coordination between processes or durability across arbitrary power loss.
+
+The settings window saves appearance and theme through their commands, and the shell announces each saved change so each window that shows the setting reads it again. A folder change chosen there runs in the main window, which holds the open documents and their pending writes, and the main window answers with the outcome.
 
 ## Test boundaries
 

@@ -1,10 +1,17 @@
+import {
+  HotkeysProvider,
+  useHotkey,
+  useHotkeys,
+} from "@tanstack/react-hotkeys";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement, Fragment, Suspense, startTransition } from "react";
 import type { PropsWithChildren } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { useChordsByName, useHotkey, useHotkeys } from "./shortcuts";
+import { shortcuts } from "@/data/shortcuts";
+
+import { useChordsByName } from "./shortcuts";
 
 const NOOP = () => {};
 
@@ -16,7 +23,7 @@ function RegisteredBindings({ children }: PropsWithChildren) {
     ],
     { meta: { name: "new note" } }
   );
-  useHotkey("Mod+W", NOOP);
+  useHotkeys([{ callback: NOOP, hotkey: "Mod+W" }]);
 
   return createElement(Fragment, null, children);
 }
@@ -28,13 +35,15 @@ interface BindingProps {
 }
 
 function LiveBindings({ enabled, name, onRun }: BindingProps) {
-  useHotkey(
-    "Control+S",
-    () => {
-      onRun(name);
+  useHotkeys([
+    {
+      callback: () => {
+        onRun(name);
+      },
+      hotkey: "Control+S",
+      options: { enabled, meta: { name } },
     },
-    { enabled, meta: { name } }
-  );
+  ]);
   useHotkeys([
     {
       callback: () => {
@@ -80,6 +89,42 @@ describe("chords by name", () => {
     });
 
     expect(result.current.get("close tab")).toBeUndefined();
+  });
+});
+
+describe("a changed shortcut", () => {
+  it("should run the action on the user's chord, under its name, and not on the default", async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+
+    const { result } = renderHook(
+      () => {
+        useHotkey(shortcuts["close tab"], () => {
+          calls.push("close tab");
+        });
+
+        return useChordsByName();
+      },
+      {
+        wrapper: ({ children }: PropsWithChildren) => (
+          <HotkeysProvider
+            appHotkeys={shortcuts}
+            customHotkeys={{ "close tab": "Mod+Shift+K" }}
+          >
+            {children}
+          </HotkeysProvider>
+        ),
+      }
+    );
+
+    expect(
+      result.current.get("close tab")?.map(({ hotkey }) => hotkey)
+    ).toStrictEqual(["Mod+Shift+K"]);
+
+    await user.keyboard("{Control>}w{/Control}");
+    await user.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
+
+    expect(calls).toStrictEqual(["close tab"]);
   });
 });
 
@@ -138,13 +183,15 @@ describe("shortcut registration lifecycle", () => {
 
     function SuspendingBindings({ suspend }: { suspend: boolean }) {
       const name = suspend ? "pending" : "committed";
-      useHotkey(
-        "Control+S",
-        () => {
-          calls.push(name);
+      useHotkeys([
+        {
+          callback: () => {
+            calls.push(name);
+          },
+          hotkey: "Control+S",
+          options: { enabled: true },
         },
-        { enabled: true }
-      );
+      ]);
       useHotkeys([
         {
           callback: () => {
@@ -194,13 +241,15 @@ describe("shortcut ownership", () => {
     const calls: string[] = [];
 
     function Owner({ name }: { name: string }) {
-      useHotkey(
-        "Mod+S",
-        () => {
-          calls.push(name);
+      useHotkeys([
+        {
+          callback: () => {
+            calls.push(name);
+          },
+          hotkey: "Mod+S",
+          options: { meta: { name } },
         },
-        { meta: { name } }
-      );
+      ]);
       const chords = useChordsByName();
 
       return createElement("output", null, [...chords.keys()].join(", "));

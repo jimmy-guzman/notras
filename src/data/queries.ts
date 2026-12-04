@@ -22,6 +22,7 @@ import { readCsvIfMoved, readCsvRows } from "./read-csv";
 import { readEmbedded } from "./read-embedded";
 import { readSessionFile } from "./read-session-file";
 import { searchNotes } from "./search-notes";
+import { getShortcuts } from "./shortcuts";
 import { getTheme } from "./theme";
 
 declare module "@tanstack/react-query" {
@@ -253,6 +254,12 @@ export const appearanceQuery = queryOptions({
   meta: { what: "could not read the appearance" },
   queryFn: getAppearance,
   queryKey: ["appearance"],
+});
+
+export const shortcutsQuery = queryOptions({
+  meta: { what: "could not read the shortcuts" },
+  queryFn: getShortcuts,
+  queryKey: ["shortcuts"],
 });
 
 export const themeQuery = queryOptions({

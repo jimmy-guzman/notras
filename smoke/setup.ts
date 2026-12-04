@@ -74,10 +74,14 @@ export async function setup(
           security: {
             capabilities: [
               "default",
+              "settings",
               {
                 identifier: "smoke",
-                permissions: ["wdio:default"],
-                windows: ["main", "capture"],
+                permissions: [
+                  "wdio:default",
+                  "global-shortcut:allow-is-registered",
+                ],
+                windows: ["main", "capture", "settings"],
               },
             ],
           },

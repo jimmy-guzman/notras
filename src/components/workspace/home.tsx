@@ -1,6 +1,7 @@
+import { useHotkeys } from "@tanstack/react-hotkeys";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
-import { Chord } from "@/components/chord";
+import { Chord, ShortcutChord } from "@/components/chord";
 import { Mark } from "@/components/mark";
 import { NoteLabel } from "@/components/notes/note-label";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,6 @@ import { noteQueries, notesDirQuery } from "@/data/queries";
 import { recentNotes, useVisits } from "@/lib/recent-notes";
 import { reasonOf } from "@/lib/ui/failure";
 import { openSearchResult } from "@/lib/ui/find";
-import { useHotkeys } from "@/lib/ui/shortcuts";
 
 /** ⌘1 to ⌘5 open the rows, the way they select tabs once one is open. */
 const ROW_CHORDS = ["Mod+1", "Mod+2", "Mod+3", "Mod+4", "Mod+5"] as const;
@@ -137,10 +137,10 @@ export function Home({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={onNew} variant="secondary">
-                new note <Chord hotkey="Mod+N" />
+                new note <ShortcutChord name="new note" />
               </Button>
               <Button onClick={onSearch} variant="secondary">
-                find a note <Chord hotkey="Mod+P" />
+                find a note <ShortcutChord name="find a note" />
               </Button>
             </div>
           </div>

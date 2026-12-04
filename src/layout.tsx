@@ -1,9 +1,11 @@
 import { Dialog } from "@base-ui/react/dialog";
+import { useHotkey } from "@tanstack/react-hotkeys";
 import {
   QueryErrorResetBoundary,
   useQueryClient,
   useSuspenseQueries,
 } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -12,7 +14,7 @@ import type { FallbackProps } from "react-error-boundary";
 
 import { CommandPalette } from "@/components/command-palette";
 import type { PaletteMode } from "@/components/command-palette";
-import { SettingsDialog } from "@/components/settings-dialog";
+import { SavedShortcuts } from "@/components/saved-shortcuts";
 import { toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { WorkspaceError } from "@/components/workspace-error";
@@ -20,14 +22,16 @@ import { Workspace } from "@/components/workspace/workspace";
 import { isNoteFile } from "@/core/links";
 import { applyIndexStatus } from "@/data/index-status";
 import { nativeCommand } from "@/data/native-command";
-import { classifyOpenPaths, getNotesDir } from "@/data/notes-dir";
+import { classifyOpenPaths, getNotesDir, setNotesDir } from "@/data/notes-dir";
 import { invalidateImages, noteQueries, notesDirQuery } from "@/data/queries";
 import { startupQuery } from "@/data/restore-session";
+import { shortcuts } from "@/data/shortcuts";
 import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { reloadExternalImages, reloadImages } from "@/lib/image-reloads";
 import { runLibraryTabOperation } from "@/lib/library-tab-operation";
 import { flushPendingWrites } from "@/lib/pending-flush";
+import { useSettingChanges } from "@/lib/setting-changes";
 import {
   openDraft,
   openNoteAtCaret,
@@ -35,15 +39,17 @@ import {
   persistTabs,
   reclassifyTabs,
   refreshTabs,
+  switchTabLibrary,
 } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
 import { noteFind, openSearchResult } from "@/lib/ui/find";
-import { useHotkey } from "@/lib/ui/shortcuts";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands, events } from "@/server/adapters/bindings";
 import type {
   Ending,
   JotContinued,
+  NotesDirChosen,
+  NotesDirSwitch_Deserialize,
   SearchSelection_Serialize,
 } from "@/server/adapters/bindings";
 
@@ -302,6 +308,151 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
   }, [queryClient, setPaletteOpen]);
 }
 
+/**
+ * Send the settings window an answer. One that cannot be sent offers to send
+ * it again, since settings waits on it and the switch it reports is over.
+ */
+async function answerSettings(answer: NotesDirSwitch_Deserialize) {
+  const title = "could not tell settings about the notes folder";
+
+  try {
+    await events.notesDirSwitch.emit(answer);
+  } catch (error) {
+    toast.add({
+      actionProps: {
+        children: "retry",
+        onClick: () => {
+          toast.close(title);
+          void answerSettings(answer);
+        },
+      },
+      description: reasonOf(error),
+      id: title,
+      timeout: 0,
+      title,
+      type: "error",
+    });
+  }
+}
+
+/**
+ * Switch to the folder the settings window chose. This window holds the open
+ * notes, so every buffer lands before the folder moves, and the tabs follow it.
+ * Throws when a note cannot be saved or the folder is refused.
+ */
+async function switchNotesDir(
+  queryClient: QueryClient,
+  notesDir: string,
+  path: string
+) {
+  await runLibraryTabOperation(async () => {
+    const previous =
+      queryClient.getQueryData(notesDirQuery.queryKey) ?? notesDir;
+
+    if (!(await flushPendingWrites())) {
+      throw new Error("An open note could not be saved");
+    }
+
+    const current = await switchTabLibrary(
+      previous,
+      async (paths) => await setNotesDir(path, paths)
+    );
+
+    queryClient.setQueryData(notesDirQuery.queryKey, current);
+
+    // A different folder invalidates every read the old one answered.
+    await queryClient.invalidateQueries();
+  });
+}
+
+/**
+ * Switch to the chosen folder and answer the settings window, which waits only
+ * briefly for `started`. The window takes no input while the switch runs, so
+ * no edit lands after the flush. A failure is also reported here, since
+ * settings may have closed before the answer.
+ */
+async function answerNotesDirRequest(
+  queryClient: QueryClient,
+  notesDir: string,
+  { path, request }: NotesDirChosen,
+  countSwitch: (change: 1 | -1) => void
+) {
+  // Counted before the answer is sent, so the window is inert by the time
+  // the switch flushes. A settings window reopened mid-switch can send a
+  // second request, so the window stays inert until every switch ends.
+  countSwitch(1);
+  await answerSettings({ outcome: "started", request });
+
+  try {
+    await switchNotesDir(queryClient, notesDir, path);
+  } catch (error) {
+    toast.add({
+      description: reasonOf(error),
+      title: "could not update notes folder",
+      type: "error",
+    });
+    await answerSettings({
+      outcome: "failed",
+      reason: reasonOf(error),
+      request,
+    });
+
+    return;
+  } finally {
+    countSwitch(-1);
+  }
+
+  await answerSettings({ outcome: "done", request });
+}
+
+function listenForNotesDirRequests(
+  queryClient: QueryClient,
+  notesDir: string,
+  countSwitch: (change: 1 | -1) => void
+) {
+  const unlisten = events.notesDirChosen.listen(({ payload }) => {
+    void answerNotesDirRequest(queryClient, notesDir, payload, countSwitch);
+  });
+
+  return disposeLater(unlisten);
+}
+
+/**
+ * Answer the settings window's folder requests, and say whether a switch is
+ * running. A note the palette lists names a path in the folder being
+ * replaced, so `onSwitchStart` closes it.
+ */
+function useNotesDirRequests(notesDir: string, onSwitchStart: () => void) {
+  const queryClient = useQueryClient();
+  const [switches, setSwitches] = useState(0);
+
+  useEffect(
+    () =>
+      listenForNotesDirRequests(queryClient, notesDir, (change) => {
+        setSwitches((count) => count + change);
+
+        if (change === 1) {
+          onSwitchStart();
+        }
+      }),
+    [notesDir, onSwitchStart, queryClient]
+  );
+
+  return switches > 0;
+}
+
+async function showSettings() {
+  try {
+    await commands.showSettings();
+  } catch (error) {
+    toast.add({
+      description: reasonOf(error),
+      title: "could not open settings",
+      type: "error",
+    });
+  }
+}
+
 /** One palette per window, so the bar's search button and the palette share one handle. */
 const paletteTrigger = Dialog.createHandle();
 
@@ -316,16 +467,21 @@ function MainWindow() {
   // would unmount the palette before its exit animation runs.
   const [paletteView, setPaletteView] = useState<PaletteMode>("find");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-
-  usePendingJots();
-  usePendingSearchResults(setPaletteOpen);
 
   const closePalette = () => {
     setPaletteOpen(false);
   };
 
+  usePendingJots();
+  usePendingSearchResults(setPaletteOpen);
+  useSettingChanges();
+  const switching = useNotesDirRequests(notesDir, closePalette);
+
   const handlePaletteOpenChange = (next: boolean) => {
+    if (next && switching) {
+      return;
+    }
+
     if (next) {
       setPaletteSession((session) => session + 1);
       setPaletteView("find");
@@ -338,6 +494,10 @@ function MainWindow() {
   };
 
   const togglePaletteMode = (next: PaletteMode) => {
+    if (switching) {
+      return;
+    }
+
     if (paletteOpen && paletteView === next) {
       closePalette();
 
@@ -347,10 +507,6 @@ function MainWindow() {
     setPaletteSession((session) => session + 1);
     setPaletteView(next);
     setPaletteOpen(true);
-  };
-
-  const openSettings = () => {
-    setSettingsOpen(true);
   };
 
   // One check per launch. Silent when there is nothing to install and silent
@@ -553,29 +709,24 @@ function MainWindow() {
     return disposeLater(unlisten);
   }, []);
 
-  useHotkey(
-    "Mod+P",
-    () => {
-      togglePaletteMode("find");
-    },
-    { meta: { name: "find a note" } }
-  );
+  useHotkey(shortcuts["find a note"], () => {
+    togglePaletteMode("find");
+  });
   // Pressing one while the other shows switches mode rather than closing.
-  useHotkey("Mod+Shift+P", () => {
+  useHotkey(shortcuts["run an action"], () => {
     togglePaletteMode("actions");
   });
-  useHotkey("Mod+N", openDraft, { meta: { name: "new note" } });
-  useHotkey(
-    "Mod+,",
-    () => {
-      setSettingsOpen(true);
-    },
-    { meta: { name: "settings" } }
-  );
+  useHotkey(shortcuts["new note"], openDraft);
+  useHotkey(shortcuts.settings, () => {
+    void showSettings();
+  });
 
   return (
     <TooltipProvider>
-      <div className="bg-background text-foreground flex h-svh flex-col">
+      <div
+        className="bg-background text-foreground flex h-svh flex-col"
+        inert={switching}
+      >
         <Workspace
           onOpenSearch={() => {
             handlePaletteOpenChange(true);
@@ -589,14 +740,10 @@ function MainWindow() {
         mode={paletteView}
         notesDir={notesDir}
         onOpenChange={handlePaletteOpenChange}
-        onOpenSettings={openSettings}
+        onOpenSettings={() => {
+          void showSettings();
+        }}
         open={paletteOpen}
-      />
-      <SettingsDialog
-        key={notesDir}
-        notesDir={notesDir}
-        onOpenChange={setSettingsOpen}
-        open={settingsOpen}
       />
     </TooltipProvider>
   );
@@ -612,7 +759,9 @@ export function Layout() {
       {({ reset }) => (
         <ErrorBoundary fallbackRender={renderWorkspaceError} onReset={reset}>
           <Suspense fallback={null}>
-            <MainWindow />
+            <SavedShortcuts>
+              <MainWindow />
+            </SavedShortcuts>
           </Suspense>
         </ErrorBoundary>
       )}

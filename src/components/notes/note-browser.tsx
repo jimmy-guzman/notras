@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
-import { Chord } from "@/components/chord";
+import { ShortcutChord } from "@/components/chord";
 import { Mark } from "@/components/mark";
 import { Button } from "@/components/ui/button";
 import {
@@ -593,7 +593,7 @@ function HistoryRows({
 
   return days.size === 0 ? (
     <Nothing title="no notes yet">
-      Write a note with <Chord hotkey="Mod+N" /> and it shows here.
+      Write a note with <ShortcutChord name="new note" /> and it shows here.
     </Nothing>
   ) : (
     <Rows
@@ -710,7 +710,7 @@ function Browser() {
 
       return listed.length === 0 && folders.length === 0 ? (
         <Nothing title="no notes yet">
-          Write a note with <Chord hotkey="Mod+N" /> and it shows here.
+          Write a note with <ShortcutChord name="new note" /> and it shows here.
         </Nothing>
       ) : (
         rows("folders", folderNodes(tree, ""))
@@ -731,7 +731,7 @@ function Browser() {
 
       return tags.length === 0 ? (
         <Nothing title="no tags yet">
-          Tag a note with <Chord hotkey="Mod+Shift+Y" /> and it shows here.
+          Tag a note with <ShortcutChord name="tags" /> and it shows here.
         </Nothing>
       ) : (
         rows(
@@ -768,7 +768,7 @@ function Browser() {
 
     return pinned.length === 0 ? (
       <Nothing title="nothing pinned">
-        Pin a note with <Chord hotkey="Mod+Shift+D" /> and it shows here.
+        Pin a note with <ShortcutChord name="pin" /> and it shows here.
       </Nothing>
     ) : (
       rows(

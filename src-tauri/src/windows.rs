@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 use tauri_specta::Event as _;
 
-use crate::bindings::{JotContinued, JotQueued, SearchResultQueued};
+use crate::bindings::{JotContinued, JotQueued, SearchResultQueued, SettingChanged, SettingKey};
 use crate::settings::Settings;
 use crate::state::AppState;
 
@@ -82,6 +82,20 @@ pub(crate) fn tauri_error(error: tauri::Error) -> CommandError {
 #[specta::specta]
 pub fn show_capture<R: Runtime>(app: AppHandle<R>) {
     crate::open_capture(&app);
+}
+
+/// Open the settings window, or focus its existing one.
+#[tauri::command]
+#[specta::specta]
+// Async, since a synchronous command that builds a window deadlocks on Windows.
+pub async fn show_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
+    crate::open_settings(&app)
+}
+
+pub(crate) fn announce(app: &AppHandle<impl Runtime>, key: SettingKey) {
+    if let Err(error) = (SettingChanged { key }).emit(app) {
+        log::error!("could not emit setting-changed: {error}");
+    }
 }
 
 #[derive(Default)]
@@ -287,7 +301,9 @@ pub async fn set_appearance<R: Runtime>(
                 }
             }
         })
-        .map_err(tauri_error)
+        .map_err(tauri_error)?;
+        announce(&app, SettingKey::Appearance);
+        Ok(())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -322,7 +338,9 @@ pub async fn set_theme<R: Runtime>(app: AppHandle<R>, theme: Theme) -> Result<()
             }
         }
     })
-    .map_err(tauri_error)
+    .map_err(tauri_error)?;
+    announce(&app, SettingKey::Theme);
+    Ok(())
 }
 
 #[cfg(test)]
