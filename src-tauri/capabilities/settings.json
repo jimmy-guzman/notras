@@ -9,6 +9,8 @@
     "core:event:allow-unlisten",
     "core:event:allow-emit",
     "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
     "core:window:allow-start-dragging",
     "log:allow-log",
     "dialog:allow-open",

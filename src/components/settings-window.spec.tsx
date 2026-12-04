@@ -172,6 +172,54 @@ describe(SettingsWindow, () => {
     }
   );
 
+  it("should show its window only once the general section has its values", async () => {
+    mockWindows("settings");
+    const folder = Promise.withResolvers<string>();
+    const calls: string[] = [];
+    mockIPC(async (command) => {
+      calls.push(command);
+
+      if (command === "get_notes_dir") {
+        return await folder.promise;
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(calls).toContain("plugin:autostart|is_enabled");
+    });
+    expect(calls).not.toContain("plugin:window|show");
+
+    folder.resolve("/notes");
+
+    await waitFor(() => {
+      expect(calls).toContain("plugin:window|set_focus");
+    });
+    expect(calls.indexOf("plugin:window|show")).toBeLessThan(
+      calls.indexOf("plugin:window|set_focus")
+    );
+    expect(screen.getByText("/notes")).toBeInTheDocument();
+  });
+
   it("should save the appearance the user picks", async () => {
     // happy-dom does not report macOS, and the setting exists only there.
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

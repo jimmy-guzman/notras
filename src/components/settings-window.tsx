@@ -64,6 +64,7 @@ import {
 import { setShortcuts, SHORTCUT_GROUPS } from "@/data/shortcuts";
 import type { CustomShortcuts } from "@/data/shortcuts";
 import { setTheme, themes } from "@/data/theme";
+import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { useSettingChanges } from "@/lib/setting-changes";
 import { reasonOf } from "@/lib/ui/failure";
@@ -85,6 +86,18 @@ const autostartQuery = queryOptions({
   queryFn: isEnabled,
   queryKey: ["autostart"] as const,
 });
+
+async function showSettings() {
+  try {
+    const window = getCurrentWindow();
+    await window.show();
+    await window.setFocus();
+  } catch (error) {
+    // The window is still hidden, so a toast would go unseen. Pressing ⌘,
+    // again shows it from Rust.
+    await logBestEffort(`could not show settings: ${reasonOf(error)}`);
+  }
+}
 
 async function closeSettings() {
   try {
@@ -791,6 +804,17 @@ export function SettingsWindow() {
   ]);
 
   const [section, setSection] = useState("general");
+
+  // General opens first, and these are the reads its rows paint from.
+  const settled = [useQuery(notesDirQuery), useQuery(autostartQuery)].every(
+    ({ isPending }) => !isPending
+  );
+
+  useEffect(() => {
+    if (settled) {
+      void showSettings();
+    }
+  }, [settled]);
 
   return (
     <div className="bg-shell text-foreground">

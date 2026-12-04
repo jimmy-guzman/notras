@@ -258,9 +258,12 @@ pub(crate) fn open_settings<R: Runtime>(
 
     let theme = app.state::<Settings>().theme()?;
 
+    // The page shows the window once its first section has its values, so
+    // the window never appears empty or half filled.
     let builder = themed_window(app, "settings", "settings", theme)
         .inner_size(720.0, 520.0)
-        .min_inner_size(480.0, 320.0);
+        .min_inner_size(480.0, 320.0)
+        .visible(false);
 
     #[cfg(target_os = "macos")]
     let builder = builder
