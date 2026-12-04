@@ -45,6 +45,10 @@ function mount(
           return "inki";
         }
 
+        case "get_shortcuts": {
+          return {};
+        }
+
         case "index_status": {
           return { state: "ready" };
         }

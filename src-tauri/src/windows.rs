@@ -87,7 +87,8 @@ pub fn show_capture<R: Runtime>(app: AppHandle<R>) {
 /// Open the settings window, or focus its existing one.
 #[tauri::command]
 #[specta::specta]
-pub fn show_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
+// Async, since a synchronous command that builds a window deadlocks on Windows.
+pub async fn show_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     crate::open_settings(&app)
 }
 

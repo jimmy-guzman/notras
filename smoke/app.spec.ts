@@ -751,15 +751,20 @@ describe("native smoke", () => {
         .waitForExist({ timeout: 10_000 });
       const main = await session.getWindowHandle();
 
-      await pressWithCommand(session, ",", "Comma", false);
+      // The theme is set before the page renders, so a press can land before
+      // the main window listens. Another press only focuses an open window.
       await expect
         .poll(
           async () => {
             const open = await session.getWindowHandles();
 
+            if (open.length === 1) {
+              await pressWithCommand(session, ",", "Comma", false);
+            }
+
             return open.length;
           },
-          { timeout: 15_000 }
+          { interval: 500, timeout: 15_000 }
         )
         .toBeGreaterThan(1);
       const handles = await session.getWindowHandles();
@@ -774,8 +779,12 @@ describe("native smoke", () => {
         .$('html[data-theme="inki"] [role="tab"][aria-selected="true"]')
         .waitForExist({ timeout: 15_000 });
       await click('[role="tab"]', "appearance");
+      // The theme list stays disabled, and ignores a click, until the saved
+      // theme is read.
       await session
-        .$('[aria-labelledby="theme-label"]')
+        .$(
+          '[aria-labelledby="theme-label"] [role="radio"][aria-checked="true"]'
+        )
         .waitForExist({ timeout: 10_000 });
       await click('[role="radio"]', "catppuccin");
       await session
@@ -804,13 +813,20 @@ describe("native smoke", () => {
         .$('[placeholder="find a theme…"]')
         .waitForDisplayed({ timeout: 10_000 });
 
-      const checked = await session.execute(() =>
-        [
-          ...document.querySelectorAll('[role="option"][aria-checked="true"]'),
-        ].map((option) => option.textContent)
-      );
-
-      expect(checked).toStrictEqual(["catppuccin"]);
+      // Rust repaints the window before the palette reads the theme again.
+      await expect
+        .poll(
+          async () =>
+            await session.execute(() =>
+              [
+                ...document.querySelectorAll(
+                  '[role="option"][aria-checked="true"]'
+                ),
+              ].map((option) => option.textContent)
+            ),
+          { timeout: 10_000 }
+        )
+        .toStrictEqual(["catppuccin"]);
     } catch (error) {
       await writeFile(
         path.join(artifacts, "failure.txt"),
@@ -832,15 +848,20 @@ describe("native smoke", () => {
       await first.$("html[data-theme]").waitForExist({ timeout: 30_000 });
       const main = await first.getWindowHandle();
 
-      await pressWithCommand(first, ",", "Comma", false);
+      // The theme is set before the page renders, so a press can land before
+      // the main window listens. Another press only focuses an open window.
       await expect
         .poll(
           async () => {
             const open = await first.getWindowHandles();
 
+            if (open.length === 1) {
+              await pressWithCommand(first, ",", "Comma", false);
+            }
+
             return open.length;
           },
-          { timeout: 15_000 }
+          { interval: 500, timeout: 15_000 }
         )
         .toBeGreaterThan(1);
       const handles = await first.getWindowHandles();
@@ -1014,6 +1035,14 @@ describe("native smoke", () => {
       }
 
       await session.$(editor).waitForDisplayed({ timeout: 30_000 });
+      // A window without focus can stop drawing frames, which the drag waits on.
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await session.waitUntil(
+        async () => await session.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
 
       const browserDivider =
         '[role="separator"][aria-label="resize note browser"]';

@@ -79,19 +79,47 @@ const MODIFIERS: [&str; 5] = ["Alt", "Control", "Meta", "Mod", "Shift"];
 #[serde(try_from = "String", into = "String")]
 pub struct Chord(String);
 
+/// The modifiers a chord holds, in the order written, and what follows them.
+fn split_chord(chord: &str) -> (Vec<&str>, &str) {
+    let mut key = chord;
+    let mut held = Vec::new();
+    while let Some((modifier, rest)) = key.split_once('+') {
+        if !MODIFIERS.contains(&modifier) || held.contains(&modifier) || rest.is_empty() {
+            break;
+        }
+        held.push(modifier);
+        key = rest;
+    }
+    (held, key)
+}
+
+impl Chord {
+    /// One spelling for each chord: `Mod` as the key it stands for on this
+    /// platform, the modifiers sorted, and a letter in capitals.
+    fn canonical(&self) -> String {
+        let (held, key) = split_chord(&self.0);
+        let command = if cfg!(target_os = "macos") {
+            "Meta"
+        } else {
+            "Control"
+        };
+        let mut keys: Vec<&str> = held
+            .into_iter()
+            .map(|modifier| if modifier == "Mod" { command } else { modifier })
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        let key = key.to_uppercase();
+        keys.push(&key);
+        keys.join("+")
+    }
+}
+
 impl TryFrom<String> for Chord {
     type Error = String;
 
     fn try_from(chord: String) -> Result<Self, Self::Error> {
-        let mut key = chord.as_str();
-        let mut held = Vec::new();
-        while let Some((modifier, rest)) = key.split_once('+') {
-            if !MODIFIERS.contains(&modifier) || held.contains(&modifier) || rest.is_empty() {
-                break;
-            }
-            held.push(modifier);
-            key = rest;
-        }
+        let (held, key) = split_chord(&chord);
         // `+` is a key of its own, as in `Mod++`.
         let named = key == "+" || !(key.is_empty() || key.contains('+'));
         if !named || key.contains(char::is_whitespace) || MODIFIERS.contains(&key) {
@@ -145,7 +173,7 @@ pub(crate) fn check_unique(shortcuts: &CustomShortcuts) -> Result<(), CommandErr
         .values()
         .cloned()
         .chain(unchanged)
-        .find(|chord| !seen.insert(chord.0.clone()))
+        .find(|chord| !seen.insert(chord.canonical()))
     {
         Some(chord) => Err(format!("The shortcuts give {} to two actions", chord.0).into()),
         None => Ok(()),
@@ -429,6 +457,29 @@ mod tests {
         );
         let distinct = CustomShortcuts::from([(Shortcut::CloseTab, Chord("Mod+K".into()))]);
         assert!(check_unique(&distinct).is_ok());
+    }
+
+    #[test]
+    fn should_refuse_two_spellings_of_one_chord_for_two_actions() {
+        let command = if cfg!(target_os = "macos") {
+            "Meta"
+        } else {
+            "Control"
+        };
+        for other in [
+            "Shift+Mod+K".to_owned(),
+            "Mod+Shift+k".to_owned(),
+            format!("{command}+Shift+K"),
+        ] {
+            let shared = CustomShortcuts::from([
+                (Shortcut::CloseTab, Chord("Mod+Shift+K".into())),
+                (Shortcut::NewNote, Chord(other.clone())),
+            ]);
+            assert_eq!(
+                check_unique(&shared).unwrap_err().to_string(),
+                format!("The shortcuts give {other} to two actions")
+            );
+        }
     }
 
     #[test]

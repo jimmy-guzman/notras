@@ -905,13 +905,14 @@ export function CommandPalette({
             "h-auto min-h-0 **:data-[slot=command-input-wrapper]:shrink-0",
             { "flex-1": listView }
           )}
-          // The cursor starts on the saved theme, so enter keeps it.
+          // The cursor starts on the saved theme, so enter keeps it. cmdk reads
+          // the start only when it mounts, so a theme read late mounts it again.
           defaultValue={
             view === "themes" && theme !== undefined
               ? `theme-${theme}`
               : undefined
           }
-          key={view}
+          key={`${view}-${String(theme !== undefined)}`}
           label={
             {
               actions: "run an action",

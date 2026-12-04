@@ -17,7 +17,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -68,6 +67,7 @@ import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { useSettingChanges } from "@/lib/setting-changes";
 import { reasonOf } from "@/lib/ui/failure";
+import { useFirstReadFailure } from "@/lib/ui/first-read-failure";
 import { TAB_CYCLES, TAB_JUMPS } from "@/lib/ui/shortcuts";
 import { events, SHORTCUTS_ANYWHERE } from "@/server/adapters/bindings";
 import type {
@@ -109,43 +109,6 @@ async function closeSettings() {
       type: "error",
     });
   }
-}
-
-/**
- * Report a setting that could not be read when the window opened, with a way
- * to read it again, until a read succeeds. The query cache reports a failed
- * refetch over a value already shown.
- */
-function useFirstReadFailure(
-  { error, isLoadingError, refetch }: UseQueryResult,
-  title: string
-) {
-  useEffect(() => {
-    if (isLoadingError) {
-      toast.add({
-        actionProps: {
-          children: "retry",
-          onClick: () => {
-            toast.close(title);
-            void refetch();
-          },
-        },
-        description: reasonOf(error),
-        id: title,
-        timeout: 0,
-        title,
-        type: "error",
-      });
-    }
-
-    // The cache's refetch toast can share this title, so only the toast this
-    // run added is closed.
-    return () => {
-      if (isLoadingError) {
-        toast.close(title);
-      }
-    };
-  }, [error, isLoadingError, refetch, title]);
 }
 
 function listenForNotesDirSwitch(

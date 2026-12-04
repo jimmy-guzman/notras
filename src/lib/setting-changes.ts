@@ -14,6 +14,28 @@ const settingQueries = {
   theme: themeQuery.queryKey,
 } satisfies Record<SettingKey, QueryKey>;
 
+/**
+ * Read a setting again once this window has no save of it in flight. A pick
+ * still saving is already on screen, and a read it started could have run
+ * before the other window's save.
+ */
+function readAgainWhenSettled(queryClient: QueryClient, queryKey: QueryKey) {
+  const settled = () => queryClient.isMutating({ mutationKey: queryKey }) === 0;
+
+  if (settled()) {
+    void queryClient.invalidateQueries({ queryKey });
+
+    return;
+  }
+
+  const stop = queryClient.getMutationCache().subscribe(() => {
+    if (settled()) {
+      stop();
+      void queryClient.invalidateQueries({ queryKey });
+    }
+  });
+}
+
 function listenForSettingChanges(queryClient: QueryClient) {
   let disposed = false;
   let unlisten: (() => void) | undefined;
@@ -21,13 +43,7 @@ function listenForSettingChanges(queryClient: QueryClient) {
   const subscribe = async () => {
     try {
       const stop = await events.settingChanged.listen(({ payload }) => {
-        const queryKey = settingQueries[payload.key];
-
-        // A pick this window is still saving is already on screen, and the
-        // last one reads the saved value when it settles.
-        if (queryClient.isMutating({ mutationKey: queryKey }) === 0) {
-          void queryClient.invalidateQueries({ queryKey });
-        }
+        readAgainWhenSettled(queryClient, settingQueries[payload.key]);
       });
 
       if (disposed) {

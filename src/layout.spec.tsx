@@ -1540,6 +1540,83 @@ describe("layout", () => {
     });
   });
 
+  it("should report shortcuts it cannot read, and use the saved ones once a retry reads them", async () => {
+    let readable = false;
+    mockWindows("main");
+    mockLayoutIpc((command) => {
+      if (command === "get_shortcuts") {
+        if (readable) {
+          return { "find a note": "Mod+Shift+K" };
+        }
+
+        throw Object.assign(new Error("The settings file is unreadable"), {
+          kind: "failed",
+        });
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command === "index_status") {
+        return { state: "ready" };
+      }
+
+      if (command === "list_notes" || command === "list_tags") {
+        return [];
+      }
+
+      if (
+        command === "take_pending_open" ||
+        command === "pending_search_results"
+      ) {
+        return [];
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText("could not read the shortcuts")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The settings file is unreadable")
+    ).toBeInTheDocument();
+
+    readable = true;
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    const find = await screen.findByRole("button", { name: /^find a note/u });
+    await waitFor(() => {
+      expect(find).toHaveTextContent(/K$/u);
+    });
+    expect(
+      screen.queryByText("could not read the shortcuts")
+    ).not.toBeInTheDocument();
+  });
+
   it("should find a note on the chord settings saved, and no longer on the default", async () => {
     let stored = {};
     mockWindows("main");

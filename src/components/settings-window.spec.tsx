@@ -175,12 +175,17 @@ describe(SettingsWindow, () => {
   it("should show its window only once the general section has its values", async () => {
     mockWindows("settings");
     const folder = Promise.withResolvers<string>();
+    const autostart = Promise.withResolvers<boolean>();
     const calls: string[] = [];
     mockIPC(async (command) => {
       calls.push(command);
 
       if (command === "get_notes_dir") {
         return await folder.promise;
+      }
+
+      if (command === "plugin:autostart|is_enabled") {
+        return await autostart.promise;
       }
 
       if (command.startsWith("plugin:")) {
@@ -207,17 +212,18 @@ describe(SettingsWindow, () => {
     await waitFor(() => {
       expect(calls).toContain("plugin:autostart|is_enabled");
     });
-    expect(calls).not.toContain("plugin:window|show");
-
     folder.resolve("/notes");
 
+    expect(await screen.findByText("/notes")).toBeInTheDocument();
+    expect(calls).not.toContain("plugin:window|show");
+
+    autostart.resolve(false);
+
     await waitFor(() => {
-      expect(calls).toContain("plugin:window|set_focus");
+      expect(
+        calls.filter((command) => command.startsWith("plugin:window|"))
+      ).toStrictEqual(["plugin:window|show", "plugin:window|set_focus"]);
     });
-    expect(calls.indexOf("plugin:window|show")).toBeLessThan(
-      calls.indexOf("plugin:window|set_focus")
-    );
-    expect(screen.getByText("/notes")).toBeInTheDocument();
   });
 
   it("should save the appearance the user picks", async () => {
@@ -1148,6 +1154,75 @@ describe(SettingsWindow, () => {
         "aria-checked",
         "true"
       );
+    });
+  });
+
+  it("should show a theme another window saves while this one reads its own pick back", async () => {
+    let stored = "inki";
+    let reads = 0;
+    const readBack = Promise.withResolvers<null>();
+    mockIPC(
+      async (command, payload) => {
+        if (command === "get_theme") {
+          reads += 1;
+          const seen = stored;
+
+          if (reads === 2) {
+            await readBack.promise;
+          }
+
+          return seen;
+        }
+
+        if (command === "set_theme") {
+          stored = parse(object({ theme: string() }), payload).theme;
+
+          return null;
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return false;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: "appearance" }));
+    const inki = await screen.findByRole("radio", { name: "inki" });
+    await waitFor(() => {
+      expect(inki).toHaveAttribute("aria-checked", "true");
+    });
+
+    await user.click(screen.getByRole("radio", { name: "catppuccin" }));
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    stored = "inki";
+    await emit("setting-changed", { key: "theme" });
+    readBack.resolve(null);
+
+    await waitFor(() => {
+      expect(inki).toHaveAttribute("aria-checked", "true");
     });
   });
 

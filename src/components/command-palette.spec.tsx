@@ -837,6 +837,37 @@ describe("recent commands", () => {
     expect(palette.closed).toStrictEqual([false]);
   });
 
+  it("should move the cursor to the saved theme when it arrives after the list opens", async () => {
+    const read = Promise.withResolvers<string>();
+    mockIPC(async (command) => {
+      if (command === "get_theme") {
+        return await read.promise;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+    onTestFinished(() => {
+      clearMocks();
+    });
+    const palette = mount("actions", []);
+    palette.client.removeQueries({ queryKey: themeQuery.queryKey });
+
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+    expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    read.resolve("inki");
+
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+    });
+  });
+
   it("should go back to the actions when esc leaves the themes", async () => {
     const palette = mount("actions", []);
 
@@ -879,8 +910,15 @@ describe("recent commands", () => {
       screen.getByText("The theme could not be saved")
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(palette.client.getQueryData(themeQuery.queryKey)).toBe("inki");
+      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+        "aria-checked",
+        "true"
+      );
     });
+    expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
+      "aria-checked",
+      "false"
+    );
   });
 
   it("should offer and run commands when recent history cannot be read", async () => {
