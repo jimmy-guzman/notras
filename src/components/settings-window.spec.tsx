@@ -129,6 +129,63 @@ describe(SettingsWindow, () => {
     expect(screen.getByRole("button", { name: "change…" })).toBeEnabled();
   });
 
+  it("should wait again when the main window takes the folder after settings stopped waiting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockIPC(
+      (command) => {
+        if (command === "plugin:dialog|open") {
+          return "/new";
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByRole("button", { name: "changing…" });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    await screen.findByRole("button", { name: "change…" });
+
+    await act(async () => {
+      await emit("notes-dir-switch", { outcome: "started" });
+    });
+
+    expect(screen.getByRole("button", { name: "changing…" })).toBeDisabled();
+
+    await emit("notes-dir-switch", { outcome: "done" });
+
+    expect(await screen.findByText("notes folder updated")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "change…" })).toBeEnabled();
+  });
+
   it("should keep waiting once the main window takes the folder", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mockIPC(

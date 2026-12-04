@@ -374,11 +374,12 @@ async function answerNotesDirRequest(
   queryClient: QueryClient,
   notesDir: string,
   path: string,
-  setSwitching: (switching: boolean) => void
+  countSwitch: (change: 1 | -1) => void
 ) {
-  // Set before the answer is sent, so the window is inert by the time the
-  // switch flushes.
-  setSwitching(true);
+  // Counted before the answer is sent, so the window is inert by the time
+  // the switch flushes. A settings window reopened mid-switch can send a
+  // second request, so the window stays inert until every switch ends.
+  countSwitch(1);
   await answerSettings({ outcome: "started" });
 
   try {
@@ -393,7 +394,7 @@ async function answerNotesDirRequest(
 
     return;
   } finally {
-    setSwitching(false);
+    countSwitch(-1);
   }
 
   await answerSettings({ outcome: "done" });
@@ -402,14 +403,14 @@ async function answerNotesDirRequest(
 function listenForNotesDirRequests(
   queryClient: QueryClient,
   notesDir: string,
-  setSwitching: (switching: boolean) => void
+  countSwitch: (change: 1 | -1) => void
 ) {
   const unlisten = events.notesDirChosen.listen(({ payload }) => {
     void answerNotesDirRequest(
       queryClient,
       notesDir,
       payload.path,
-      setSwitching
+      countSwitch
     );
   });
 
@@ -443,13 +444,16 @@ function MainWindow() {
   const [paletteView, setPaletteView] = useState<PaletteMode>("find");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const [switching, setSwitching] = useState(false);
+  const [switches, setSwitches] = useState(0);
 
   usePendingJots();
   usePendingSearchResults(setPaletteOpen);
   useSettingChanges();
   useEffect(
-    () => listenForNotesDirRequests(queryClient, notesDir, setSwitching),
+    () =>
+      listenForNotesDirRequests(queryClient, notesDir, (change) => {
+        setSwitches((count) => count + change);
+      }),
     [notesDir, queryClient]
   );
 
@@ -697,7 +701,7 @@ function MainWindow() {
     <TooltipProvider>
       <div
         className="bg-background text-foreground flex h-svh flex-col"
-        inert={switching}
+        inert={switches > 0}
       >
         <Workspace
           onOpenSearch={() => {

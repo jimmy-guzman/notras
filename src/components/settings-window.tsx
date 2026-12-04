@@ -164,7 +164,11 @@ function NotesFolderRow() {
       listenForNotesDirSwitch((answer) => {
         setRequested(false);
 
+        // A `started` that comes after settings stopped waiting still means
+        // the switch is running.
         if (answer.outcome === "started") {
+          setChanging(true);
+
           return;
         }
 

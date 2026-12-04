@@ -362,7 +362,9 @@ export function CommandPalette({
 
     newTabRef.current = false;
     close();
-    openSearchResult(note, newTab);
+    // Scoped to the folder the list came from, which a folder switch still
+    // installing would otherwise read the path against.
+    openSearchResult(note, newTab, notesDir);
   };
 
   const runAction = async (what: string, action: () => Promise<void>) => {

@@ -636,6 +636,91 @@ describe("layout", () => {
     expect(browse?.closest("[inert]")).toBeNull();
   });
 
+  it("should take no input until every requested folder switch ends", async () => {
+    mockWindows("main");
+
+    const installs = [
+      Promise.withResolvers<null>(),
+      Promise.withResolvers<null>(),
+    ];
+
+    let started = 0;
+
+    mockLayoutIpc(
+      async (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          const install = installs[started];
+          started += 1;
+          await install?.promise;
+
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    const [browse] = await screen.findAllByRole("button", {
+      name: "browse notes",
+    });
+
+    await emit("notes-dir-chosen", { path: "/new" });
+    await emit("notes-dir-chosen", { path: "/new" });
+    await waitFor(() => {
+      expect(started).toBe(1);
+    });
+
+    installs[0]?.resolve(null);
+    await waitFor(() => {
+      expect(started).toBe(2);
+    });
+
+    expect(browse?.closest("[inert]")).not.toBeNull();
+
+    installs[1]?.resolve(null);
+
+    await waitFor(() => {
+      expect(browse?.closest("[inert]")).toBeNull();
+    });
+  });
+
   it("should send settings an answer again when the first one could not be sent", async () => {
     mockWindows("main");
     mockLayoutIpc(

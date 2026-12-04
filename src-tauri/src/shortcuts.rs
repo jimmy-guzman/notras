@@ -332,6 +332,12 @@ pub async fn set_shortcuts<R: Runtime>(
     crate::notes::run_blocking(move || {
         check_modifiers(&shortcuts)?;
         check_unique(&shortcuts)?;
+        // A settings window reopened mid-save starts a second call, which has
+        // to start from the chords the first one saved and registered.
+        static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _saving = SAVING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let settings = store_app.state::<Settings>();
         #[cfg(desktop)]
         let before = settings.shortcuts()?;
