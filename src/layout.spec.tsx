@@ -26,6 +26,7 @@ import { registerPendingFlush } from "@/lib/pending-flush";
 import { closeTab, getTabState } from "@/lib/tabs/store";
 import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
+import { events } from "@/server/adapters/bindings";
 
 import { Layout } from "./layout";
 
@@ -466,7 +467,10 @@ describe("layout", () => {
       { openPaths: [path, "/notes/left.md"], path: "/new" },
     ]);
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     // The edit landed where the tab was, before the folder moved under it.
     expect(calls.indexOf("write_external")).toBeGreaterThan(-1);
@@ -548,10 +552,182 @@ describe("layout", () => {
 
     await waitFor(() => {
       expect(answers).toStrictEqual([
+        { outcome: "started" },
         { outcome: "failed", reason: "An open note could not be saved" },
       ]);
     });
     expect(calls).not.toContain("set_notes_dir");
+  });
+
+  it("should take no input while the notes folder switches", async () => {
+    mockWindows("main");
+    const installed = Promise.withResolvers<null>();
+    mockLayoutIpc(
+      async (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          await installed.promise;
+
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (command === "take_pending_open") {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    const [browse] = await screen.findAllByRole("button", {
+      name: "browse notes",
+    });
+
+    await emit("notes-dir-chosen", { path: "/new" });
+
+    await waitFor(() => {
+      expect(browse?.closest("[inert]")).not.toBeNull();
+    });
+
+    installed.resolve(null);
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
+    });
+    expect(browse?.closest("[inert]")).toBeNull();
+  });
+
+  it("should send settings an answer again when the first one could not be sent", async () => {
+    mockWindows("main");
+    mockLayoutIpc(
+      (command) => {
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command === "set_notes_dir") {
+          return { directory: "/new", files: [] };
+        }
+
+        if (command === "get_shortcuts") {
+          return {};
+        }
+
+        if (command === "index_status") {
+          return { state: "ready" };
+        }
+
+        if (command === "list_notes" || command === "list_tags") {
+          return [];
+        }
+
+        if (
+          command === "take_pending_open" ||
+          command === "pending_search_results"
+        ) {
+          return [];
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+    const send = events.notesDirSwitch.emit;
+    let refused = false;
+    vi.spyOn(events.notesDirSwitch, "emit").mockImplementation(
+      async (answer) => {
+        if (answer.outcome === "done" && !refused) {
+          refused = true;
+
+          throw new Error("The event could not be sent");
+        }
+
+        await send(answer);
+      }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+      client.clear();
+      clearMocks();
+    });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <Layout />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+
+    await screen.findAllByRole("button", { name: "browse notes" });
+    await emit("notes-dir-chosen", { path: "/new" });
+
+    expect(
+      await screen.findByText("could not tell settings about the notes folder")
+    ).toBeInTheDocument();
+    expect(answers).toStrictEqual([{ outcome: "started" }]);
+
+    await user.click(screen.getByRole("button", { name: "retry" }));
+
+    await waitFor(() => {
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
+    });
   });
 
   it("should say in the main window why the notes folder could not change", async () => {

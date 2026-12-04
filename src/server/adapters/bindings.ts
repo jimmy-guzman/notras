@@ -425,14 +425,23 @@ export type NotesDirChosen = {
 	path: string,
 };
 
-/**  The main window's answer to `NotesDirChosen`. */
+/**
+ *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
+ *  takes the request, then `Done` or `Failed`.
+ */
 export type NotesDirSwitch = NotesDirSwitch_Serialize | NotesDirSwitch_Deserialize;
 
-/**  The main window's answer to `NotesDirChosen`. */
-export type NotesDirSwitch_Deserialize = { outcome: "done" } | { outcome: "failed"; reason?: string | null };
+/**
+ *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
+ *  takes the request, then `Done` or `Failed`.
+ */
+export type NotesDirSwitch_Deserialize = { outcome: "started" } | { outcome: "done" } | { outcome: "failed"; reason?: string | null };
 
-/**  The main window's answer to `NotesDirChosen`. */
-export type NotesDirSwitch_Serialize = { outcome: "done" } | { outcome: "failed"; reason: string | null };
+/**
+ *  The main window's answers to `NotesDirChosen`: `Started` as soon as it
+ *  takes the request, then `Done` or `Failed`.
+ */
+export type NotesDirSwitch_Serialize = { outcome: "started" } | { outcome: "done" } | { outcome: "failed"; reason: string | null };
 
 export type OpenKind = "code" | "csv" | "external" | "note";
 

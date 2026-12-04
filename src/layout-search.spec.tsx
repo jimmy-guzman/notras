@@ -399,7 +399,10 @@ describe("global search delivery", () => {
       });
     });
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     expect(
       await screen.findByText("Open With note", { selector: "h1" })
@@ -459,7 +462,10 @@ describe("global search delivery", () => {
     });
     await emit("notes-dir-chosen", { path: "/vault/sub" });
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
 
     await user.pointer({
@@ -575,7 +581,10 @@ describe("global search delivery", () => {
     });
     await emit("notes-dir-chosen", { path: "/new" });
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     await act(async () => {
       await emit("notes-changed", { paths: [] });
@@ -834,7 +843,10 @@ describe("global search delivery", () => {
     });
 
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
@@ -937,7 +949,10 @@ describe("global search delivery", () => {
     });
 
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
@@ -1263,7 +1278,10 @@ describe("global search delivery", () => {
     });
     await emit("notes-dir-chosen", { path: "/old/nested" });
     await waitFor(() => {
-      expect(answers).toStrictEqual([{ outcome: "done" }]);
+      expect(answers).toStrictEqual([
+        { outcome: "started" },
+        { outcome: "done" },
+      ]);
     });
     expect(getTabState().tabs[0]).toMatchObject({
       kind: "note",

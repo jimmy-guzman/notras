@@ -307,13 +307,28 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
   }, [queryClient, setPaletteOpen]);
 }
 
+/**
+ * Send the settings window an answer. One that cannot be sent offers to send
+ * it again, since settings waits on it and the switch it reports is over.
+ */
 async function answerSettings(answer: NotesDirSwitch_Deserialize) {
+  const title = "could not tell settings about the notes folder";
+
   try {
     await events.notesDirSwitch.emit(answer);
   } catch (error) {
     toast.add({
+      actionProps: {
+        children: "retry",
+        onClick: () => {
+          toast.close(title);
+          void answerSettings(answer);
+        },
+      },
       description: reasonOf(error),
-      title: "could not tell settings about the notes folder",
+      id: title,
+      timeout: 0,
+      title,
       type: "error",
     });
   }
@@ -350,14 +365,22 @@ async function switchNotesDir(
 }
 
 /**
- * Switch to the chosen folder and answer the settings window. A failure is
- * also reported here, since settings may have closed before the answer.
+ * Switch to the chosen folder and answer the settings window, which waits only
+ * briefly for `started`. The window takes no input while the switch runs, so
+ * no edit lands after the flush. A failure is also reported here, since
+ * settings may have closed before the answer.
  */
 async function answerNotesDirRequest(
   queryClient: QueryClient,
   notesDir: string,
-  path: string
+  path: string,
+  setSwitching: (switching: boolean) => void
 ) {
+  // Set before the answer is sent, so the window is inert by the time the
+  // switch flushes.
+  setSwitching(true);
+  await answerSettings({ outcome: "started" });
+
   try {
     await switchNotesDir(queryClient, notesDir, path);
   } catch (error) {
@@ -369,14 +392,25 @@ async function answerNotesDirRequest(
     await answerSettings({ outcome: "failed", reason: reasonOf(error) });
 
     return;
+  } finally {
+    setSwitching(false);
   }
 
   await answerSettings({ outcome: "done" });
 }
 
-function listenForNotesDirRequests(queryClient: QueryClient, notesDir: string) {
+function listenForNotesDirRequests(
+  queryClient: QueryClient,
+  notesDir: string,
+  setSwitching: (switching: boolean) => void
+) {
   const unlisten = events.notesDirChosen.listen(({ payload }) => {
-    void answerNotesDirRequest(queryClient, notesDir, payload.path);
+    void answerNotesDirRequest(
+      queryClient,
+      notesDir,
+      payload.path,
+      setSwitching
+    );
   });
 
   return disposeLater(unlisten);
@@ -409,11 +443,13 @@ function MainWindow() {
   const [paletteView, setPaletteView] = useState<PaletteMode>("find");
   const [paletteOpen, setPaletteOpen] = useState(false);
 
+  const [switching, setSwitching] = useState(false);
+
   usePendingJots();
   usePendingSearchResults(setPaletteOpen);
   useSettingChanges();
   useEffect(
-    () => listenForNotesDirRequests(queryClient, notesDir),
+    () => listenForNotesDirRequests(queryClient, notesDir, setSwitching),
     [notesDir, queryClient]
   );
 
@@ -659,7 +695,10 @@ function MainWindow() {
 
   return (
     <TooltipProvider>
-      <div className="bg-background text-foreground flex h-svh flex-col">
+      <div
+        className="bg-background text-foreground flex h-svh flex-col"
+        inert={switching}
+      >
         <Workspace
           onOpenSearch={() => {
             handlePaletteOpenChange(true);

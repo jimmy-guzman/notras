@@ -76,6 +76,116 @@ describe(SettingsWindow, () => {
     expect(screen.getByRole("button", { name: "change…" })).toBeEnabled();
   });
 
+  it("should stop waiting and say so when the main window does not take the folder", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockIPC(
+      (command) => {
+        if (command === "plugin:dialog|open") {
+          return "/new";
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByRole("button", { name: "changing…" });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(
+      await screen.findByText("could not update notes folder")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("The main window did not answer")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "change…" })).toBeEnabled();
+  });
+
+  it("should keep waiting once the main window takes the folder", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockIPC(
+      (command) => {
+        if (command === "plugin:dialog|open") {
+          return "/new";
+        }
+
+        if (command === "get_notes_dir") {
+          return "/notes";
+        }
+
+        if (command.startsWith("plugin:")) {
+          return 0;
+        }
+
+        throw new Error(`unexpected command: ${command}`);
+      },
+      { shouldMockEvents: true }
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      vi.useRealTimers();
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    await user.click(await screen.findByRole("button", { name: "change…" }));
+    await screen.findByRole("button", { name: "changing…" });
+    await act(async () => {
+      await emit("notes-dir-switch", { outcome: "started" });
+    });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+
+    expect(screen.getByRole("button", { name: "changing…" })).toBeDisabled();
+    expect(
+      screen.queryByText("could not update notes folder")
+    ).not.toBeInTheDocument();
+
+    await emit("notes-dir-switch", { outcome: "done" });
+
+    expect(await screen.findByText("notes folder updated")).toBeInTheDocument();
+  });
+
   it("should say why the main window could not switch the folder", async () => {
     mockIPC(
       (command) => {

@@ -121,17 +121,53 @@ function listenForNotesDirSwitch(
   return disposeLater(unlisten);
 }
 
+/** How long the main window has to take a folder request before settings stops waiting. */
+const NOTES_DIR_REQUEST_TIMEOUT_MS = 5000;
+
+/** Call `onTimeout` unless the main window takes the request first. */
+function waitForTakenRequest(onTimeout: () => void) {
+  const timeout = setTimeout(onTimeout, NOTES_DIR_REQUEST_TIMEOUT_MS);
+
+  return () => {
+    clearTimeout(timeout);
+  };
+}
+
 function NotesFolderRow() {
   const queryClient = useQueryClient();
   const notesDirRead = useQuery(notesDirQuery);
   const notesDir = notesDirRead.data;
   const [changing, setChanging] = useState(false);
+  const [requested, setRequested] = useState(false);
 
   useFirstReadFailure(notesDirRead, "could not read the notes folder");
+
+  // A main window that shows its error, or has closed, never takes the request.
+  useEffect(
+    () =>
+      requested
+        ? waitForTakenRequest(() => {
+            setRequested(false);
+            setChanging(false);
+            toast.add({
+              description: "The main window did not answer",
+              title: "could not update notes folder",
+              type: "error",
+            });
+          })
+        : undefined,
+    [requested]
+  );
 
   useEffect(
     () =>
       listenForNotesDirSwitch((answer) => {
+        setRequested(false);
+
+        if (answer.outcome === "started") {
+          return;
+        }
+
         setChanging(false);
 
         if (answer.outcome === "failed") {
@@ -163,9 +199,11 @@ function NotesFolderRow() {
 
       if (selected !== null) {
         setChanging(true);
+        setRequested(true);
         await events.notesDirChosen.emit({ path: selected });
       }
     } catch (error) {
+      setRequested(false);
       setChanging(false);
       toast.add({
         description: reasonOf(error),
@@ -497,9 +535,9 @@ function refusalOf(
 }
 
 /**
- * One row per action. The provider shows only saved chords, so a change goes
- * to `onSave` and shows once saved. A save that fails leaves the old chord and
- * shows its reason on the row that changed.
+ * One row per action. A change goes to `onSave`, which shows it before Rust
+ * answers. A save that fails reads the saved chords back, which puts the old
+ * chord on the row, and shows its reason on the row that changed.
  */
 function ShortcutRows({
   failure,

@@ -64,10 +64,12 @@ pub struct NotesDirChosen {
     pub path: String,
 }
 
-/// The main window's answer to `NotesDirChosen`.
+/// The main window's answers to `NotesDirChosen`: `Started` as soon as it
+/// takes the request, then `Done` or `Failed`.
 #[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum NotesDirSwitch {
+    Started,
     Done,
     Failed { reason: Option<String> },
 }
