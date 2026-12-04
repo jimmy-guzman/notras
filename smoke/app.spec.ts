@@ -230,23 +230,13 @@ describe("native smoke", () => {
       await expect
         .poll(async () => await editor.getText(), { timeout: 15_000 })
         .toContain("Original body.");
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await first.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
-      await editor.addValue(` ${marker}`);
+      // The driver moves the caret to the end of an element that is not
+      // focused and types in the same script. A caret moved in a script of
+      // its own loses to ProseMirror's next render, which puts it back at
+      // the title's start.
+      await first
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
       await expect
         .poll(async () => await readFile(note, "utf-8"), { timeout: 15_000 })
         .toContain(`Original body. ${marker}`);
@@ -331,23 +321,9 @@ describe("native smoke", () => {
       await capture.waitForDisplayed({ timeout: 15_000 });
       await capture.addValue(jot);
       await session.switchToWindow(main);
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await session.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
-      await editor.addValue(` ${marker}`);
+      await session
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
 
       const processId = await processIdOf(binary);
       await askMacOSToQuit(processId);
@@ -523,24 +499,10 @@ describe("native smoke", () => {
       // The first test left the seeded note open, and this launch restores it.
       const editor = session.$('[contenteditable="true"]');
       await editor.waitForDisplayed({ timeout: 30_000 });
-      // The embedded driver's action keys do not edit contenteditable elements.
-      await session.execute(() => {
-        const surface = document.querySelector('[contenteditable="true"]');
-        const selection = window.getSelection();
-
-        if (!(surface instanceof HTMLElement) || !selection) {
-          throw new Error("The note editor has no editable selection.");
-        }
-
-        surface.focus();
-        const range = document.createRange();
-        range.selectNodeContents(surface);
-        range.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      });
       await chmod(library, 0o555);
-      await editor.addValue(` ${marker}`);
+      await session
+        .$('[contenteditable="true"] > p:last-child')
+        .addValue(` ${marker}`);
       await session.execute(async () => {
         await window.__TAURI__?.core?.invoke?.("plugin:window|hide", {
           label: "main",
@@ -824,6 +786,15 @@ describe("native smoke", () => {
       await session
         .$('html[data-theme="catppuccin"]')
         .waitForExist({ timeout: 10_000 });
+      // Settings still holds focus, and a WebView without it can hold the
+      // palette's entrance at opacity zero.
+      await session.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await session.waitUntil(
+        async () => await session.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
       await pressWithCommand(session, "P", "KeyP", true);
       await session
         .$('[placeholder="run an action…"]')
@@ -948,6 +919,15 @@ describe("native smoke", () => {
         .toStrictEqual([true, false]);
 
       await first.switchToWindow(main);
+      // Settings still holds focus, and a WebView without it can hold the
+      // palette's entrance at opacity zero.
+      await first.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await first.waitUntil(
+        async () => await first.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
       await pressWithCommand(first, "J", "KeyJ", true);
       await first
         .$('[placeholder="find a note…"]')
@@ -967,10 +947,32 @@ describe("native smoke", () => {
 
     try {
       await second.$("html[data-theme]").waitForExist({ timeout: 30_000 });
-      await pressWithCommand(second, "J", "KeyJ", true);
-      await second
-        .$('[placeholder="find a note…"]')
-        .waitForDisplayed({ timeout: 10_000 });
+      await second.tauri.execute(
+        async ({ core }) => await core.invoke("plugin:window|set_focus")
+      );
+      await second.waitUntil(
+        async () => await second.execute(() => document.hasFocus()),
+        { timeout: 10_000 }
+      );
+      // The theme is set before the page renders, and the window answers the
+      // default chords until it has read the saved ones, so a press can land
+      // before the saved chord listens.
+      await expect
+        .poll(
+          async () => {
+            await pressWithCommand(second, "J", "KeyJ", true);
+
+            try {
+              return await second
+                .$('[placeholder="find a note…"]')
+                .waitForDisplayed({ timeout: 2000 });
+            } catch {
+              return false;
+            }
+          },
+          { timeout: 15_000 }
+        )
+        .toBe(true);
       await expect(
         second.execute(async () => [
           await window.__TAURI__?.core?.invoke?.(
