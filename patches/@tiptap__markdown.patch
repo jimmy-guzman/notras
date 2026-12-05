@@ -1,8 +1,19 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 6f3600b5f409e5b0439cafbbdb9edf08a68673f0..46d1528453a052203b56ff621bf4360e40a96829 100644
+index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a75d0d9e9c 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -880,20 +880,18 @@ var MarkdownManager = class {
+@@ -213,8 +213,8 @@ function expelMarkWhitespace(nodes) {
+ 		for (const piece of orderedPieces) {
+ 			var _node$marks2, _node$text;
+ 			const { node } = piece;
+-			const marks = node.type === "text" ? (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [] : [];
+-			if (!marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
++			const marks = (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [];
++			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
+ 				continuing = marks;
+ 				continue;
+ 			}
+@@ -929,20 +929,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -33,15 +44,16 @@ index 6f3600b5f409e5b0439cafbbdb9edf08a68673f0..46d1528453a052203b56ff621bf4360e
  			};
  		});
  	}
-@@ -1242,28 +1240,26 @@ var MarkdownManager = class {
- 				textContent += middleTrailingWhitespace;
- 				result.push(textContent);
+@@ -1261,29 +1259,26 @@ var MarkdownManager = class {
+ 				});
+ 				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
 -				const nodeMarkTypes = new Set((node.marks || []).map((mark) => mark.type));
 -				const marksToReopen = /* @__PURE__ */ new Map();
 -				const openingModesToReopen = /* @__PURE__ */ new Map();
 -				activeMarks.forEach((mark, type) => {
--					if (nodeMarkTypes.has(type)) {
+-					var _nextNode$marks;
+-					if (nodeMarkTypes.has(type) && (nextNode === null || nextNode === void 0 || (_nextNode$marks = nextNode.marks) === null || _nextNode$marks === void 0 ? void 0 : _nextNode$marks.some((nextMark) => nextMark.type === type && (0, _tiptap_core.attrsEqual)(nextMark.attrs, mark.attrs)))) {
 -						var _markOpeningModes$get;
 -						marksToReopen.set(type, mark);
 -						openingModesToReopen.set(type, (_markOpeningModes$get = markOpeningModes.get(type)) !== null && _markOpeningModes$get !== void 0 ? _markOpeningModes$get : "markdown");
@@ -53,7 +65,7 @@ index 6f3600b5f409e5b0439cafbbdb9edf08a68673f0..46d1528453a052203b56ff621bf4360e
 -				});
 -				markOpeningModes.clear();
 +				const currentMarks = node.type === "hardBreak" ? /* @__PURE__ */ new Map() : new Map((node.marks || []).filter((mark) => !this.codeTypes.has(mark.type)).map((mark) => [mark.type, mark]));
- 				const nodeContent = this.renderNodeToMarkdown(node, parentNode, i, level);
+ 				const nodeContent = this.renderNodeToMarkdown(node, parentNode, index, level);
 -				const afterMarkdown = node.type === "hardBreak" ? "" : reopenMarksAfterNode(marksToReopen, activeMarks, (markType, mark) => {
 -					var _openingModesToReopen, _markSpanTexts2;
 -					const openingMode = (_openingModesToReopen = openingModesToReopen.get(markType)) !== null && _openingModesToReopen !== void 0 ? _openingModesToReopen : "markdown";
@@ -77,12 +89,12 @@ index 6f3600b5f409e5b0439cafbbdb9edf08a68673f0..46d1528453a052203b56ff621bf4360e
 +				const openMarkTypes = Array.from(activeMarks.keys());
 +				const firstEndingIndex = openMarkTypes.findIndex((markType) => endingMarks.includes(markType));
 +				const afterMarkdown = this.closeMarks(firstEndingIndex === -1 ? [] : openMarkTypes.slice(firstEndingIndex).reverse(), activeMarks, markOpeningModes);
- 				result.push(beforeMarkdown + nodeContent + afterMarkdown);
+ 				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1280,6 +1276,14 @@ var MarkdownManager = class {
+@@ -1348,6 +1343,14 @@ var MarkdownManager = class {
+ 			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
- 		return result.join(separator);
  	}
 +	closeMarks(markTypes, activeMarks, markOpeningModes, markSpanTexts) {
 +		return markTypes.map((markType) => {
@@ -93,13 +105,24 @@ index 6f3600b5f409e5b0439cafbbdb9edf08a68673f0..46d1528453a052203b56ff621bf4360e
 +		}).join("");
 +	}
  	/**
- 	* Get the opening markdown syntax for a mark type.
+ 	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/dist/index.js b/dist/index.js
-index 8ba62a7921c6ba5fbfd9544d6e0aa56d13c02d2f..8b22bedd3ed7ba581af02045ab4c6b69ccbe1c46 100644
+index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b174256383b 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -879,20 +879,18 @@ var MarkdownManager = class {
+@@ -212,8 +212,8 @@ function expelMarkWhitespace(nodes) {
+ 		for (const piece of orderedPieces) {
+ 			var _node$marks2, _node$text;
+ 			const { node } = piece;
+-			const marks = node.type === "text" ? (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [] : [];
+-			if (!marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
++			const marks = (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [];
++			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
+ 				continuing = marks;
+ 				continue;
+ 			}
+@@ -928,20 +928,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -130,15 +153,16 @@ index 8ba62a7921c6ba5fbfd9544d6e0aa56d13c02d2f..8b22bedd3ed7ba581af02045ab4c6b69
  			};
  		});
  	}
-@@ -1241,28 +1239,26 @@ var MarkdownManager = class {
- 				textContent += middleTrailingWhitespace;
- 				result.push(textContent);
+@@ -1260,29 +1258,26 @@ var MarkdownManager = class {
+ 				});
+ 				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
 -				const nodeMarkTypes = new Set((node.marks || []).map((mark) => mark.type));
 -				const marksToReopen = /* @__PURE__ */ new Map();
 -				const openingModesToReopen = /* @__PURE__ */ new Map();
 -				activeMarks.forEach((mark, type) => {
--					if (nodeMarkTypes.has(type)) {
+-					var _nextNode$marks;
+-					if (nodeMarkTypes.has(type) && (nextNode === null || nextNode === void 0 || (_nextNode$marks = nextNode.marks) === null || _nextNode$marks === void 0 ? void 0 : _nextNode$marks.some((nextMark) => nextMark.type === type && attrsEqual(nextMark.attrs, mark.attrs)))) {
 -						var _markOpeningModes$get;
 -						marksToReopen.set(type, mark);
 -						openingModesToReopen.set(type, (_markOpeningModes$get = markOpeningModes.get(type)) !== null && _markOpeningModes$get !== void 0 ? _markOpeningModes$get : "markdown");
@@ -150,7 +174,7 @@ index 8ba62a7921c6ba5fbfd9544d6e0aa56d13c02d2f..8b22bedd3ed7ba581af02045ab4c6b69
 -				});
 -				markOpeningModes.clear();
 +				const currentMarks = node.type === "hardBreak" ? /* @__PURE__ */ new Map() : new Map((node.marks || []).filter((mark) => !this.codeTypes.has(mark.type)).map((mark) => [mark.type, mark]));
- 				const nodeContent = this.renderNodeToMarkdown(node, parentNode, i, level);
+ 				const nodeContent = this.renderNodeToMarkdown(node, parentNode, index, level);
 -				const afterMarkdown = node.type === "hardBreak" ? "" : reopenMarksAfterNode(marksToReopen, activeMarks, (markType, mark) => {
 -					var _openingModesToReopen, _markSpanTexts2;
 -					const openingMode = (_openingModesToReopen = openingModesToReopen.get(markType)) !== null && _openingModesToReopen !== void 0 ? _openingModesToReopen : "markdown";
@@ -174,12 +198,12 @@ index 8ba62a7921c6ba5fbfd9544d6e0aa56d13c02d2f..8b22bedd3ed7ba581af02045ab4c6b69
 +				const openMarkTypes = Array.from(activeMarks.keys());
 +				const firstEndingIndex = openMarkTypes.findIndex((markType) => endingMarks.includes(markType));
 +				const afterMarkdown = this.closeMarks(firstEndingIndex === -1 ? [] : openMarkTypes.slice(firstEndingIndex).reverse(), activeMarks, markOpeningModes);
- 				result.push(beforeMarkdown + nodeContent + afterMarkdown);
+ 				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1279,6 +1275,14 @@ var MarkdownManager = class {
+@@ -1347,6 +1342,14 @@ var MarkdownManager = class {
+ 			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
- 		return result.join(separator);
  	}
 +	closeMarks(markTypes, activeMarks, markOpeningModes, markSpanTexts) {
 +		return markTypes.map((markType) => {
@@ -190,10 +214,10 @@ index 8ba62a7921c6ba5fbfd9544d6e0aa56d13c02d2f..8b22bedd3ed7ba581af02045ab4c6b69
 +		}).join("");
 +	}
  	/**
- 	* Get the opening markdown syntax for a mark type.
+ 	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/src/MarkdownManager.ts b/src/MarkdownManager.ts
-index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4baa1f477 100644
+index fbf6944fd41cb784020a06fc7ac8276f3f0a7a26..58bdcfc2a17b257d3dc34140a3d8de4bce4ce509 100644
 --- a/src/MarkdownManager.ts
 +++ b/src/MarkdownManager.ts
 @@ -24,13 +24,11 @@ import {
@@ -210,7 +234,7 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
    wrapInMarkdownBlock,
  } from './utils.js'
  import { collectMarkSpanTexts } from './utils/collectMarkSpanTexts.js'
-@@ -889,20 +887,20 @@ export class MarkdownManager {
+@@ -890,20 +888,20 @@ export class MarkdownManager {
     */
    private applyMarkToContent(markType: string, content: JSONContent[], attrs?: any): JSONContent[] {
      return content.map(node => {
@@ -238,9 +262,9 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
        }
      })
    } /**
-@@ -1512,48 +1510,66 @@ export class MarkdownManager {
+@@ -1459,53 +1457,66 @@ export class MarkdownManager {
  
-         result.push(textContent)
+         result.set(index, (result.get(index) ?? '') + leadingWhitespace + textContent)
        } else {
 -        // For non-text nodes, close all active marks before rendering, then reopen after
 -        // Only reopen marks that the node itself carries — marks don't skip over inline atoms.
@@ -248,7 +272,12 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
 -        const marksToReopen = new Map<string, { type: string; attrs?: Record<string, any> }>()
 -        const openingModesToReopen = new Map<string, 'markdown' | 'html'>()
 -        activeMarks.forEach((mark, type) => {
--          if (nodeMarkTypes.has(type)) {
+-          if (
+-            nodeMarkTypes.has(type) &&
+-            nextNode?.marks?.some(
+-              nextMark => nextMark.type === type && attrsEqual(nextMark.attrs, mark.attrs),
+-            )
+-          ) {
 -            marksToReopen.set(type, mark)
 -            openingModesToReopen.set(type, markOpeningModes.get(type) ?? 'markdown')
 -          }
@@ -273,7 +302,7 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
 -            markOpeningModes.get(markType),
 -            markSpanTexts[i - 1]?.get(markType),
 -          )
-+        const nodeContent = this.renderNodeToMarkdown(node, parentNode, i, level)
++        const nodeContent = this.renderNodeToMarkdown(node, parentNode, index, level)
 +
 +        // A mark can only stay open if every mark opened before it stays open too
 +        const activeMarkTypes = Array.from(activeMarks.keys())
@@ -284,7 +313,7 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
 -        markOpeningModes.clear()
  
 -        // Render the node
--        const nodeContent = this.renderNodeToMarkdown(node, parentNode, i, level)
+-        const nodeContent = this.renderNodeToMarkdown(node, parentNode, index, level)
 +        const marksToClose =
 +          firstClosingIndex === -1 ? [] : activeMarkTypes.slice(firstClosingIndex).reverse()
  
@@ -341,10 +370,10 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
 +          markOpeningModes,
 +        )
  
-         result.push(beforeMarkdown + nodeContent + afterMarkdown)
+         result.set(index, beforeMarkdown + nodeContent + afterMarkdown)
        }
-@@ -1579,6 +1595,30 @@ export class MarkdownManager {
-     return result.join(separator)
+@@ -1541,6 +1552,30 @@ export class MarkdownManager {
+     return markdown
    }
  
 +  /**
@@ -374,3 +403,19 @@ index 1cdc8fe3063eaa61c7086ec41d00d93467e4d142..fa251d49eda326a5d4e821c3be98f3d4
    /**
     * Get the opening markdown syntax for a mark type.
     */
+diff --git a/src/utils/expelMarkWhitespace.ts b/src/utils/expelMarkWhitespace.ts
+index 0b0a8188c84c0dcb65ddebf471fe24fd5e09abe0..bbb396b24d4a42af8e2957a89a6423c3700cc597 100644
+--- a/src/utils/expelMarkWhitespace.ts
++++ b/src/utils/expelMarkWhitespace.ts
+@@ -24,8 +24,9 @@ export function expelMarkWhitespace(nodes: JSONContent[]) {
+ 
+     for (const piece of orderedPieces) {
+       const { node } = piece
+-      const marks = node.type === 'text' ? (node.marks ?? []) : []
+-      if (!marks.length || node.text?.trim()) {
++      const marks = node.marks ?? []
++      // An inline node keeps its own marks, so they continue across the space beside it
++      if (node.type !== 'text' || !marks.length || node.text?.trim()) {
+         continuing = marks
+         continue
+       }

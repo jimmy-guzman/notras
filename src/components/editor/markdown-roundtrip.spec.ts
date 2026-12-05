@@ -407,6 +407,32 @@ describe("markdown round-trip", () => {
     }
   );
 
+  it.for([
+    ["a![](i.png)<kbd>x</kbd>b", undefined, "**a![](i.png)**<kbd>x</kbd>**b**"],
+    ["a![](i.png)c", 3, "**a**![](i.png)c"],
+    ["a![](i.png)![](j.png)b", undefined, "**a![](i.png)![](j.png)b**"],
+    ["a![](i.png)`c`b", 3, "**a![](i.png)**`c`b"],
+  ] as const)(
+    "should end bold on %s where the bolded run ends",
+    ([markdown, to, saved], { onTestFinished }) => {
+      const editor = load(markdown);
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      if (to === undefined) {
+        editor.commands.selectAll();
+      } else {
+        editor.commands.setTextSelection({ from: 1, to });
+      }
+
+      editor.commands.toggleBold();
+
+      expect(serializeMarkdown(editor)).toBe(saved);
+    }
+  );
+
   it("should write no stray delimiters for a bold struck image between text and a struck image", ({
     onTestFinished,
   }) => {
