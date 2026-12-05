@@ -69,10 +69,11 @@ The smoke test covers the combined webview, IPC and file persistence path. It do
 
 The rich editor is created without a view, and a `@tiptap/react` patch lets `EditorContent` mount the view in its own element. Upstream builds the view in a detached element during render and rebuilds the whole document when it attaches. The patch also removes the node-view reset that rebuilds the document during teardown. `useEditor` retains delayed destruction so StrictMode replay can reattach the editor.
 
-A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline nodes. Upstream puts a mark on the text inside a node with content and drops it on a leaf, and its serializer closes every mark around a node. The patch carries ueberdosis/tiptap#8315 with three changes:
+A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline nodes. Upstream puts a mark on the text inside a node with content and drops it on a leaf, and its serializer closes every mark around a node. The patch carries ueberdosis/tiptap#8315 with four changes:
 
 - A `code` node such as inline HTML takes the mark itself, since its text cannot hold one.
 - A mark that ends after a node also closes every mark opened inside it, so the next node can reopen them in order.
+- A space beside a marked inline node keeps the mark, since upstream drops a mark from a space unless it continues on both sides and reads a node as unmarked.
 - The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer reads each block back instead and writes a node without the marks that did not survive, which matches marked's flanking rules without restating them.
 
 A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockShiki.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
