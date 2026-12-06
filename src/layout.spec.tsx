@@ -1881,7 +1881,7 @@ describe("layout", () => {
 
     const find = await screen.findByRole("button", { name: /^find a note/u });
     await waitFor(() => {
-      expect(find).toHaveTextContent(/K$/u);
+      expect(find.textContent).toMatch(/K$/u);
     });
     expect(
       screen.queryByText("could not read the shortcuts")
@@ -1940,13 +1940,13 @@ describe("layout", () => {
     const user = userEvent.setup();
     const find = await screen.findByRole("button", { name: /^find a note/u });
     await waitFor(() => {
-      expect(find).toHaveTextContent(/P$/u);
+      expect(find.textContent).toMatch(/P$/u);
     });
 
     stored = { "find a note": "Mod+Shift+K" };
     await emit("setting-changed", { key: "shortcuts" });
     await waitFor(() => {
-      expect(find).toHaveTextContent(/K$/u);
+      expect(find.textContent).toMatch(/K$/u);
     });
 
     await user.keyboard("{Control>}p{/Control}");

@@ -533,7 +533,7 @@ describe("image viewer", () => {
       within(await screen.findByRole("dialog"))
         .getByRole("img", { name: "shot" })
         .closest("[data-slot='viewer-content']")
-    ).toHaveStyle({ "--viewer-width": "500px" });
+    ).toHaveStyle("--viewer-width: 500px");
   });
 
   it("should close the viewer on a click beside the image", async () => {
