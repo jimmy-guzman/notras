@@ -157,11 +157,13 @@ describe("shortcut registration lifecycle", () => {
       reactStrictMode: true,
     });
 
-    expect(screen.getByRole("status")).toHaveTextContent("first: Mod+S, Mod+O");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "first: Control+S, Control+O"
+    );
     await user.keyboard("{Control>}so{/Control}");
     rerender(bindings("second", false));
     expect(screen.getByRole("status")).toHaveTextContent(
-      "second: Mod+S, Mod+O"
+      "second: Control+S, Control+O"
     );
     expect(screen.getByRole("status")).not.toHaveTextContent("first");
     await user.keyboard("{Control>}so{/Control}");
