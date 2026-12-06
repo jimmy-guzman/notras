@@ -37,6 +37,8 @@ describe("side panels", () => {
   it("should resize each side panel while the other is closed", async () => {
     await page.viewport(960, 720);
     localStorage.removeItem("tabs");
+    localStorage.removeItem("note-browser-width");
+    localStorage.removeItem("note-panel-width");
     closeNoteBrowser();
     closeNotePanel();
     mockWindows("main");
