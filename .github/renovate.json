@@ -28,6 +28,12 @@
       "matchManagers": ["cargo"]
     },
     {
+      "description": "`patches/` carries Tiptap patches that each bump has to regenerate, which would block the other dependencies",
+      "groupName": "tiptap",
+      "matchPackageNames": ["@tiptap/**"],
+      "separateMajorMinor": false
+    },
+    {
       "description": "the app and its debouncer must use compatible `notify` types",
       "groupName": "notify",
       "matchManagers": ["cargo"],

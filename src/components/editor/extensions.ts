@@ -195,7 +195,7 @@ function escapeBlockMarkers(
  * paragraph to upstream. Write a line that opens on a block marker escaped.
  *
  * TODO: drop `parseMarkdown` once `@tiptap/extension-paragraph` stops unwrapping. Through
- * 3.33.0 its `parseMarkdown` returns the bare image for a paragraph holding
+ * 3.35.1 its `parseMarkdown` returns the bare image for a paragraph holding
  * only one, which suits the block image TipTap ships.
  */
 const NoteParagraph = Paragraph.extend({
@@ -1597,7 +1597,7 @@ export function serializeMarkdown(editor: Editor) {
  * calls methods a `Marked` instance has too.
  *
  * TODO: drop the widened type once `@tiptap/markdown` accepts a `Marked`
- * instance (through 3.33.0 it does not).
+ * instance (through 3.35.1 it does not).
  */
 const NoteMarkdown = Markdown.extend<
   Omit<MarkdownExtensionOptions, "marked"> & { marked: Marked }
