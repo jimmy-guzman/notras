@@ -57,6 +57,9 @@ jobs:
       - name: 🚨 Check
         run: pnpm check
 
+      - name: 🌐 Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
       - name: ✅ Coverage
         run: pnpm coverage
 
