@@ -90,7 +90,7 @@ export const shortcuts = defineAppHotkeys({
   },
   // The browser's chord with Shift, for the panel on the other side.
   "note panel": {
-    hotkey: "Mod+Shift+\\",
+    hotkey: "Mod+Shift+[Backslash]",
     meta: { group: "note panel", name: "note panel" },
   },
   outline: {
