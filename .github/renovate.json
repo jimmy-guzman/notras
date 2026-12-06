@@ -8,15 +8,6 @@
   "minimumReleaseAge": "3 days",
   "packageRules": [
     {
-      "description": "`tauri build` fails when a tauri npm package and its crate differ in major or minor",
-      "groupName": "tauri",
-      "matchSourceUrls": [
-        "https://github.com/tauri-apps/plugins-workspace",
-        "https://github.com/tauri-apps/tauri"
-      ],
-      "separateMajorMinor": false
-    },
-    {
       "groupName": "non-breaking dependencies",
       "matchManagers": ["!cargo"],
       "matchUpdateTypes": ["minor", "patch"]
@@ -26,6 +17,15 @@
       "groupName": "non-breaking dependencies",
       "matchIsBreaking": false,
       "matchManagers": ["cargo"]
+    },
+    {
+      "description": "`tauri build` fails when a tauri npm package and its crate differ in major or minor",
+      "groupName": "tauri",
+      "matchSourceUrls": [
+        "https://github.com/tauri-apps/plugins-workspace",
+        "https://github.com/tauri-apps/tauri"
+      ],
+      "separateMajorMinor": false
     },
     {
       "description": "`patches/` carries Tiptap patches that each bump has to regenerate, which would block the other dependencies",
