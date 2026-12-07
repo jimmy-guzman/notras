@@ -69,6 +69,7 @@
         "tauri-plugin-wdio",
         "tauri-plugin-wdio-webdriver"
       ],
+      "minimumGroupSize": 4,
       "separateMajorMinor": false
     }
   ],
