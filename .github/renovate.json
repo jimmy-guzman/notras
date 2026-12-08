@@ -59,6 +59,18 @@
       "description": "each specta crate pins one exact `specta` prerelease, so a bump to one alone cannot resolve",
       "groupName": "specta",
       "matchPackageNames": ["specta", "specta-typescript", "tauri-specta"]
+    },
+    {
+      "description": "the wdio npm service and its crates ship as one prerelease, and a prerelease promises no compatibility with its neighbors",
+      "groupName": "wdio",
+      "matchPackageNames": [
+        "@wdio/tauri-plugin",
+        "@wdio/tauri-service",
+        "tauri-plugin-wdio",
+        "tauri-plugin-wdio-webdriver"
+      ],
+      "minimumGroupSize": 4,
+      "separateMajorMinor": false
     }
   ],
   "reviewers": ["@jimmy-guzman"],
