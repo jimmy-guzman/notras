@@ -2,6 +2,7 @@ import {
   detectPlatform,
   isHotkeySequence,
   normalizeHotkey,
+  resolvePlatformHotkey,
   useAppHotkeyList,
   useCustomHotkeys,
   useHotkeyRecorder,
@@ -599,10 +600,15 @@ function ShortcutRows({
       )?.appHotkey;
 
       if (recorded !== undefined) {
+        const defaultHotkey = resolvePlatformHotkey(
+          recorded.defaultHotkey,
+          context.platform
+        );
+
         const isDefault =
-          recorded.defaultHotkey !== null &&
-          !isHotkeySequence(recorded.defaultHotkey) &&
-          normalizeHotkey(recorded.defaultHotkey, context.platform) ===
+          defaultHotkey !== null &&
+          !isHotkeySequence(defaultHotkey) &&
+          normalizeHotkey(defaultHotkey, context.platform) ===
             normalizeHotkey(hotkey, context.platform);
 
         save(recorded.id, isDefault ? undefined : hotkey);
@@ -658,7 +664,14 @@ function ShortcutRows({
               <FieldLegend>{group}</FieldLegend>
               <ul className="flex flex-col divide-y">
                 {rows.map(({ appHotkey, isCustom }) => {
-                  const { defaultHotkey, hotkey, id } = appHotkey;
+                  const { id } = appHotkey;
+
+                  const defaultHotkey = resolvePlatformHotkey(
+                    appHotkey.defaultHotkey
+                  );
+
+                  const hotkey = resolvePlatformHotkey(appHotkey.hotkey);
+
                   const listening = recording === id && recorder.isRecording;
                   const failed = changed === id ? failure : undefined;
                   const reason = refusal?.id === id ? refusal.reason : failed;
