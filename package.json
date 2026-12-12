@@ -34,7 +34,7 @@
     "@tanstack/react-pacer": "0.24.1",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-store": "0.11.4",
-    "@tanstack/virtual-core": "3.19.17",
+    "@tanstack/virtual-core": "3.19.18",
     "@tauri-apps/api": "2.12.5",
     "@tauri-apps/plugin-autostart": "2.7.0",
     "@tauri-apps/plugin-dialog": "2.8.4",
