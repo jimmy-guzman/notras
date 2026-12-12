@@ -396,11 +396,11 @@ importers:
         specifier: 10.2.0
         version: 10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0)))(webdriverio@10.2.0(supports-color@7.2.0))
       '@wdio/tauri-plugin':
-        specifier: 2.0.0-next.0
-        version: 2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+        specifier: 2.0.0-next.1
+        version: 2.0.0-next.1(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
       '@wdio/tauri-service':
-        specifier: 2.0.0-next.0
-        version: 2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0)))(webdriverio@10.2.0(supports-color@7.2.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+        specifier: 2.0.0-next.1
+        version: 2.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
       expect-webdriverio:
         specifier: 8.1.0
         version: 8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
@@ -2776,16 +2776,16 @@ packages:
     resolution: {integrity: sha512-C7qpFSA+Zuu/6xbx+ALoEeOiyIWlD02/Llb8ufjypCOpe9rAy77JgAHeQlKYWg7aitRQRt7aG2oeix0mNhTk5A==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
 
-  '@wdio/native-core@2.0.0-next.0':
-    resolution: {integrity: sha512-jMvospWFUtiiSoFTFaDGFnIOxbY0fXh2Ed6goyjYG0Va947kHrUmcmWSXrvjpLMpYwxLBFECuwSEgmJ//df6FQ==}
+  '@wdio/native-core@2.0.0-next.1':
+    resolution: {integrity: sha512-5OaEAzyW2ZsOSXH5+3VGovFVRre/WTYI8I4gveXUuBhHhCi6l4lmFwEI5oO3WdWaocvDOr2wupFlFGsPsnL0VA==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
 
-  '@wdio/native-spy@2.0.0-next.0':
-    resolution: {integrity: sha512-Kf6GZm+IbmKWQKWAkWUk4YQbsRLhTi6mxGwszBLI8shCjck57dIs9vCriYEngRjU/sC1YB3WdFKdXAC3+CA01g==}
+  '@wdio/native-spy@2.0.0-next.1':
+    resolution: {integrity: sha512-WsphTlj4ffOQS2Ub7Km+USDy5OCHYpmR/UoHyZJOfAiXFw7zrEEX2W7ZYrcYHnOnD2FaXh4OiBmucSvUCSaAog==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
 
-  '@wdio/native-types@3.0.0-next.0':
-    resolution: {integrity: sha512-gw97OWYwq2x4hLIcNAEg2YzpOjqTuXyDNEdm0dbVvww8Xa6A1vYWXnvPlH2xVO+ftBV6Cyk7qwhfC965Cmdh8A==}
+  '@wdio/native-types@3.0.0-next.1':
+    resolution: {integrity: sha512-nA/2fGSb2R26iief4AVPOQAfQMjowCNUJER9jPvvIvgwBFx5L8PU7AngVmQFcAllWNTdpOqo+R9gXIhU8LPn8A==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
     peerDependencies:
       '@wdio/types': ^9.33.0 || ^10.2.0
@@ -2796,8 +2796,8 @@ packages:
       webdriverio:
         optional: true
 
-  '@wdio/native-utils@3.0.0-next.0':
-    resolution: {integrity: sha512-glETSkQeKVFYPty1tGnClzGstif67ckhzh3YPqCxPEOyQIyk4/4qYgRZkBZ0eKiBq+6oR0st8rKh8N7IER+cdA==}
+  '@wdio/native-utils@3.0.0-next.1':
+    resolution: {integrity: sha512-k1i+U0xPHpt/GzDlh4RutvDDC6XES5Q8lUEj66trrNbrznWf9jfcjL5B+ahz4307n/jfkWFPpSvLel+5/lux2Q==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
     peerDependencies:
       '@wdio/logger': ^9.33.0 || ^10.2.0
@@ -2819,22 +2819,19 @@ packages:
     resolution: {integrity: sha512-bVx6C9c1LgAzOyWevg796NwghExw28oPLp0NlfYGc0gErxO8wtpvLJGwCYLXQ/V372b2en5H4OZ05QXoGmXOWw==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
 
-  '@wdio/tauri-plugin@2.0.0-next.0':
-    resolution: {integrity: sha512-hLS9P+Jm99mSYu+Y3mXtP+YKwzuUqaDhhH4bVyfyizQWUWscwbft/L6zIHQgEMLPZq7N7UaVA1AmqbLU/xzCUw==}
+  '@wdio/tauri-plugin@2.0.0-next.1':
+    resolution: {integrity: sha512-fAMU8rzp/XWERqQI9Kwod2fXi44NhW5ldog/zipyvDQxkJJG8dj+m+/6lJ/lSXAteujF+24gcMOwVKQbS2v/iA==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
     peerDependencies:
       '@tauri-apps/api': ^2.10.0
 
-  '@wdio/tauri-service@2.0.0-next.0':
-    resolution: {integrity: sha512-iH/lY9ngVJExD8U3epJjtNDx4qPTJHM9PtvYDgddvAZjHiaEkW186avgltKC7TvLWczpSCCGOau3uBehGHrpXA==}
+  '@wdio/tauri-service@2.0.0-next.1':
+    resolution: {integrity: sha512-H4m9pFfuBaWb3DUflnF/6rsrb2dEZwfdxUneNntG55MBCvoSIPO+9jx3jyQoUs/DeIU6InUKuM0zANd5fsUCJw==}
     engines: {node: '>=22.23.4 <23 || >=24.22.1 <25 || >=26.12.1'}
     peerDependencies:
-      '@wdio/globals': ^9.33.0 || ^10.2.0
       '@wdio/types': ^9.33.0 || ^10.2.0
       webdriverio: ^9.33.0 || ^10.2.0
     peerDependenciesMeta:
-      '@wdio/globals':
-        optional: true
       '@wdio/types':
         optional: true
       webdriverio:
@@ -6844,10 +6841,10 @@ snapshots:
       safe-regex2: 5.1.2
       strip-ansi: 7.2.0
 
-  '@wdio/native-core@2.0.0-next.0(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+  '@wdio/native-core@2.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
     dependencies:
-      '@wdio/native-types': 3.0.0-next.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-types': 3.0.0-next.1(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-utils': 3.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
       debug: 4.4.3(supports-color@7.2.0)
       get-port: 7.2.0
       tslib: 2.9.1
@@ -6858,15 +6855,18 @@ snapshots:
       - tsx
       - webdriverio
 
-  '@wdio/native-spy@2.0.0-next.0': {}
+  '@wdio/native-spy@2.0.0-next.1': {}
 
-  '@wdio/native-types@3.0.0-next.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+  '@wdio/native-types@3.0.0-next.1(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+    dependencies:
+      '@wdio/native-spy': 2.0.0-next.1
     optionalDependencies:
       '@wdio/types': 10.2.0
       webdriverio: 10.2.0(supports-color@7.2.0)
 
-  '@wdio/native-utils@3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+  '@wdio/native-utils@3.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
     dependencies:
+      '@wdio/native-types': 3.0.0-next.1(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
       debug: 4.4.3(supports-color@7.2.0)
       esbuild: 0.28.2
       find-up-simple: 1.0.1
@@ -6877,6 +6877,7 @@ snapshots:
       '@wdio/logger': 10.2.0
       webdriverio: 10.2.0(supports-color@7.2.0)
     transitivePeerDependencies:
+      - '@wdio/types'
       - supports-color
 
   '@wdio/protocols@10.2.0': {}
@@ -6885,28 +6886,28 @@ snapshots:
     dependencies:
       '@types/node': 22.20.5
 
-  '@wdio/tauri-plugin@2.0.0-next.0(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+  '@wdio/tauri-plugin@2.0.0-next.1(@tauri-apps/api@2.12.5)(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
     dependencies:
       '@tauri-apps/api': 2.12.5
-      '@wdio/native-spy': 2.0.0-next.0
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-spy': 2.0.0-next.1
+      '@wdio/native-utils': 3.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
     transitivePeerDependencies:
       - '@wdio/logger'
+      - '@wdio/types'
       - supports-color
       - tsx
       - webdriverio
 
-  '@wdio/tauri-service@2.0.0-next.0(@wdio/globals@10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0)))(webdriverio@10.2.0(supports-color@7.2.0)))(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
+  '@wdio/tauri-service@2.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))':
     dependencies:
-      '@wdio/native-core': 2.0.0-next.0(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
-      '@wdio/native-spy': 2.0.0-next.0
-      '@wdio/native-types': 3.0.0-next.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
-      '@wdio/native-utils': 3.0.0-next.0(@wdio/logger@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-core': 2.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-spy': 2.0.0-next.1
+      '@wdio/native-types': 3.0.0-next.1(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
+      '@wdio/native-utils': 3.0.0-next.1(@wdio/logger@10.2.0)(@wdio/types@10.2.0)(supports-color@7.2.0)(webdriverio@10.2.0(supports-color@7.2.0))
       debug: 4.4.3(supports-color@7.2.0)
       get-port: 7.2.0
       tslib: 2.9.1
     optionalDependencies:
-      '@wdio/globals': 10.2.0(expect-webdriverio@8.1.0(@wdio/types@10.2.0)(webdriverio@10.2.0(supports-color@7.2.0)))(webdriverio@10.2.0(supports-color@7.2.0))
       '@wdio/types': 10.2.0
       webdriverio: 10.2.0(supports-color@7.2.0)
     transitivePeerDependencies:
