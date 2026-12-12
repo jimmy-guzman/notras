@@ -19,11 +19,12 @@
       "matchManagers": ["cargo"]
     },
     {
-      "description": "`tauri build` fails when a tauri npm package and its crate differ in major or minor",
+      "description": "`tauri build` fails when a tauri npm package and its crate differ in major or minor, and a wdio prerelease resolves against one tauri minor only",
       "groupName": "tauri",
       "matchSourceUrls": [
         "https://github.com/tauri-apps/plugins-workspace",
-        "https://github.com/tauri-apps/tauri"
+        "https://github.com/tauri-apps/tauri",
+        "https://github.com/webdriverio/desktop-mobile"
       ],
       "separateMajorMinor": false
     },
@@ -59,18 +60,6 @@
       "description": "each specta crate pins one exact `specta` prerelease, so a bump to one alone cannot resolve",
       "groupName": "specta",
       "matchPackageNames": ["specta", "specta-typescript", "tauri-specta"]
-    },
-    {
-      "description": "the wdio npm service and its crates ship as one prerelease, and a prerelease promises no compatibility with its neighbors",
-      "groupName": "wdio",
-      "matchPackageNames": [
-        "@wdio/tauri-plugin",
-        "@wdio/tauri-service",
-        "tauri-plugin-wdio",
-        "tauri-plugin-wdio-webdriver"
-      ],
-      "minimumGroupSize": 4,
-      "separateMajorMinor": false
     }
   ],
   "reviewers": ["@jimmy-guzman"],
