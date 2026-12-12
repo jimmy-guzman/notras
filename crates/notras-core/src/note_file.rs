@@ -143,7 +143,7 @@ fn rename(dir: &Dir, _from: &str, file: &File, to: &str, replace: bool) -> io::R
     {
         // SAFETY: same buffer as above; the union member switches to the older class's field.
         unsafe {
-            (*info).Anonymous.ReplaceIfExists = replace;
+            (*info).Anonymous.ReplaceIfExists = u8::from(replace);
         }
         status = attempt(FileRenameInformation);
     }
