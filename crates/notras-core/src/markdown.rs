@@ -553,7 +553,15 @@ fn bare_email(raw: &str) -> Option<&str> {
     end.map(|end| &raw[..end])
 }
 
-fn bare_url(raw: &str, next_close: impl Fn(usize) -> Option<usize>) -> Option<(&str, String)> {
+/// The bare URL `raw` starts with, after `before`, and the target it links
+/// to. The editor starts no scheme right after an ASCII letter, which would
+/// read that letter as part of the scheme, and starts `www.` only at a line
+/// start or after whitespace, `*`, `_`, `~` or `(`.
+fn bare_url(
+    raw: &str,
+    before: Option<char>,
+    next_close: impl Fn(usize) -> Option<usize>,
+) -> Option<(&str, String)> {
     let prefix = ["https://", "http://", "ftp://", "www."]
         .into_iter()
         .find(|prefix| {
@@ -565,6 +573,14 @@ fn bare_url(raw: &str, next_close: impl Fn(usize) -> Option<usize>) -> Option<(&
                 }
             })
         })?;
+    let starts = if prefix == "www." {
+        before.is_none_or(|c| c.is_whitespace() || matches!(c, '*' | '_' | '~' | '('))
+    } else {
+        !before.is_some_and(|c| c.is_ascii_alphabetic())
+    };
+    if !starts {
+        return None;
+    }
     if !raw
         .as_bytes()
         .get(prefix.len())
@@ -583,24 +599,30 @@ fn bare_url(raw: &str, next_close: impl Fn(usize) -> Option<usize>) -> Option<(&
 }
 
 /// Whether the editor leaves open an emphasis span that CommonMark closes at
-/// `range.end`. GFM in the editor's parser counts `~` as a letter when it
-/// decides whether a `*` run can close, so a `*` run with Unicode punctuation
-/// or a symbol other than `~` before it and `~` after it closes nothing there, as in
-/// `*a(b)*~~c~~`. A `_` run closes there in both parsers. A nested span ends
-/// inside the run, so the whole run is read on both sides.
+/// `range.end`. GFM in the editor's parser looks past a `~` run after a `*`
+/// run to decide whether it can close, so a `*` run with Unicode punctuation
+/// or a symbol other than `~` before it, and a letter or digit after the `~`
+/// run, closes nothing there, as in `*a(b)*~~c~~`. A `_` run closes there in both parsers.
+/// A nested span ends inside the run, so the whole run is read on both sides.
 fn editor_keeps_open(text: &str, range: &Range<usize>) -> bool {
     let span = &text[range.start..range.end];
     let before = span.trim_end_matches('*').chars().next_back();
+    let after = text[range.end..].trim_start_matches('*');
+    let is_punctuation = |ch: char| {
+        matches!(
+            ch.general_category_group(),
+            GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol
+        )
+    };
 
     span.ends_with('*')
-        && text[range.end..].trim_start_matches('*').starts_with('~')
-        && before.is_some_and(|ch| {
-            ch != '~'
-                && matches!(
-                    ch.general_category_group(),
-                    GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol
-                )
-        })
+        && after.starts_with('~')
+        && after
+            .trim_start_matches('~')
+            .chars()
+            .next()
+            .is_some_and(|ch| !ch.is_whitespace() && !is_punctuation(ch))
+        && before.is_some_and(|ch| ch != '~' && is_punctuation(ch))
 }
 
 /// Where a bare URL starting at each byte of `text` has to end: at whitespace,
@@ -697,7 +719,7 @@ fn autolinks(
         let raw = &body[at..end];
         let next_close =
             |offset: usize| (closes[at + offset] < end).then(|| closes[at + offset] - at);
-        let destination = match bare_url(raw, next_close) {
+        let destination = match bare_url(raw, body[..at].chars().next_back(), next_close) {
             Some(url) => Some(url),
             None if email && failed_email != Some((at_sign, end)) => {
                 let value = bare_email(raw);
@@ -1800,12 +1822,13 @@ mod tests {
             ("*http://x*~~[[a]]~~", &["a"]),
             ("*http://x*_[[a]]_", &["a"]),
             ("**http://x**__[[a]]__", &["a"]),
-            // The editor closes no emphasis at a `*` between punctuation and `~`.
-            ("*http://x(a)*~~[[b]]~~", &[]),
-            ("***http://x(a)***~~[[b]]~~", &[]),
+            // The editor closes no emphasis at a `*` between punctuation and `~` then a letter.
+            ("*http://x(a)*~~c[[b]]~~", &[]),
+            ("*http://x(a)*~~[[b]]~~", &["b"]),
+            ("***http://x(a)***~~[[b]]~~", &["b"]),
             ("_http://x(a)_~~[[b]]~~", &["b"]),
             ("*http://xe\u{301}*~~[[b]]~~", &["b"]),
-            ("*http://x$*~~[[b]]~~", &[]),
+            ("*http://x$*~~[[b]]~~", &["b"]),
             // A bracket behind an odd run of backslashes is text.
             ("a\\[[b]]", &[]),
             ("\\\\[[a]]", &["a"]),

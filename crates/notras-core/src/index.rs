@@ -1165,7 +1165,10 @@ mod tests {
             ("https://github.com/a'b", &["https://github.com/a'b"]),
             ("https://github.com/a[1]", &["https://github.com/a[1]"]),
             ("+ada@example.com", &["mailto:+ada@example.com"]),
-            ("prefixhttps://github.com", &["https://github.com"]),
+            ("prefixhttps://github.com", &[]),
+            ("1https://github.com", &["https://github.com"]),
+            ("awww.github.com", &[]),
+            ("(www.github.com", &["http://www.github.com"]),
             ("https://github.com/a&amp;", &["https://github.com/a"]),
             ("https://github.com/a(foo", &["https://github.com/a"]),
             (
@@ -1180,10 +1183,10 @@ mod tests {
             ("*https://github.com/a*~~b~~", &["https://github.com/a"]),
             (
                 "*https://github.com/a(b)*~~(c)~~",
-                &["https://github.com/a(b)*~~(c)"],
+                &["https://github.com/a(b)"],
             ),
-            ("*http://x(a)*~~[[b]]~~", &["http://x(a)*~~[[b]]"]),
-            ("***http://x(a)***~~[[b]]~~", &["http://x(a)***~~[[b]]"]),
+            ("*http://x(a)*~~[[b]]~~", &["http://x(a)"]),
+            ("***http://x(a)***~~[[b]]~~", &["http://x(a)"]),
             ("_http://x(a)_~~[[b]]~~", &["http://x(a)"]),
             ("*http://xe\u{301}*~~[[b]]~~", &["http://xe\u{301}"]),
             (
