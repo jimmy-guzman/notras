@@ -553,6 +553,31 @@ fn bare_email(raw: &str) -> Option<&str> {
     end.map(|end| &raw[..end])
 }
 
+/// The `mailto:` or `xmpp:` address `raw` starts with, after `before`. The
+/// editor reads the prefix in lowercase only and never right after a letter or
+/// digit, and lets an `xmpp:` address carry a `/resource`.
+fn protocol_email(raw: &str, before: Option<char>) -> Option<&str> {
+    let protocol = ["mailto:", "xmpp:"]
+        .into_iter()
+        .find(|protocol| raw.starts_with(protocol))?;
+    if before.is_some_and(|c| c.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let address = protocol.len() + bare_email(&raw[protocol.len()..])?.len();
+    let resource = raw[address..]
+        .strip_prefix('/')
+        .filter(|_| protocol == "xmpp:")
+        .map(|rest| {
+            rest.bytes()
+                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'@' | b'.'))
+                .count()
+        })
+        .filter(|length| *length > 0)
+        .map_or(0, |length| length + 1);
+
+    Some(trim_autolink(&raw[..address + resource], |_| None))
+}
+
 /// The bare URL `raw` starts with, after `before`, and the target it links
 /// to. The editor starts no scheme right after an ASCII letter, which would
 /// read that letter as part of the scheme, and starts `www.` only at a line
@@ -719,8 +744,11 @@ fn autolinks(
         let raw = &body[at..end];
         let next_close =
             |offset: usize| (closes[at + offset] < end).then(|| closes[at + offset] - at);
-        let destination = match bare_url(raw, body[..at].chars().next_back(), next_close) {
-            Some(url) => Some(url),
+        let before = body[..at].chars().next_back();
+        let destination = match bare_url(raw, before, next_close)
+            .or_else(|| protocol_email(raw, before).map(|value| (value, value.to_string())))
+        {
+            Some(link) => Some(link),
             None if email && failed_email != Some((at_sign, end)) => {
                 let value = bare_email(raw);
                 if value.is_none() {

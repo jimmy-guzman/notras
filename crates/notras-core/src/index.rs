@@ -1165,6 +1165,8 @@ mod tests {
             ("https://github.com/a'b", &["https://github.com/a'b"]),
             ("https://github.com/a[1]", &["https://github.com/a[1]"]),
             ("+ada@example.com", &["mailto:+ada@example.com"]),
+            ("xmpp:ada@example.com/home.", &["xmpp:ada@example.com/home"]),
+            ("1xmpp:ada@example.com", &["mailto:ada@example.com"]),
             ("prefixhttps://github.com", &[]),
             ("1https://github.com", &["https://github.com"]),
             ("awww.github.com", &[]),
