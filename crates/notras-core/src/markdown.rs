@@ -310,6 +310,7 @@ fn scan(body: &str) -> Scan<'_> {
     let mut open_tags: Vec<(String, usize)> = Vec::new();
     let mut links: Vec<FoundLink> = Vec::new();
     let mut images: Vec<Range<usize>> = Vec::new();
+    let mut cells: Vec<Range<usize>> = Vec::new();
     let mut link_spans: Vec<Range<usize>> = drawn.iter().map(|link| link.span.clone()).collect();
     // Each link and emphasis span still open, with the stretch its content
     // covers so far. An autolink can open inside a link's label.
@@ -390,6 +391,10 @@ fn scan(body: &str) -> Scan<'_> {
                     link_spans.push(range);
                 }
                 Tag::Superscript | Tag::Subscript => {}
+                Tag::TableCell => {
+                    cells.push(range);
+                    open_tags.clear();
+                }
                 Tag::CodeBlock(_) | Tag::HtmlBlock => {
                     opaque.push(range);
                     open_tags.clear();
@@ -419,7 +424,7 @@ fn scan(body: &str) -> Scan<'_> {
         prose[range.clone()].fill(false);
     }
 
-    let bare = autolinks(body, &masked, &prose, &link_spans);
+    let bare = autolinks(body, &masked, &prose, &link_spans, &cells);
     let swallowed = span_mask(body.len(), bare.iter().map(|(at, _, end)| *at..*end));
     // A code span or image is opaque itself, so only what starts past an
     // opaque range's first byte is inside it. Testing each span against every
@@ -580,8 +585,9 @@ fn protocol_email(raw: &str, before: Option<char>) -> Option<&str> {
 
 /// The bare URL `raw` starts with, after `before`, and the target it links
 /// to. The editor starts no scheme right after an ASCII letter, which would
-/// read that letter as part of the scheme, and starts `www.` only at a line
-/// start or after whitespace, `*`, `_`, `~` or `(`.
+/// read that letter as part of the scheme, and starts `www.` only where
+/// `before` is `None`, whitespace as JavaScript's `\s` reads it, `*`, `_`,
+/// `~` or `(`.
 fn bare_url(
     raw: &str,
     before: Option<char>,
@@ -599,7 +605,9 @@ fn bare_url(
             })
         })?;
     let starts = if prefix == "www." {
-        before.is_none_or(|c| c.is_whitespace() || matches!(c, '*' | '_' | '~' | '('))
+        before.is_none_or(|c| {
+            (c.is_whitespace() && c != '\u{85}') || matches!(c, '\u{feff}' | '*' | '_' | '~' | '(')
+        })
     } else {
         !before.is_some_and(|c| c.is_ascii_alphabetic())
     };
@@ -626,9 +634,11 @@ fn bare_url(
 /// Whether the editor leaves open an emphasis span that CommonMark closes at
 /// `range.end`. GFM in the editor's parser looks past a `~` run after a `*`
 /// run to decide whether it can close, so a `*` run with Unicode punctuation
-/// or a symbol other than `~` before it, and a letter or digit after the `~`
-/// run, closes nothing there, as in `*a(b)*~~c~~`. A `_` run closes there in both parsers.
-/// A nested span ends inside the run, so the whole run is read on both sides.
+/// or a symbol other than `~` before it, and anything after the `~` run but
+/// punctuation, a symbol or whitespace as JavaScript's `\s` reads it, closes
+/// nothing there, as in `*a(b)*~~c~~`. A `_` run closes there in both
+/// parsers. A nested span ends inside the run, so the whole run is read on
+/// both sides.
 fn editor_keeps_open(text: &str, range: &Range<usize>) -> bool {
     let span = &text[range.start..range.end];
     let before = span.trim_end_matches('*').chars().next_back();
@@ -646,15 +656,18 @@ fn editor_keeps_open(text: &str, range: &Range<usize>) -> bool {
             .trim_start_matches('~')
             .chars()
             .next()
-            .is_some_and(|ch| !ch.is_whitespace() && !is_punctuation(ch))
+            .is_some_and(|ch| {
+                let js_whitespace = (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}';
+                !js_whitespace && !is_punctuation(ch)
+            })
         && before.is_some_and(|ch| ch != '~' && is_punctuation(ch))
 }
 
-/// Where a bare URL starting at each byte of `text` has to end: at whitespace,
-/// `<`, the end of its block, or the closing delimiter of emphasis it starts
-/// inside. The editor's URL rule, `[^\s<]*`, runs on through code, escapes and
-/// emphasis that opens after the URL starts, while emphasis around the URL
-/// lexes its content on its own.
+/// Where a bare URL starting at each byte of `text` has to end: at whitespace
+/// as JavaScript's `\s` reads it, `<`, the end of its block, or the closing
+/// delimiter of emphasis it starts inside. The editor's URL rule, `[^\s<]*`,
+/// runs on through code, escapes and emphasis that opens after the URL
+/// starts, while emphasis around the URL lexes its content on its own.
 fn url_ends(text: &str) -> Vec<usize> {
     let mut in_block = vec![false; text.len()];
     // Pulldown starts an outer span before the spans inside it, so an inner
@@ -677,7 +690,8 @@ fn url_ends(text: &str) -> Vec<usize> {
     let mut ends = vec![text.len(); text.len()];
     let mut stop = text.len();
     for (at, ch) in text.char_indices().rev() {
-        if !in_block[at] || ch.is_whitespace() || ch == '<' {
+        let js_whitespace = (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}';
+        if !in_block[at] || js_whitespace || ch == '<' {
             stop = at;
         }
         ends[at] = stop.min(closes[at]);
@@ -706,19 +720,51 @@ fn next_closing_parens(body: &str) -> Vec<usize> {
     closes
 }
 
+/// Each byte the editor reads as an escaped character: ASCII punctuation
+/// behind a backslash that is not escaped itself. A `|` in a table cell is not
+/// one, since the editor's table unescapes `\|` before it reads the cell.
+fn escaped_bytes(body: &str, cells: &[Range<usize>]) -> Vec<bool> {
+    let in_cell = span_mask(body.len(), cells.iter().cloned());
+    let mut escaped = vec![false; body.len()];
+    let mut behind_backslash = false;
+    for (at, byte) in body.bytes().enumerate() {
+        escaped[at] =
+            behind_backslash && byte.is_ascii_punctuation() && !(byte == b'|' && in_cell[at]);
+        behind_backslash = byte == b'\\' && !escaped[at];
+    }
+    escaped
+}
+
+/// The character before `at` within the editor's token at `at`: `None` where
+/// the editor starts a token there, which is wherever the byte before is not
+/// prose, belongs to a link, or is an escaped character.
+fn char_before_in_token(
+    body: &str,
+    at: usize,
+    prose: &[bool],
+    linked: &[bool],
+    escaped: &[bool],
+) -> Option<char> {
+    let ch = body[..at].chars().next_back()?;
+    let prev = at - ch.len_utf8();
+
+    (prose[prev] && !linked[prev] && !escaped[prev]).then_some(ch)
+}
+
 /// GFM bare destinations that start inside parser-approved prose, ending where
 /// `url_ends` reads them in `parsed`, the text CommonMark parsed. Explicit
 /// links and wikilinks own their spans, so their labels never produce nested
-/// links.
+/// links. `cells` holds the table cells CommonMark found.
 ///
 /// A long run with no space would cost a scan per byte, so each byte's end,
-/// email local part and next `)` are found once, and an `@` that fails as an
-/// email is not read again from the same run.
+/// email local part, next `)` and escape are found once, and an `@` that
+/// fails as an email is not read again from the same run.
 fn autolinks(
     body: &str,
     parsed: &str,
     prose: &[bool],
     spans: &[Range<usize>],
+    cells: &[Range<usize>],
 ) -> Vec<(usize, String, usize)> {
     // Every bare URL holds `://` or `www.` and every email an `@`, so a body
     // with none of them skips the parse `url_ends` makes. On a 188 KB note
@@ -731,6 +777,7 @@ fn autolinks(
     let ends = url_ends(parsed);
     let local_ends = email_local_ends(body);
     let closes = next_closing_parens(body);
+    let escaped = escaped_bytes(body, cells);
     let mut failed_email = None;
     let mut found = Vec::new();
     let mut until = 0;
@@ -744,7 +791,7 @@ fn autolinks(
         let raw = &body[at..end];
         let next_close =
             |offset: usize| (closes[at + offset] < end).then(|| closes[at + offset] - at);
-        let before = body[..at].chars().next_back();
+        let before = char_before_in_token(body, at, prose, &linked, &escaped);
         let destination = match bare_url(raw, before, next_close)
             .or_else(|| protocol_email(raw, before).map(|value| (value, value.to_string())))
         {
@@ -1018,7 +1065,7 @@ fn editor_draws(text: &str, candidates: &[DrawnWikilink<'_>]) -> Vec<bool> {
             hidden[range.start + 1..range.end].fill(true);
         }
     }
-    for (at, _, end) in autolinks(text, text, &visible, &explicit) {
+    for (at, _, end) in autolinks(text, text, &visible, &explicit, &cells) {
         hidden[at + 1..end].fill(true);
     }
 
@@ -1850,13 +1897,17 @@ mod tests {
             ("*http://x*~~[[a]]~~", &["a"]),
             ("*http://x*_[[a]]_", &["a"]),
             ("**http://x**__[[a]]__", &["a"]),
-            // The editor closes no emphasis at a `*` between punctuation and `~` then a letter.
+            // The editor closes no emphasis at a `*` between punctuation and `~` then anything but whitespace, punctuation or a symbol.
             ("*http://x(a)*~~c[[b]]~~", &[]),
             ("*http://x(a)*~~[[b]]~~", &["b"]),
             ("***http://x(a)***~~[[b]]~~", &["b"]),
             ("_http://x(a)_~~[[b]]~~", &["b"]),
             ("*http://xe\u{301}*~~[[b]]~~", &["b"]),
             ("*http://x$*~~[[b]]~~", &["b"]),
+            ("*http://x(a)*~~\u{85}[[b]]~~", &[]),
+            ("*http://x(a)*~~\u{feff}[[b]]~~", &["b"]),
+            // The editor's table unescapes `\|` before reading a cell, so the `|` it leaves starts no `www.` URL and the wikilink stands.
+            ("|a|\n|-|\n|\\|www.github.com[[b]]|", &["b"]),
             // A bracket behind an odd run of backslashes is text.
             ("a\\[[b]]", &[]),
             ("\\\\[[a]]", &["a"]),

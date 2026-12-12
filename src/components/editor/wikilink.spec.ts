@@ -62,13 +62,17 @@ const cases: [markdown: string, targets: string[]][] = [
   ["*http://x*~~[[a]]~~", ["a"]],
   ["*http://x*_[[a]]_", ["a"]],
   ["**http://x**__[[a]]__", ["a"]],
-  // The editor closes no emphasis at a `*` between punctuation and `~` then a letter.
+  // The editor closes no emphasis at a `*` between punctuation and `~` then anything but whitespace, punctuation or a symbol.
   ["*http://x(a)*~~c[[b]]~~", []],
   ["*http://x(a)*~~[[b]]~~", ["b"]],
   ["***http://x(a)***~~[[b]]~~", ["b"]],
   ["_http://x(a)_~~[[b]]~~", ["b"]],
   ["*http://xe\u0301*~~[[b]]~~", ["b"]],
   ["*http://x$*~~[[b]]~~", ["b"]],
+  ["*http://x(a)*~~\u0085[[b]]~~", []],
+  ["*http://x(a)*~~\uFEFF[[b]]~~", ["b"]],
+  // The editor's table unescapes `\|` before reading a cell, so the `|` it leaves starts no `www.` URL and the wikilink stands.
+  ["|a|\n|-|\n|\\|www.github.com[[b]]|", ["b"]],
   // A bracket behind an odd run of backslashes is text.
   ["a\\[[b]]", []],
   ["\\\\[[a]]", ["a"]],
