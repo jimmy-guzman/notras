@@ -1,0 +1,89 @@
+/* Rosé Pine and Rosé Pine Dawn from the Rosé Pine VS Code theme, its
+   translucent fills resolved over the surface beneath. Mapped by the roles
+   in DESIGN.md. An ink that misses a contrast floor in styles.spec.ts moves
+   in OKLCH lightness, keeping its hue, lighter on dark and darker on light.
+   */
+:root[data-theme="rose-pine"],
+:root[data-theme="rose-pine"] .print-sheet .code-block-wrapper {
+  --background: #191724;
+  --shell: #191724;
+  --foreground: #e0def4;
+  --card: #1f1d2e;
+  --card-foreground: #e0def4;
+  --popover: #1f1d2e;
+  --popover-foreground: #e0def4;
+  --primary: #ebbcba;
+  --primary-foreground: #191724;
+  --secondary: #1f1d2e;
+  --secondary-foreground: #e0def4;
+  --muted: #2a2838;
+  --muted-foreground: #928eac;
+  --accent: #2f2c40;
+  --accent-foreground: #e0def4;
+  --destructive: #eb6f92;
+  --success: #9ccfd8;
+  --warning: #f6c177;
+  --info: #9ccfd8;
+  --border: #2a2838;
+  --input: #908caa;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #ebbcba;
+  --faint: #928eac;
+  --selection: #2a2838;
+  --syntax-comment: #8581b4;
+  --syntax-function: #ebbcba;
+  --syntax-keyword: #538db3;
+  --syntax-keyword-control: #538db3;
+  --syntax-keyword-import: #538db3;
+  --syntax-member: #e0def4;
+  --syntax-number: #ebbcba;
+  --syntax-operator: #538db3;
+  --syntax-punctuation: #908caa;
+  --syntax-string: #f6c177;
+  --syntax-tag: #9ccfd8;
+  --syntax-type: #9ccfd8;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="rose-pine"] {
+    --background: #faf4ed;
+    --shell: #faf4ed;
+    --foreground: #534e75;
+    --card: #fffaf3;
+    --card-foreground: #534e75;
+    --popover: #fffaf3;
+    --popover-foreground: #534e75;
+    --primary: #a15d63;
+    --primary-foreground: #faf4ed;
+    --secondary: #fffaf3;
+    --secondary-foreground: #534e75;
+    --muted: #efe9e5;
+    --muted-foreground: #6b677e;
+    --accent: #f4efea;
+    --accent-foreground: #534e75;
+    --destructive: #9e586f;
+    --success: #2c777e;
+    --warning: #966202;
+    --info: #2c777e;
+    --border: #efe9e5;
+    --input: #797593;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #a15d63;
+    --faint: #6b677e;
+    --selection: #efe9e5;
+    --syntax-comment: #726f78;
+    --syntax-function: #a15d63;
+    --syntax-keyword: #286983;
+    --syntax-keyword-control: #286983;
+    --syntax-keyword-import: #286983;
+    --syntax-member: #575279;
+    --syntax-number: #a15d63;
+    --syntax-operator: #286983;
+    --syntax-punctuation: #716d84;
+    --syntax-string: #9a6402;
+    --syntax-tag: #327a81;
+    --syntax-type: #327a81;
+  }
+}

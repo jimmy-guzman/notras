@@ -754,7 +754,7 @@ describe(SettingsWindow, () => {
   it("should offer no appearance away from macOS", async () => {
     mockIPC((command) => {
       if (command === "get_theme") {
-        return "inki";
+        return "default";
       }
 
       if (command === "get_notes_dir") {
@@ -794,7 +794,7 @@ describe(SettingsWindow, () => {
 
   it("should save the theme the user picks", async () => {
     const saved: unknown[] = [];
-    let stored = "inki";
+    let stored = "default";
     mockIPC((command, payload) => {
       if (command === "get_theme") {
         return stored;
@@ -845,7 +845,7 @@ describe(SettingsWindow, () => {
 
   it("should save the theme the arrow keys move to", async () => {
     const saved: unknown[] = [];
-    let stored = "inki";
+    let stored = "default";
     mockIPC((command, payload) => {
       if (command === "get_theme") {
         return stored;
@@ -884,12 +884,12 @@ describe(SettingsWindow, () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "appearance" }));
-    const inki = await screen.findByRole("radio", { name: "inki" });
+    const defaultRadio = await screen.findByRole("radio", { name: "default" });
     await waitFor(() => {
-      expect(inki).toHaveAttribute("aria-checked", "true");
+      expect(defaultRadio).toHaveAttribute("aria-checked", "true");
     });
 
-    await user.click(inki);
+    await user.click(defaultRadio);
     await user.keyboard("{ArrowUp}");
 
     expect(saved).toStrictEqual([{ theme: "catppuccin" }]);
@@ -904,7 +904,7 @@ describe(SettingsWindow, () => {
   it("should keep the saved theme when a change cannot be saved", async () => {
     mockIPC((command) => {
       if (command === "get_theme") {
-        return "inki";
+        return "default";
       }
 
       if (command === "set_theme") {
@@ -949,7 +949,7 @@ describe(SettingsWindow, () => {
     expect(
       screen.getByText("The theme could not be saved")
     ).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+    expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1043,9 +1043,9 @@ describe(SettingsWindow, () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "appearance" }));
 
-    await user.click(await screen.findByRole("radio", { name: "inki" }));
+    await user.click(await screen.findByRole("radio", { name: "default" }));
     await user.click(screen.getByRole("radio", { name: "catppuccin" }));
-    await user.click(screen.getByRole("radio", { name: "inki" }));
+    await user.click(screen.getByRole("radio", { name: "default" }));
     firstSave.reject(
       Object.assign(new Error("The theme could not be saved"), {
         kind: "failed",
@@ -1053,9 +1053,12 @@ describe(SettingsWindow, () => {
     );
 
     await waitFor(() => {
-      expect(calls).toStrictEqual([{ theme: "inki" }, { theme: "catppuccin" }]);
+      expect(calls).toStrictEqual([
+        { theme: "default" },
+        { theme: "catppuccin" },
+      ]);
     });
-    expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+    expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
       "aria-checked",
       "true"
     );
@@ -1066,7 +1069,7 @@ describe(SettingsWindow, () => {
   });
 
   it("should show a theme another window saved", async () => {
-    let stored = "inki";
+    let stored = "default";
     mockIPC(
       (command) => {
         if (command === "get_theme") {
@@ -1103,7 +1106,7 @@ describe(SettingsWindow, () => {
     await user.click(screen.getByRole("tab", { name: "appearance" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );
@@ -1133,7 +1136,7 @@ describe(SettingsWindow, () => {
         }
 
         if (command === "get_theme") {
-          return "inki";
+          return "default";
         }
 
         if (command.startsWith("plugin:")) {
@@ -1302,7 +1305,7 @@ describe(SettingsWindow, () => {
       (command) => {
         if (command === "get_theme") {
           if (readable) {
-            return "inki";
+            return "default";
           }
 
           throw Object.assign(new Error("The settings file is unreadable"), {
@@ -1338,7 +1341,7 @@ describe(SettingsWindow, () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "appearance" }));
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );
@@ -1355,7 +1358,7 @@ describe(SettingsWindow, () => {
 
   it("should keep a pick still saving when another window's change arrives", async () => {
     const save = Promise.withResolvers<null>();
-    const stored = "inki";
+    const stored = "default";
     mockIPC(
       async (command) => {
         if (command === "get_theme") {
@@ -1398,7 +1401,7 @@ describe(SettingsWindow, () => {
     await user.click(screen.getByRole("tab", { name: "appearance" }));
     const catppuccin = await screen.findByRole("radio", { name: "catppuccin" });
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );
@@ -1417,7 +1420,7 @@ describe(SettingsWindow, () => {
     save.resolve(null);
 
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );
@@ -1425,7 +1428,7 @@ describe(SettingsWindow, () => {
   });
 
   it("should show a theme another window saves while this one reads its own pick back", async () => {
-    let stored = "inki";
+    let stored = "default";
     let reads = 0;
     const readBack = Promise.withResolvers<null>();
     mockIPC(
@@ -1475,21 +1478,21 @@ describe(SettingsWindow, () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "appearance" }));
-    const inki = await screen.findByRole("radio", { name: "inki" });
+    const defaultRadio = await screen.findByRole("radio", { name: "default" });
     await waitFor(() => {
-      expect(inki).toHaveAttribute("aria-checked", "true");
+      expect(defaultRadio).toHaveAttribute("aria-checked", "true");
     });
 
     await user.click(screen.getByRole("radio", { name: "catppuccin" }));
     await waitFor(() => {
       expect(reads).toBe(2);
     });
-    stored = "inki";
+    stored = "default";
     await emit("setting-changed", { key: "theme" });
     readBack.resolve(null);
 
     await waitFor(() => {
-      expect(inki).toHaveAttribute("aria-checked", "true");
+      expect(defaultRadio).toHaveAttribute("aria-checked", "true");
     });
   });
 
@@ -1612,7 +1615,7 @@ describe(SettingsWindow, () => {
       }
 
       if (command === "get_theme") {
-        return "inki";
+        return "default";
       }
 
       if (command === "get_notes_dir") {
@@ -1671,7 +1674,7 @@ describe(SettingsWindow, () => {
         }
 
         if (command === "get_theme") {
-          return "inki";
+          return "default";
         }
 
         if (command === "get_notes_dir") {
@@ -2014,7 +2017,7 @@ describe(SettingsWindow, () => {
       (command) => {
         if (command === "get_theme") {
           if (readable) {
-            return "inki";
+            return "default";
           }
 
           throw Object.assign(new Error("The settings file is unreadable"), {
@@ -2054,7 +2057,7 @@ describe(SettingsWindow, () => {
 
     await user.click(screen.getByRole("tab", { name: "appearance" }));
     await waitFor(() => {
-      expect(screen.getByRole("radio", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );

@@ -8,8 +8,15 @@
   . It reads the --color-* tokens directly, so the note surface is on the
    palette with nothing to repoint. */
 @import "./typeset.css";
-@import "@/themes/inki.css";
+@import "@/themes/default.css";
+@import "@/themes/ayu.css";
 @import "@/themes/catppuccin.css";
+@import "@/themes/dracula.css";
+@import "@/themes/github.css";
+@import "@/themes/gruvbox.css";
+@import "@/themes/one.css";
+@import "@/themes/rose-pine.css";
+@import "@/themes/tokyo-night.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 @custom-variant fullscreen (&:where([data-fullscreen] *));

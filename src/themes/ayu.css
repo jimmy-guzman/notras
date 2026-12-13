@@ -1,0 +1,88 @@
+/* Ayu Dark and Ayu Light from the ayu VS Code extension, its translucent
+   colors resolved over the surface beneath. Mapped by the roles in
+   DESIGN.md. An ink that misses a contrast floor in styles.spec.ts moves in
+   OKLCH lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="ayu"],
+:root[data-theme="ayu"] .print-sheet .code-block-wrapper {
+  --background: #10141c;
+  --shell: #0d1017;
+  --foreground: #bfbdb6;
+  --card: #0d1017;
+  --card-foreground: #bfbdb6;
+  --popover: #141821;
+  --popover-foreground: #bfbdb6;
+  --primary: #e6b450;
+  --primary-foreground: #10141c;
+  --secondary: #141821;
+  --secondary-foreground: #bfbdb6;
+  --muted: #1e242f;
+  --muted-foreground: #7e89b2;
+  --accent: #1c212b;
+  --accent-foreground: #bfbdb6;
+  --destructive: #dd5b59;
+  --success: #aad94c;
+  --warning: #e6b450;
+  --info: #59c2ff;
+  --border: #1b1f29;
+  --input: #41495a;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #e6b450;
+  --faint: #7e89b2;
+  --selection: #193155;
+  --syntax-comment: #737f90;
+  --syntax-function: #ffb454;
+  --syntax-keyword: #ff8f40;
+  --syntax-keyword-control: #ff8f40;
+  --syntax-keyword-import: #ff8f40;
+  --syntax-member: #f07178;
+  --syntax-number: #d2a6ff;
+  --syntax-operator: #f29668;
+  --syntax-punctuation: #8a8a88;
+  --syntax-string: #aad94c;
+  --syntax-tag: #39bae6;
+  --syntax-type: #59c2ff;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="ayu"] {
+    --background: #fcfcfc;
+    --shell: #f8f9fa;
+    --foreground: #51565b;
+    --card: #f8f9fa;
+    --card-foreground: #51565b;
+    --popover: #fafafa;
+    --popover-foreground: #51565b;
+    --primary: #9c6802;
+    --primary-foreground: #fcfcfc;
+    --secondary: #fafafa;
+    --secondary-foreground: #51565b;
+    --muted: #e8eaed;
+    --muted-foreground: #616a73;
+    --accent: #e4e7eb;
+    --accent-foreground: #51565b;
+    --destructive: #c83241;
+    --success: #667301;
+    --warning: #926302;
+    --info: #0172b0;
+    --border: #e7eaed;
+    --input: #ccd1d7;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #9c6802;
+    --faint: #616a73;
+    --selection: #d7e4f6;
+    --syntax-comment: #727374;
+    --syntax-function: #857100;
+    --syntax-keyword: #ba5501;
+    --syntax-keyword-control: #ba5501;
+    --syntax-keyword-import: #ba5501;
+    --syntax-member: #c4455b;
+    --syntax-number: #8664aa;
+    --syntax-operator: #a2615f;
+    --syntax-punctuation: #717374;
+    --syntax-string: #697902;
+    --syntax-tag: #1d7c9c;
+    --syntax-type: #0078b7;
+  }
+}

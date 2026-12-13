@@ -912,7 +912,7 @@ describe("launch background", () => {
   it.each(themes)(
     "should carry both $name scheme backgrounds into the rust window layer",
     ({ dark, light, name }) => {
-      const constant = name.toUpperCase();
+      const constant = name.toUpperCase().replaceAll("-", "_");
 
       expect(rustBackground(rust, `${constant}_DARK`)).toBe(
         tokenValue(`${name} dark`, dark, "background")

@@ -1,0 +1,88 @@
+/* Tokyo Night and Tokyo Night Day from folke/tokyonight.nvim's resolved
+   palettes, keywords split by its treesitter groups. Mapped by the roles in
+   DESIGN.md. An ink that misses a contrast floor in styles.spec.ts moves in
+   OKLCH lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="tokyo-night"],
+:root[data-theme="tokyo-night"] .print-sheet .code-block-wrapper {
+  --background: #1a1b26;
+  --shell: #16161e;
+  --foreground: #c0caf5;
+  --card: #16161e;
+  --card-foreground: #c0caf5;
+  --popover: #16161e;
+  --popover-foreground: #c0caf5;
+  --primary: #7aa2f7;
+  --primary-foreground: #1a1b26;
+  --secondary: #292e42;
+  --secondary-foreground: #c0caf5;
+  --muted: #292e42;
+  --muted-foreground: #a9b1d6;
+  --accent: #343a55;
+  --accent-foreground: #c0caf5;
+  --destructive: #e55550;
+  --success: #9ece6a;
+  --warning: #e0af68;
+  --info: #0db9d7;
+  --border: #15161e;
+  --input: #3b4261;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #7aa2f7;
+  --faint: #a9b1d6;
+  --selection: #283457;
+  --syntax-comment: #7480c5;
+  --syntax-function: #7aa2f7;
+  --syntax-keyword: #9d7cd8;
+  --syntax-keyword-control: #bb9af7;
+  --syntax-keyword-import: #7dcfff;
+  --syntax-member: #73daca;
+  --syntax-number: #ff9e64;
+  --syntax-operator: #89ddff;
+  --syntax-punctuation: #a9b1d6;
+  --syntax-string: #9ece6a;
+  --syntax-tag: #bb9af7;
+  --syntax-type: #2ac3de;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="tokyo-night"] {
+    --background: #e1e2e7;
+    --shell: #d0d5e3;
+    --foreground: #223695;
+    --card: #d0d5e3;
+    --card-foreground: #223695;
+    --popover: #d0d5e3;
+    --popover-foreground: #223695;
+    --primary: #0557c3;
+    --primary-foreground: #e1e2e7;
+    --secondary: #c4c8da;
+    --secondary-foreground: #223695;
+    --muted: #c4c8da;
+    --muted-foreground: #435479;
+    --accent: #b3b8d1;
+    --accent-foreground: #223695;
+    --destructive: #a42132;
+    --success: #415e22;
+    --warning: #6d5123;
+    --info: #025d73;
+    --border: #b4b5b9;
+    --input: #a8aecb;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #0557c3;
+    --faint: #435479;
+    --selection: #b7c1e3;
+    --syntax-comment: #575b71;
+    --syntax-function: #0557c3;
+    --syntax-keyword: #743fb5;
+    --syntax-keyword-control: #832ac7;
+    --syntax-keyword-import: #006389;
+    --syntax-member: #29665e;
+    --syntax-number: #8f4b01;
+    --syntax-operator: #00647d;
+    --syntax-punctuation: #4b5c84;
+    --syntax-string: #486529;
+    --syntax-tag: #832ac7;
+    --syntax-type: #026572;
+  }
+}

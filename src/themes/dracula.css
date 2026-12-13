@@ -1,0 +1,88 @@
+/* Dracula and its light scheme, Alucard, from the Dracula spec, with the
+   interface shades of dracula/cursor. Mapped by the roles in DESIGN.md. An
+   ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="dracula"],
+:root[data-theme="dracula"] .print-sheet .code-block-wrapper {
+  --background: #282a36;
+  --shell: #21222c;
+  --foreground: #f8f8f2;
+  --card: #191a21;
+  --card-foreground: #f8f8f2;
+  --popover: #282a36;
+  --popover-foreground: #f8f8f2;
+  --primary: #bd93f9;
+  --primary-foreground: #282a36;
+  --secondary: #343746;
+  --secondary-foreground: #f8f8f2;
+  --muted: #343746;
+  --muted-foreground: #7fa1de;
+  --accent: #44475a;
+  --accent-foreground: #f8f8f2;
+  --destructive: #ff6661;
+  --success: #50fa7b;
+  --warning: #ffb86c;
+  --info: #8be9fd;
+  --border: #343746;
+  --input: #6272a4;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #bd93f9;
+  --faint: #7fa1de;
+  --selection: #44475a;
+  --syntax-comment: #7791ce;
+  --syntax-function: #50fa7b;
+  --syntax-keyword: #ff79c6;
+  --syntax-keyword-control: #ff79c6;
+  --syntax-keyword-import: #ff79c6;
+  --syntax-member: #f8f8f2;
+  --syntax-number: #ffb86c;
+  --syntax-operator: #ff79c6;
+  --syntax-punctuation: #f8f8f2;
+  --syntax-string: #f1fa8c;
+  --syntax-tag: #ff79c6;
+  --syntax-type: #8be9fd;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="dracula"] {
+    --background: #fffbeb;
+    --shell: #ece9df;
+    --foreground: #1f1f1f;
+    --card: #ece9df;
+    --card-foreground: #1f1f1f;
+    --popover: #fffbeb;
+    --popover-foreground: #1f1f1f;
+    --primary: #644ac9;
+    --primary-foreground: #fffbeb;
+    --secondary: #ece9df;
+    --secondary-foreground: #1f1f1f;
+    --muted: #dedccf;
+    --muted-foreground: #676146;
+    --accent: #dedccf;
+    --accent-foreground: #1f1f1f;
+    --destructive: #c33222;
+    --success: #14710a;
+    --warning: #a34d14;
+    --info: #036a96;
+    --border: #dedccf;
+    --input: #bcbab3;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #644ac9;
+    --faint: #676146;
+    --selection: #cfcfde;
+    --syntax-comment: #6c664b;
+    --syntax-function: #14710a;
+    --syntax-keyword: #a3144d;
+    --syntax-keyword-control: #a3144d;
+    --syntax-keyword-import: #a3144d;
+    --syntax-member: #1f1f1f;
+    --syntax-number: #a34d14;
+    --syntax-operator: #a3144d;
+    --syntax-punctuation: #1f1f1f;
+    --syntax-string: #7d6701;
+    --syntax-tag: #a3144d;
+    --syntax-type: #036a96;
+  }
+}

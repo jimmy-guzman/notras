@@ -1,0 +1,88 @@
+/* Gruvbox medium from morhetz/gruvbox: the bright hues on dark, the faded
+   hues on light. Orange is the primary. Mapped by the roles in DESIGN.md.
+   An ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="gruvbox"],
+:root[data-theme="gruvbox"] .print-sheet .code-block-wrapper {
+  --background: #282828;
+  --shell: #1d2021;
+  --foreground: #ebdbb2;
+  --card: #1d2021;
+  --card-foreground: #ebdbb2;
+  --popover: #282828;
+  --popover-foreground: #ebdbb2;
+  --primary: #fe8019;
+  --primary-foreground: #282828;
+  --secondary: #3c3836;
+  --secondary-foreground: #ebdbb2;
+  --muted: #3c3836;
+  --muted-foreground: #b0a18b;
+  --accent: #504945;
+  --accent-foreground: #ebdbb2;
+  --destructive: #ff634e;
+  --success: #b8bb26;
+  --warning: #fabd2f;
+  --info: #83a598;
+  --border: #3c3836;
+  --input: #665c54;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #fe8019;
+  --faint: #b0a18b;
+  --selection: #504945;
+  --syntax-comment: #a08c7b;
+  --syntax-function: #b8bb26;
+  --syntax-keyword: #ff523d;
+  --syntax-keyword-control: #ff523d;
+  --syntax-keyword-import: #8ec07c;
+  --syntax-member: #83a598;
+  --syntax-number: #d3869b;
+  --syntax-operator: #8ec07c;
+  --syntax-punctuation: #d5c4a1;
+  --syntax-string: #b8bb26;
+  --syntax-tag: #8ec07c;
+  --syntax-type: #fabd2f;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="gruvbox"] {
+    --background: #fbf1c7;
+    --shell: #f2e5bc;
+    --foreground: #3c3836;
+    --card: #f2e5bc;
+    --card-foreground: #3c3836;
+    --popover: #fbf1c7;
+    --popover-foreground: #3c3836;
+    --primary: #af3a03;
+    --primary-foreground: #fbf1c7;
+    --secondary: #ebdbb2;
+    --secondary-foreground: #3c3836;
+    --muted: #ebdbb2;
+    --muted-foreground: #6b5e53;
+    --accent: #d5c4a1;
+    --accent-foreground: #3c3836;
+    --destructive: #9d0006;
+    --success: #6c6a00;
+    --warning: #8b5d01;
+    --info: #076678;
+    --border: #ebdbb2;
+    --input: #bdae93;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #af3a03;
+    --faint: #6b5e53;
+    --selection: #d5c4a1;
+    --syntax-comment: #6f6556;
+    --syntax-function: #6c6a00;
+    --syntax-keyword: #9d0006;
+    --syntax-keyword-control: #9d0006;
+    --syntax-keyword-import: #39724f;
+    --syntax-member: #076678;
+    --syntax-number: #8f3f71;
+    --syntax-operator: #39724f;
+    --syntax-punctuation: #504945;
+    --syntax-string: #6c6a00;
+    --syntax-tag: #39724f;
+    --syntax-type: #8b5d01;
+  }
+}

@@ -42,7 +42,7 @@ function mount(
         }
 
         case "get_theme": {
-          return "inki";
+          return "default";
         }
 
         case "get_shortcuts": {

@@ -1,0 +1,89 @@
+/* GitHub Dark Default and Light Default from GitHub's VS Code theme, its
+   translucent fills resolved. It sets no editor selection, so the selection
+   is VS Code's default. Mapped by the roles in DESIGN.md. An ink that
+   misses a contrast floor in styles.spec.ts moves in OKLCH lightness,
+   keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="github"],
+:root[data-theme="github"] .print-sheet .code-block-wrapper {
+  --background: #0d1117;
+  --shell: #010409;
+  --foreground: #f0f6fc;
+  --card: #23282f;
+  --card-foreground: #f0f6fc;
+  --popover: #010409;
+  --popover-foreground: #f0f6fc;
+  --primary: #4493f8;
+  --primary-foreground: #0d1117;
+  --secondary: #23282f;
+  --secondary-foreground: #f0f6fc;
+  --muted: #23282f;
+  --muted-foreground: #9198a1;
+  --accent: #1a1e24;
+  --accent-foreground: #f0f6fc;
+  --destructive: #fa534b;
+  --success: #3fb950;
+  --warning: #d29922;
+  --info: #4493f8;
+  --border: #3d444d;
+  --input: #3d444d;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #4493f8;
+  --faint: #9198a1;
+  --selection: #264f78;
+  --syntax-comment: #9198a1;
+  --syntax-function: #d2a8ff;
+  --syntax-keyword: #ff7b72;
+  --syntax-keyword-control: #ff7b72;
+  --syntax-keyword-import: #ff7b72;
+  --syntax-member: #79c0ff;
+  --syntax-number: #79c0ff;
+  --syntax-operator: #ff7b72;
+  --syntax-punctuation: #f0f6fc;
+  --syntax-string: #a5d6ff;
+  --syntax-tag: #7ee787;
+  --syntax-type: #ffa657;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="github"] {
+    --background: #ffffff;
+    --shell: #f6f8fa;
+    --foreground: #1f2328;
+    --card: #eceef0;
+    --card-foreground: #1f2328;
+    --popover: #ffffff;
+    --popover-foreground: #1f2328;
+    --primary: #0969da;
+    --primary-foreground: #ffffff;
+    --secondary: #f6f8fa;
+    --secondary-foreground: #1f2328;
+    --muted: #eceef0;
+    --muted-foreground: #59636e;
+    --accent: #eceef0;
+    --accent-foreground: #1f2328;
+    --destructive: #d1242f;
+    --success: #157b35;
+    --warning: #926300;
+    --info: #0969da;
+    --border: #d1d9e0;
+    --input: #d1d9e0;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #0969da;
+    --faint: #59636e;
+    --selection: #add6ff;
+    --syntax-comment: #59636e;
+    --syntax-function: #6639ba;
+    --syntax-keyword: #cf222e;
+    --syntax-keyword-control: #cf222e;
+    --syntax-keyword-import: #cf222e;
+    --syntax-member: #0550ae;
+    --syntax-number: #0550ae;
+    --syntax-operator: #cf222e;
+    --syntax-punctuation: #1f2328;
+    --syntax-string: #0a3069;
+    --syntax-tag: #0550ae;
+    --syntax-type: #953800;
+  }
+}

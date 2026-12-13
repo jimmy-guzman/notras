@@ -33,10 +33,17 @@ impl Appearance {
 /// The palette the app paints with. Each theme has a dark and a light scheme,
 /// and the appearance picks between them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum Theme {
-    Inki,
+    Default,
+    Ayu,
     Catppuccin,
+    Dracula,
+    Github,
+    Gruvbox,
+    One,
+    RosePine,
+    TokyoNight,
 }
 
 impl Theme {
@@ -44,13 +51,10 @@ impl Theme {
     /// creation script before the parser has made `<html>`, so the script
     /// waits for the element when it is not there yet.
     pub(crate) fn script(self) -> String {
-        let name = match self {
-            Self::Inki => "inki",
-            Self::Catppuccin => "catppuccin",
-        };
+        let name = serde_json::to_string(&self).expect("a theme serializes to its name");
         format!(
             r#"(() => {{
-  const apply = () => {{ document.documentElement.dataset.theme = "{name}"; }};
+  const apply = () => {{ document.documentElement.dataset.theme = {name}; }};
   if (document.documentElement) {{ apply(); return; }}
   new MutationObserver((_, observer) => {{
     if (document.documentElement) {{ observer.disconnect(); apply(); }}
