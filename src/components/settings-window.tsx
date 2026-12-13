@@ -446,9 +446,9 @@ function ThemeRow() {
           // `undefined` would leave the group uncontrolled.
           value={theme ?? null}
         >
-          {themes.map((choice) => (
-            <RadioGroupItem key={choice} value={choice}>
-              {choice}
+          {themes.map(({ label, name }) => (
+            <RadioGroupItem key={name} value={name}>
+              {label}
             </RadioGroupItem>
           ))}
         </RadioGroup>

@@ -35,10 +35,24 @@ use tauri_specta::Event;
 /// `--background` from each theme in `src/themes/`, restated because the window
 /// layer is painted by the OS before any stylesheet exists. `src/styles.spec.ts`
 /// fails if these drift from the tokens.
-const INKI_DARK: Color = Color(0x19, 0x18, 0x19, 255);
-const INKI_LIGHT: Color = Color(0xfa, 0xf7, 0xf2, 255);
+const DEFAULT_DARK: Color = Color(0x19, 0x18, 0x19, 255);
+const DEFAULT_LIGHT: Color = Color(0xfa, 0xf7, 0xf2, 255);
+const AYU_DARK: Color = Color(0x10, 0x14, 0x1c, 255);
+const AYU_LIGHT: Color = Color(0xfc, 0xfc, 0xfc, 255);
 const CATPPUCCIN_DARK: Color = Color(0x1e, 0x1e, 0x2e, 255);
 const CATPPUCCIN_LIGHT: Color = Color(0xef, 0xf1, 0xf5, 255);
+const DRACULA_DARK: Color = Color(0x28, 0x2a, 0x36, 255);
+const DRACULA_LIGHT: Color = Color(0xff, 0xfb, 0xeb, 255);
+const GITHUB_DARK: Color = Color(0x0d, 0x11, 0x17, 255);
+const GITHUB_LIGHT: Color = Color(0xff, 0xff, 0xff, 255);
+const GRUVBOX_DARK: Color = Color(0x28, 0x28, 0x28, 255);
+const GRUVBOX_LIGHT: Color = Color(0xfb, 0xf1, 0xc7, 255);
+const ONE_DARK: Color = Color(0x28, 0x2c, 0x34, 255);
+const ONE_LIGHT: Color = Color(0xfa, 0xfa, 0xfa, 255);
+const ROSE_PINE_DARK: Color = Color(0x19, 0x17, 0x24, 255);
+const ROSE_PINE_LIGHT: Color = Color(0xfa, 0xf4, 0xed, 255);
+const TOKYO_NIGHT_DARK: Color = Color(0x1a, 0x1b, 0x26, 255);
+const TOKYO_NIGHT_LIGHT: Color = Color(0xe1, 0xe2, 0xe7, 255);
 
 /// Centres the buttons in the 32px band `Titlebar` draws;
 /// `tauri.conf.json` carries the same pair for the `main` window.
@@ -47,10 +61,24 @@ const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(
 
 pub(crate) fn background_for(theme: Theme, scheme: tauri::Theme) -> Color {
     match (theme, scheme) {
-        (Theme::Inki, tauri::Theme::Light) => INKI_LIGHT,
-        (Theme::Inki, _) => INKI_DARK,
+        (Theme::Default, tauri::Theme::Light) => DEFAULT_LIGHT,
+        (Theme::Default, _) => DEFAULT_DARK,
+        (Theme::Ayu, tauri::Theme::Light) => AYU_LIGHT,
+        (Theme::Ayu, _) => AYU_DARK,
         (Theme::Catppuccin, tauri::Theme::Light) => CATPPUCCIN_LIGHT,
         (Theme::Catppuccin, _) => CATPPUCCIN_DARK,
+        (Theme::Dracula, tauri::Theme::Light) => DRACULA_LIGHT,
+        (Theme::Dracula, _) => DRACULA_DARK,
+        (Theme::Github, tauri::Theme::Light) => GITHUB_LIGHT,
+        (Theme::Github, _) => GITHUB_DARK,
+        (Theme::Gruvbox, tauri::Theme::Light) => GRUVBOX_LIGHT,
+        (Theme::Gruvbox, _) => GRUVBOX_DARK,
+        (Theme::One, tauri::Theme::Light) => ONE_LIGHT,
+        (Theme::One, _) => ONE_DARK,
+        (Theme::RosePine, tauri::Theme::Light) => ROSE_PINE_LIGHT,
+        (Theme::RosePine, _) => ROSE_PINE_DARK,
+        (Theme::TokyoNight, tauri::Theme::Light) => TOKYO_NIGHT_LIGHT,
+        (Theme::TokyoNight, _) => TOKYO_NIGHT_DARK,
     }
 }
 
@@ -371,7 +399,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.set_theme(settings.appearance()?.theme());
 
-    // The config paints the window Inki's dark at creation, before the scheme
+    // The config paints the window the default theme's dark at creation, before the scheme
     // is known. Correcting it here is what keeps a light-mode launch from
     // flashing dark instead of white.
     let window = build_main(app, theme)?;
@@ -492,7 +520,7 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // parent. Its webview closes below, so the theme it carries never shows.
     let main = match app.get_webview_window("main") {
         Some(window) => window,
-        None => build_main(app, Theme::Inki)?,
+        None => build_main(app, Theme::Default)?,
     };
     let parent = main.as_ref().window();
     // Retain the native parent for the dialog, without a webview that can invoke commands.
@@ -662,8 +690,16 @@ mod tests {
 
     #[test]
     fn should_paint_each_theme_and_scheme_with_its_own_background() {
-        assert_eq!(background_for(Theme::Inki, tauri::Theme::Dark), INKI_DARK);
-        assert_eq!(background_for(Theme::Inki, tauri::Theme::Light), INKI_LIGHT);
+        assert_eq!(
+            background_for(Theme::Default, tauri::Theme::Dark),
+            DEFAULT_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Default, tauri::Theme::Light),
+            DEFAULT_LIGHT
+        );
+        assert_eq!(background_for(Theme::Ayu, tauri::Theme::Dark), AYU_DARK);
+        assert_eq!(background_for(Theme::Ayu, tauri::Theme::Light), AYU_LIGHT);
         assert_eq!(
             background_for(Theme::Catppuccin, tauri::Theme::Dark),
             CATPPUCCIN_DARK
@@ -671,6 +707,48 @@ mod tests {
         assert_eq!(
             background_for(Theme::Catppuccin, tauri::Theme::Light),
             CATPPUCCIN_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::Dracula, tauri::Theme::Dark),
+            DRACULA_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Dracula, tauri::Theme::Light),
+            DRACULA_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::Github, tauri::Theme::Dark),
+            GITHUB_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Github, tauri::Theme::Light),
+            GITHUB_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::Gruvbox, tauri::Theme::Dark),
+            GRUVBOX_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Gruvbox, tauri::Theme::Light),
+            GRUVBOX_LIGHT
+        );
+        assert_eq!(background_for(Theme::One, tauri::Theme::Dark), ONE_DARK);
+        assert_eq!(background_for(Theme::One, tauri::Theme::Light), ONE_LIGHT);
+        assert_eq!(
+            background_for(Theme::RosePine, tauri::Theme::Dark),
+            ROSE_PINE_DARK
+        );
+        assert_eq!(
+            background_for(Theme::RosePine, tauri::Theme::Light),
+            ROSE_PINE_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::TokyoNight, tauri::Theme::Dark),
+            TOKYO_NIGHT_DARK
+        );
+        assert_eq!(
+            background_for(Theme::TokyoNight, tauri::Theme::Light),
+            TOKYO_NIGHT_LIGHT
         );
     }
 }

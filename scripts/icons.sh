@@ -48,7 +48,7 @@ palette() {
         exit 1
       }
     }
-  ' src/themes/inki.css
+  ' src/themes/default.css
 }
 
 write_mark() {

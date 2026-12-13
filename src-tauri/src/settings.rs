@@ -28,10 +28,16 @@ fn appearance(values: &Map<String, Value>) -> Result<Appearance, CommandError> {
 }
 
 fn theme(values: &Map<String, Value>) -> Result<Theme, CommandError> {
-    values.get("theme").map_or(Ok(Theme::Inki), |value| {
-        serde_json::from_value(value.clone()).map_err(|error| {
+    values.get("theme").map_or(Ok(Theme::Default), |value| {
+        // A settings file saved before the default theme was renamed holds "inki".
+        let current = if value == "inki" {
+            Value::from("default")
+        } else {
+            value.clone()
+        };
+        serde_json::from_value(current).map_err(|error| {
             CommandError::with_source(
-                format!("The saved theme {value} is not inki or catppuccin"),
+                format!("The saved theme {value} is not a theme notras has"),
                 error,
             )
         })
@@ -198,10 +204,19 @@ mod tests {
         let path = directory.path().join("absent/settings.json");
         let settings = Settings::load(path.clone()).unwrap();
         assert_eq!(settings.appearance().unwrap(), Appearance::Auto);
-        assert_eq!(settings.theme().unwrap(), Theme::Inki);
+        assert_eq!(settings.theme().unwrap(), Theme::Default);
         assert_eq!(settings.notes_dir().unwrap(), None);
         drop(settings);
         assert!(!path.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn should_read_a_theme_saved_as_inki_as_the_default() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(&path, br#"{ "theme": "inki" }"#).unwrap();
+        let settings = Settings::load(path).unwrap();
+        assert_eq!(settings.theme().unwrap(), Theme::Default);
     }
 
     #[test]

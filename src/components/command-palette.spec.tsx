@@ -60,7 +60,7 @@ function mount(mode: "actions" | "find", notes: NoteMeta[]) {
   ]);
   client.setQueryData(noteQueries.tags().queryKey, [{ count: 1, tag: "work" }]);
   client.setQueryData(appearanceQuery.queryKey, "auto");
-  client.setQueryData(themeQuery.queryKey, "inki");
+  client.setQueryData(themeQuery.queryKey, "default");
   const closed: boolean[] = [];
   onTestFinished(() => {
     client.clear();
@@ -600,7 +600,7 @@ describe("command palette actions", () => {
     client.setQueryData(noteQueries.folders().queryKey, []);
     client.setQueryData(noteQueries.tags().queryKey, []);
     client.setQueryData(appearanceQuery.queryKey, "auto");
-    client.setQueryData(themeQuery.queryKey, "inki");
+    client.setQueryData(themeQuery.queryKey, "default");
     onTestFinished(() => {
       closeTab(tab);
       client.clear();
@@ -819,12 +819,22 @@ describe("recent commands", () => {
 
     expect(
       screen.getAllByRole("option").map((row) => row.textContent)
-    ).toStrictEqual(["catppuccin", "inki"]);
-    expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+    ).toStrictEqual([
+      "ayu",
+      "catppuccin",
+      "default",
+      "dracula",
+      "github",
+      "gruvbox",
+      "one",
+      "rosé pine",
+      "tokyo night",
+    ]);
+    expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(
       "aria-checked",
       "true"
     );
-    expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
@@ -835,6 +845,20 @@ describe("recent commands", () => {
 
     expect(saved).toStrictEqual([{ theme: "catppuccin" }]);
     expect(palette.closed).toStrictEqual([false]);
+  });
+
+  it("should find a theme by its stored name when its label differs", async () => {
+    const palette = mount("actions", []);
+
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+    await palette.user.type(
+      screen.getByPlaceholderText("find a theme…"),
+      "rose"
+    );
+
+    expect(
+      screen.getAllByRole("option").map((row) => row.textContent)
+    ).toStrictEqual(["rosé pine"]);
   });
 
   it("should move the cursor to the saved theme when it arrives after the list opens", async () => {
@@ -853,15 +877,15 @@ describe("recent commands", () => {
     palette.client.removeQueries({ queryKey: themeQuery.queryKey });
 
     await palette.user.click(screen.getByRole("option", { name: "theme…" }));
-    expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: "ayu" })).toHaveAttribute(
       "aria-selected",
       "true"
     );
 
-    read.resolve("inki");
+    read.resolve("default");
 
     await waitFor(() => {
-      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(
         "aria-selected",
         "true"
       );
@@ -887,7 +911,7 @@ describe("recent commands", () => {
       }
 
       if (command === "get_theme") {
-        return "inki";
+        return "default";
       }
 
       throw new Error(`unexpected command: ${command}`);
@@ -910,7 +934,7 @@ describe("recent commands", () => {
       screen.getByText("The theme could not be saved")
     ).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByRole("option", { name: "inki" })).toHaveAttribute(
+      expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );

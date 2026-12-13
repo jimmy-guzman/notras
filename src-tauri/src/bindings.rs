@@ -1709,7 +1709,10 @@ mod tests {
 
         let store = app.state::<crate::settings::Settings>();
 
-        assert_eq!(invoke(&window, "get_theme", json!({})), Ok(json!("inki")));
+        assert_eq!(
+            invoke(&window, "get_theme", json!({})),
+            Ok(json!("default"))
+        );
         // The mock runtime cannot paint a theme, so the save is driven below the command.
         store.save_theme(crate::windows::Theme::Catppuccin).unwrap();
         let saved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
@@ -1729,7 +1732,7 @@ mod tests {
             serde_json::to_value(error).unwrap(),
             json!({
                 "kind": "failed",
-                "message": "The saved theme \"solarized\" is not inki or catppuccin"
+                "message": "The saved theme \"solarized\" is not a theme notras has"
             })
         );
     }
@@ -1759,7 +1762,7 @@ mod tests {
         fs::create_dir(&settings).unwrap();
 
         assert_eq!(
-            invoke(&window, "set_theme", json!({"theme": "inki"})),
+            invoke(&window, "set_theme", json!({"theme": "default"})),
             Err(json!({
                 "kind": "failed", "message": if cfg!(windows) { "Permission denied" } else { "That path is a folder" }
             }))

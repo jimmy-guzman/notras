@@ -8,8 +8,15 @@
   . It reads the --color-* tokens directly, so the note surface is on the
    palette with nothing to repoint. */
 @import "./typeset.css";
-@import "@/themes/inki.css";
+@import "@/themes/default.css";
+@import "@/themes/ayu.css";
 @import "@/themes/catppuccin.css";
+@import "@/themes/dracula.css";
+@import "@/themes/github.css";
+@import "@/themes/gruvbox.css";
+@import "@/themes/one.css";
+@import "@/themes/rose-pine.css";
+@import "@/themes/tokyo-night.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 @custom-variant fullscreen (&:where([data-fullscreen] *));
@@ -768,6 +775,9 @@ body.dragging .ProseMirror .selected-text,
   font-size: 0.75em;
   color: var(--muted-foreground);
 }
+.suggestion-item-selected .suggestion-hint {
+  color: var(--accent-foreground);
+}
 
 .ProseMirror pre {
   font-family: var(--font-mono);
@@ -1006,7 +1016,8 @@ body.dragging .ProseMirror .selected-text,
   height: 1.75rem;
   padding-inline: 0.5rem;
   font-size: 0.8rem;
-  background: var(--input);
+  color: var(--foreground);
+  background: var(--muted);
   border-radius: calc(var(--radius-lg) - 0.35rem);
 }
 .link-editor-row {

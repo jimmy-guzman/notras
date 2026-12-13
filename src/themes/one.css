@@ -1,0 +1,88 @@
+/* Atom One Dark and Atom One Light, the VS Code ports that carry the colors
+   Atom's own Less resolves. Mapped by the roles in DESIGN.md. An ink that
+   misses a contrast floor in styles.spec.ts moves in OKLCH lightness,
+   keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="one"],
+:root[data-theme="one"] .print-sheet .code-block-wrapper {
+  --background: #282c34;
+  --shell: #21252b;
+  --foreground: #b1b8c5;
+  --card: #21252b;
+  --card-foreground: #b1b8c5;
+  --popover: #21252b;
+  --popover-foreground: #b1b8c5;
+  --primary: #588fff;
+  --primary-foreground: #282c34;
+  --secondary: #2c313a;
+  --secondary-foreground: #b1b8c5;
+  --muted: #353b45;
+  --muted-foreground: #9aa7b5;
+  --accent: #2c313a;
+  --accent-foreground: #b1b8c5;
+  --destructive: #e47077;
+  --success: #98c379;
+  --warning: #e5c07b;
+  --info: #56b6c2;
+  --border: #181a1f;
+  --input: #636d83;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #588fff;
+  --faint: #9aa7b5;
+  --selection: #3e4451;
+  --syntax-comment: #8794ae;
+  --syntax-function: #61afef;
+  --syntax-keyword: #c678dd;
+  --syntax-keyword-control: #c678dd;
+  --syntax-keyword-import: #c678dd;
+  --syntax-member: #e47077;
+  --syntax-number: #d19a66;
+  --syntax-operator: #c678dd;
+  --syntax-punctuation: #abb2bf;
+  --syntax-string: #98c379;
+  --syntax-tag: #e47077;
+  --syntax-type: #e5c07b;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="one"] {
+    --background: #fafafa;
+    --shell: #eaeaeb;
+    --foreground: #383a42;
+    --card: #eaeaeb;
+    --card-foreground: #383a42;
+    --popover: #eaeaeb;
+    --popover-foreground: #383a42;
+    --primary: #4759e9;
+    --primary-foreground: #fafafa;
+    --secondary: #eaeaeb;
+    --secondary-foreground: #383a42;
+    --muted: #e5e5e6;
+    --muted-foreground: #636671;
+    --accent: #dbdbdc;
+    --accent-foreground: #383a42;
+    --destructive: #ba2c34;
+    --success: #1e731d;
+    --warning: #796001;
+    --info: #01699c;
+    --border: #dbdbdc;
+    --input: #9d9d9f;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #4759e9;
+    --faint: #636671;
+    --selection: #e5e5e6;
+    --syntax-comment: #69696c;
+    --syntax-function: #3460da;
+    --syntax-keyword: #a626a4;
+    --syntax-keyword-control: #a626a4;
+    --syntax-keyword-import: #a626a4;
+    --syntax-member: #c23438;
+    --syntax-number: #8c6201;
+    --syntax-operator: #383a42;
+    --syntax-punctuation: #383a42;
+    --syntax-string: #287927;
+    --syntax-tag: #c23438;
+    --syntax-type: #836501;
+  }
+}

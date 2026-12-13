@@ -1,16 +1,17 @@
-/* Mocha and Latte from catppuccin/palette, by the roles in DESIGN.md. Latte
-   inks that miss a contrast floor in styles.spec.ts are darkened in OKLCH
-   lightness, keeping their hue; green, yellow, peach, sky and sapphire also
-   lose the chroma sRGB cannot hold at that lightness. The selection is Overlay 2 at
-   25% over the base. */
+/* Catppuccin Mocha and Latte from catppuccin/palette, by the roles the
+   Catppuccin VS Code theme gives them. Secondary text is Subtext 0, the
+   style guide's label color, since the VS Code theme sets none. Mapped by
+   the roles in DESIGN.md. An ink that misses a contrast floor in
+   styles.spec.ts moves in OKLCH lightness, keeping its hue, lighter on dark
+   and darker on light. */
 :root[data-theme="catppuccin"],
 :root[data-theme="catppuccin"] .print-sheet .code-block-wrapper {
   --background: #1e1e2e;
   --shell: #181825;
   --foreground: #cdd6f4;
-  --card: #11111b;
+  --card: #181825;
   --card-foreground: #cdd6f4;
-  --popover: #1e1e2e;
+  --popover: #181825;
   --popover-foreground: #cdd6f4;
   --primary: #cba6f7;
   --primary-foreground: #1e1e2e;
@@ -18,14 +19,14 @@
   --secondary-foreground: #cdd6f4;
   --muted: #313244;
   --muted-foreground: #a6adc8;
-  --accent: #45475a;
+  --accent: #313244;
   --accent-foreground: #cdd6f4;
   --destructive: #f38ba8;
   --success: #a6e3a1;
-  --warning: #f9e2af;
-  --info: #74c7ec;
-  --border: #313244;
-  --input: #6c7086;
+  --warning: #fab387;
+  --info: #89b4fa;
+  --border: #585b70;
+  --input: #7f849c;
   --ink-on-dark: var(--foreground);
   --ink-on-light: var(--background);
   --ring: #cba6f7;
@@ -34,14 +35,14 @@
   --syntax-comment: #9399b2;
   --syntax-function: #89b4fa;
   --syntax-keyword: #cba6f7;
-  --syntax-keyword-control: #eba0ac;
-  --syntax-keyword-import: #f5c2e7;
-  --syntax-member: #89b4fa;
+  --syntax-keyword-control: #cba6f7;
+  --syntax-keyword-import: #cba6f7;
+  --syntax-member: #cdd6f4;
   --syntax-number: #fab387;
-  --syntax-operator: #89dceb;
+  --syntax-operator: #94e2d5;
   --syntax-punctuation: #9399b2;
   --syntax-string: #a6e3a1;
-  --syntax-tag: #f5c2e7;
+  --syntax-tag: #89b4fa;
   --syntax-type: #f9e2af;
 }
 
@@ -49,41 +50,41 @@
   :root[data-theme="catppuccin"] {
     --background: #eff1f5;
     --shell: #e6e9ef;
-    --foreground: #484b64;
+    --foreground: #474a64;
     --card: #e6e9ef;
-    --card-foreground: #484b64;
-    --popover: #eff1f5;
-    --popover-foreground: #484b64;
-    --primary: #8230e7;
+    --card-foreground: #474a64;
+    --popover: #e6e9ef;
+    --popover-foreground: #474a64;
+    --primary: #8737ed;
     --primary-foreground: #eff1f5;
-    --secondary: #e6e9ef;
-    --secondary-foreground: #484b64;
-    --muted: #dce0e8;
-    --muted-foreground: #606278;
+    --secondary: #ccd0da;
+    --secondary-foreground: #474a64;
+    --muted: #ccd0da;
+    --muted-foreground: #55586e;
     --accent: #ccd0da;
-    --accent-foreground: #484b64;
-    --destructive: #cf0737;
-    --success: #1e7800;
-    --warning: #945b01;
-    --info: #007284;
-    --border: #ccd0da;
-    --input: #9ca0b0;
+    --accent-foreground: #474a64;
+    --destructive: #c60134;
+    --success: #1b7200;
+    --warning: #ad3f00;
+    --info: #0e56e5;
+    --border: #acb0be;
+    --input: #8c8fa1;
     --ink-on-dark: var(--background);
     --ink-on-light: var(--foreground);
-    --ring: #8230e7;
-    --faint: #606278;
-    --selection: #d2d4dc;
-    --syntax-comment: #65687c;
-    --syntax-function: #155dec;
-    --syntax-keyword: #8230e7;
-    --syntax-keyword-control: #c9253c;
-    --syntax-keyword-import: #ac3d91;
-    --syntax-member: #155dec;
-    --syntax-number: #b64401;
-    --syntax-operator: #03709d;
-    --syntax-punctuation: #65687c;
-    --syntax-string: #1e7800;
-    --syntax-tag: #ac3d91;
-    --syntax-type: #945b01;
+    --ring: #8737ed;
+    --faint: #55586e;
+    --selection: #cccfd7;
+    --syntax-comment: #656877;
+    --syntax-function: #145ceb;
+    --syntax-keyword: #8737ed;
+    --syntax-keyword-control: #8737ed;
+    --syntax-keyword-import: #8737ed;
+    --syntax-member: #4c4f69;
+    --syntax-number: #b54300;
+    --syntax-operator: #01737b;
+    --syntax-punctuation: #656877;
+    --syntax-string: #1d7a00;
+    --syntax-tag: #145ceb;
+    --syntax-type: #8f5f02;
   }
 }

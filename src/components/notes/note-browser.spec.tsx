@@ -63,7 +63,7 @@ function mount(
     }
 
     if (command === "get_theme") {
-      return "inki";
+      return "default";
     }
 
     if (command === "get_shortcuts") {

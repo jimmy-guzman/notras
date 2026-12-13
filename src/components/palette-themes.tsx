@@ -22,19 +22,21 @@ export function PaletteThemes({
     <>
       <CommandEmpty>no matching themes</CommandEmpty>
       <CommandGroup heading="theme">
-        {themes.flatMap((choice) =>
-          choice.includes(query.trim().toLowerCase()) ? (
+        {themes.flatMap(({ label, name }) =>
+          [label, name].some((text) =>
+            text.includes(query.trim().toLowerCase())
+          ) ? (
             <CommandItem
-              aria-checked={choice === current}
-              data-checked={choice === current}
-              key={choice}
+              aria-checked={name === current}
+              data-checked={name === current}
+              key={name}
               onSelect={() => {
-                onPick(choice);
+                onPick(name);
               }}
-              value={`theme-${choice}`}
+              value={`theme-${name}`}
             >
               <PaletteIcon />
-              {choice}
+              {label}
             </CommandItem>
           ) : (
             []

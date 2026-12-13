@@ -555,14 +555,14 @@ describe("native smoke", () => {
 
     try {
       await first
-        .$('html[data-theme="inki"]')
+        .$('html[data-theme="default"]')
         .waitForExist({ timeout: 30_000 });
 
       const main = await first.getWindowHandle();
       await openCapture(first);
       const capture = await first.getWindowHandle();
       await first
-        .$('html[data-theme="inki"]')
+        .$('html[data-theme="default"]')
         .waitForExist({ timeout: 15_000 });
       await first.switchToWindow(main);
       await first.tauri.execute(
@@ -666,10 +666,10 @@ describe("native smoke", () => {
       // The theme test before this one leaves its pick saved.
       await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
       await session.tauri.execute(
-        async ({ core }) => await core.invoke("set_theme", { theme: "inki" })
+        async ({ core }) => await core.invoke("set_theme", { theme: "default" })
       );
       await session
-        .$('html[data-theme="inki"]')
+        .$('html[data-theme="default"]')
         .waitForExist({ timeout: 10_000 });
       const main = await session.getWindowHandle();
 
@@ -698,7 +698,7 @@ describe("native smoke", () => {
 
       await session.switchToWindow(settings);
       await session
-        .$('html[data-theme="inki"] [role="tab"][aria-selected="true"]')
+        .$('html[data-theme="default"] [role="tab"][aria-selected="true"]')
         .waitForExist({ timeout: 15_000 });
       await click('[role="tab"]', "appearance");
       // The theme list stays disabled, and ignores a click, until the saved
