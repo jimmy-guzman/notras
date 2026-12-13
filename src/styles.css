@@ -775,6 +775,9 @@ body.dragging .ProseMirror .selected-text,
   font-size: 0.75em;
   color: var(--muted-foreground);
 }
+.suggestion-item-selected .suggestion-hint {
+  color: var(--accent-foreground);
+}
 
 .ProseMirror pre {
   font-family: var(--font-mono);
@@ -1013,7 +1016,8 @@ body.dragging .ProseMirror .selected-text,
   height: 1.75rem;
   padding-inline: 0.5rem;
   font-size: 0.8rem;
-  background: var(--input);
+  color: var(--foreground);
+  background: var(--muted);
   border-radius: calc(var(--radius-lg) - 0.35rem);
 }
 .link-editor-row {

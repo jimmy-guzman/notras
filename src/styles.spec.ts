@@ -494,6 +494,19 @@ describe("shared surface colors", () => {
     expect(completed).toContain("text-decoration: line-through;");
     expect(completed).not.toContain("opacity:");
   });
+
+  it("should paint link editor fields with a pair the contrast spec checks", () => {
+    const field = blockOf(source, ".link-editor-input");
+
+    expect(field).toContain("color: var(--foreground);");
+    expect(field).toContain("background: var(--muted);");
+  });
+
+  it("should give a selected slash-menu hint the selected row's ink", () => {
+    expect(
+      blockOf(source, ".suggestion-item-selected .suggestion-hint")
+    ).toContain("color: var(--accent-foreground);");
+  });
 });
 
 /**
