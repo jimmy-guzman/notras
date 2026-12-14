@@ -39,10 +39,14 @@ pub enum Theme {
     Ayu,
     Catppuccin,
     Dracula,
+    Everforest,
+    Flexoki,
     Github,
     Gruvbox,
+    Nord,
     One,
     RosePine,
+    Solarized,
     TokyoNight,
 }
 

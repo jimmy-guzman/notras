@@ -1,0 +1,91 @@
+/* Everforest Dark and Light, medium contrast, from sainnhe/everforest-vscode.
+   Its list fill is bg4 at full strength, since at the port's alpha a row
+   vanishes on the popover. The dark selection is bg4 too. The light one
+   is the Vim palette's bg5, since the VS Code steps all sit on the muted
+   fill. Green is the primary. Mapped by the roles in DESIGN.md.
+   An ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="everforest"],
+:root[data-theme="everforest"] .print-sheet .code-block-wrapper {
+  --background: #2d353b;
+  --shell: #21272b;
+  --foreground: #d3c6aa;
+  --card: #21272b;
+  --card-foreground: #d3c6aa;
+  --popover: #343f44;
+  --popover-foreground: #d3c6aa;
+  --primary: #a7c080;
+  --primary-foreground: #2d353b;
+  --secondary: #343f44;
+  --secondary-foreground: #d3c6aa;
+  --muted: #3d484d;
+  --muted-foreground: #a9b7ad;
+  --accent: #475258;
+  --accent-foreground: #d3c6aa;
+  --destructive: #fe9395;
+  --success: #a7c080;
+  --warning: #dbbc7f;
+  --info: #81bdb5;
+  --border: #3d484d;
+  --input: #4f585e;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #a7c080;
+  --faint: #a9b7ad;
+  --selection: #475258;
+  --syntax-comment: #919f95;
+  --syntax-function: #a7c080;
+  --syntax-keyword: #e67e80;
+  --syntax-keyword-control: #e67e80;
+  --syntax-keyword-import: #83c092;
+  --syntax-member: #d3c6aa;
+  --syntax-number: #d699b6;
+  --syntax-operator: #e69875;
+  --syntax-punctuation: #d3c6aa;
+  --syntax-string: #dbbc7f;
+  --syntax-tag: #e69875;
+  --syntax-type: #7fbbb3;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="everforest"] {
+    --background: #fdf6e3;
+    --shell: #efebd4;
+    --foreground: #424f57;
+    --card: #efebd4;
+    --card-foreground: #424f57;
+    --popover: #f4f0d9;
+    --popover-foreground: #424f57;
+    --primary: #607100;
+    --primary-foreground: #fdf6e3;
+    --secondary: #f4f0d9;
+    --secondary-foreground: #424f57;
+    --muted: #e6e2cc;
+    --muted-foreground: #5c675a;
+    --accent: #e6e2cc;
+    --accent-foreground: #424f57;
+    --destructive: #c72029;
+    --success: #5e6e00;
+    --warning: #955900;
+    --info: #006d9c;
+    --border: #e6e2cc;
+    --input: #e0dcc7;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #8da101;
+    --faint: #5c675a;
+    --selection: #bdc3af;
+    --syntax-comment: #626d60;
+    --syntax-function: #607100;
+    --syntax-keyword: #cc262d;
+    --syntax-keyword-control: #cc262d;
+    --syntax-keyword-import: #007952;
+    --syntax-member: #5c6a72;
+    --syntax-number: #af3d8e;
+    --syntax-operator: #b84500;
+    --syntax-punctuation: #5c6a72;
+    --syntax-string: #985c00;
+    --syntax-tag: #b84500;
+    --syntax-type: #0371a0;
+  }
+}

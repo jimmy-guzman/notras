@@ -43,14 +43,22 @@ const CATPPUCCIN_DARK: Color = Color(0x1e, 0x1e, 0x2e, 255);
 const CATPPUCCIN_LIGHT: Color = Color(0xef, 0xf1, 0xf5, 255);
 const DRACULA_DARK: Color = Color(0x28, 0x2a, 0x36, 255);
 const DRACULA_LIGHT: Color = Color(0xff, 0xfb, 0xeb, 255);
+const EVERFOREST_DARK: Color = Color(0x2d, 0x35, 0x3b, 255);
+const EVERFOREST_LIGHT: Color = Color(0xfd, 0xf6, 0xe3, 255);
+const FLEXOKI_DARK: Color = Color(0x10, 0x0f, 0x0f, 255);
+const FLEXOKI_LIGHT: Color = Color(0xff, 0xfc, 0xf0, 255);
 const GITHUB_DARK: Color = Color(0x0d, 0x11, 0x17, 255);
 const GITHUB_LIGHT: Color = Color(0xff, 0xff, 0xff, 255);
 const GRUVBOX_DARK: Color = Color(0x28, 0x28, 0x28, 255);
 const GRUVBOX_LIGHT: Color = Color(0xfb, 0xf1, 0xc7, 255);
+const NORD_DARK: Color = Color(0x2e, 0x34, 0x40, 255);
+const NORD_LIGHT: Color = Color(0xec, 0xef, 0xf4, 255);
 const ONE_DARK: Color = Color(0x28, 0x2c, 0x34, 255);
 const ONE_LIGHT: Color = Color(0xfa, 0xfa, 0xfa, 255);
 const ROSE_PINE_DARK: Color = Color(0x19, 0x17, 0x24, 255);
 const ROSE_PINE_LIGHT: Color = Color(0xfa, 0xf4, 0xed, 255);
+const SOLARIZED_DARK: Color = Color(0x00, 0x2b, 0x36, 255);
+const SOLARIZED_LIGHT: Color = Color(0xfd, 0xf6, 0xe3, 255);
 const TOKYO_NIGHT_DARK: Color = Color(0x1a, 0x1b, 0x26, 255);
 const TOKYO_NIGHT_LIGHT: Color = Color(0xe1, 0xe2, 0xe7, 255);
 
@@ -69,14 +77,22 @@ pub(crate) fn background_for(theme: Theme, scheme: tauri::Theme) -> Color {
         (Theme::Catppuccin, _) => CATPPUCCIN_DARK,
         (Theme::Dracula, tauri::Theme::Light) => DRACULA_LIGHT,
         (Theme::Dracula, _) => DRACULA_DARK,
+        (Theme::Everforest, tauri::Theme::Light) => EVERFOREST_LIGHT,
+        (Theme::Everforest, _) => EVERFOREST_DARK,
+        (Theme::Flexoki, tauri::Theme::Light) => FLEXOKI_LIGHT,
+        (Theme::Flexoki, _) => FLEXOKI_DARK,
         (Theme::Github, tauri::Theme::Light) => GITHUB_LIGHT,
         (Theme::Github, _) => GITHUB_DARK,
         (Theme::Gruvbox, tauri::Theme::Light) => GRUVBOX_LIGHT,
         (Theme::Gruvbox, _) => GRUVBOX_DARK,
+        (Theme::Nord, tauri::Theme::Light) => NORD_LIGHT,
+        (Theme::Nord, _) => NORD_DARK,
         (Theme::One, tauri::Theme::Light) => ONE_LIGHT,
         (Theme::One, _) => ONE_DARK,
         (Theme::RosePine, tauri::Theme::Light) => ROSE_PINE_LIGHT,
         (Theme::RosePine, _) => ROSE_PINE_DARK,
+        (Theme::Solarized, tauri::Theme::Light) => SOLARIZED_LIGHT,
+        (Theme::Solarized, _) => SOLARIZED_DARK,
         (Theme::TokyoNight, tauri::Theme::Light) => TOKYO_NIGHT_LIGHT,
         (Theme::TokyoNight, _) => TOKYO_NIGHT_DARK,
     }
@@ -717,6 +733,22 @@ mod tests {
             DRACULA_LIGHT
         );
         assert_eq!(
+            background_for(Theme::Everforest, tauri::Theme::Dark),
+            EVERFOREST_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Everforest, tauri::Theme::Light),
+            EVERFOREST_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::Flexoki, tauri::Theme::Dark),
+            FLEXOKI_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Flexoki, tauri::Theme::Light),
+            FLEXOKI_LIGHT
+        );
+        assert_eq!(
             background_for(Theme::Github, tauri::Theme::Dark),
             GITHUB_DARK
         );
@@ -732,6 +764,8 @@ mod tests {
             background_for(Theme::Gruvbox, tauri::Theme::Light),
             GRUVBOX_LIGHT
         );
+        assert_eq!(background_for(Theme::Nord, tauri::Theme::Dark), NORD_DARK);
+        assert_eq!(background_for(Theme::Nord, tauri::Theme::Light), NORD_LIGHT);
         assert_eq!(background_for(Theme::One, tauri::Theme::Dark), ONE_DARK);
         assert_eq!(background_for(Theme::One, tauri::Theme::Light), ONE_LIGHT);
         assert_eq!(
@@ -741,6 +775,14 @@ mod tests {
         assert_eq!(
             background_for(Theme::RosePine, tauri::Theme::Light),
             ROSE_PINE_LIGHT
+        );
+        assert_eq!(
+            background_for(Theme::Solarized, tauri::Theme::Dark),
+            SOLARIZED_DARK
+        );
+        assert_eq!(
+            background_for(Theme::Solarized, tauri::Theme::Light),
+            SOLARIZED_LIGHT
         );
         assert_eq!(
             background_for(Theme::TokyoNight, tauri::Theme::Dark),

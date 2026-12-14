@@ -1,0 +1,91 @@
+/* Flexoki Dark and Light from kepano/flexoki's VS Code theme, its
+   translucent selection resolved over the background. The card is
+   Flexoki's 950 in dark and 50 in light, since the port paints code on
+   its own editor fill. Cyan is the primary. Mapped by the roles in
+   DESIGN.md.
+   An ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="flexoki"],
+:root[data-theme="flexoki"] .print-sheet .code-block-wrapper {
+  --background: #100f0f;
+  --shell: #100f0f;
+  --foreground: #cecdc3;
+  --card: #1c1b1a;
+  --card-foreground: #cecdc3;
+  --popover: #1c1b1a;
+  --popover-foreground: #cecdc3;
+  --primary: #3aa99f;
+  --primary-foreground: #100f0f;
+  --secondary: #1c1b1a;
+  --secondary-foreground: #cecdc3;
+  --muted: #282726;
+  --muted-foreground: #908e89;
+  --accent: #403e3c;
+  --accent-foreground: #cecdc3;
+  --destructive: #e35d50;
+  --success: #879a39;
+  --warning: #da702c;
+  --info: #4b8dc6;
+  --border: #343331;
+  --input: #403e3c;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #3aa99f;
+  --faint: #908e89;
+  --selection: #363533;
+  --syntax-comment: #878580;
+  --syntax-function: #da702c;
+  --syntax-keyword: #879a39;
+  --syntax-keyword-control: #879a39;
+  --syntax-keyword-import: #dc574a;
+  --syntax-member: #4688c1;
+  --syntax-number: #8b7ec8;
+  --syntax-operator: #dc574a;
+  --syntax-punctuation: #878580;
+  --syntax-string: #3aa99f;
+  --syntax-tag: #4688c1;
+  --syntax-type: #d0a215;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="flexoki"] {
+    --background: #fffcf0;
+    --shell: #fffcf0;
+    --foreground: #100f0f;
+    --card: #f2f0e5;
+    --card-foreground: #100f0f;
+    --popover: #f2f0e5;
+    --popover-foreground: #100f0f;
+    --primary: #22817a;
+    --primary-foreground: #fffcf0;
+    --secondary: #f2f0e5;
+    --secondary-foreground: #100f0f;
+    --muted: #e6e4d9;
+    --muted-foreground: #676661;
+    --accent: #cecdc3;
+    --accent-foreground: #100f0f;
+    --destructive: #af3029;
+    --success: #577000;
+    --warning: #af4600;
+    --info: #205ea6;
+    --border: #dad8ce;
+    --input: #cecdc3;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #24837b;
+    --faint: #676661;
+    --selection: #bfbdb4;
+    --syntax-comment: #6e6d68;
+    --syntax-function: #b74d0d;
+    --syntax-keyword: #5d7600;
+    --syntax-keyword-control: #5d7600;
+    --syntax-keyword-import: #af3029;
+    --syntax-member: #205ea6;
+    --syntax-number: #5e409d;
+    --syntax-operator: #af3029;
+    --syntax-punctuation: #6e6d68;
+    --syntax-string: #167a73;
+    --syntax-tag: #205ea6;
+    --syntax-type: #8f6600;
+  }
+}

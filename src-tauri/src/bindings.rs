@@ -1722,17 +1722,17 @@ mod tests {
             Ok(json!("catppuccin"))
         );
 
-        assert!(invoke(&window, "set_theme", json!({"theme": "solarized"})).is_err());
+        assert!(invoke(&window, "set_theme", json!({"theme": "monokai"})).is_err());
         let unchanged: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
         assert_eq!(unchanged["theme"], "catppuccin");
 
-        fs::write(&settings, br#"{"theme":"solarized"}"#).unwrap();
+        fs::write(&settings, br#"{"theme":"monokai"}"#).unwrap();
         let error = crate::settings::Settings::load(settings).err().unwrap();
         assert_eq!(
             serde_json::to_value(error).unwrap(),
             json!({
                 "kind": "failed",
-                "message": "The saved theme \"solarized\" is not a theme notras has"
+                "message": "The saved theme \"monokai\" is not a theme notras has"
             })
         );
     }

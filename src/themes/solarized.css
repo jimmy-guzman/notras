@@ -1,0 +1,91 @@
+/* Solarized Dark and Light from VS Code's built-in Solarized themes, on
+   Ethan Schoonover's palette. Cyan is the dark primary and yellow the
+   light one, as each port's accent. The light selection is the port's
+   list highlight, since its own selection is the card's fill. Mapped by
+   the roles in DESIGN.md.
+   An ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="solarized"],
+:root[data-theme="solarized"] .print-sheet .code-block-wrapper {
+  --background: #002b36;
+  --shell: #00212b;
+  --foreground: #a3b5b7;
+  --card: #00212b;
+  --card-foreground: #a3b5b7;
+  --popover: #00212b;
+  --popover-foreground: #a3b5b7;
+  --primary: #2aa198;
+  --primary-foreground: #002b36;
+  --secondary: #003847;
+  --secondary-foreground: #a3b5b7;
+  --muted: #003847;
+  --muted-foreground: #879ea5;
+  --accent: #005a6f;
+  --accent-foreground: #b6c9cb;
+  --destructive: #fa5148;
+  --success: #859900;
+  --warning: #b58900;
+  --info: #2e91d8;
+  --border: #073642;
+  --input: #586e75;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #2aa198;
+  --faint: #879ea5;
+  --selection: #274642;
+  --syntax-comment: #7a9198;
+  --syntax-function: #3093da;
+  --syntax-keyword: #859900;
+  --syntax-keyword-control: #859900;
+  --syntax-keyword-import: #859900;
+  --syntax-member: #839496;
+  --syntax-number: #ef5299;
+  --syntax-operator: #859900;
+  --syntax-punctuation: #839496;
+  --syntax-string: #2aa198;
+  --syntax-tag: #3093da;
+  --syntax-type: #e76535;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="solarized"] {
+    --background: #fdf6e3;
+    --shell: #eee8d5;
+    --foreground: #3a4f57;
+    --card: #eee8d5;
+    --card-foreground: #3a4f57;
+    --popover: #eee8d5;
+    --popover-foreground: #3a4f57;
+    --primary: #8b6100;
+    --primary-foreground: #fdf6e3;
+    --secondary: #ddd6c1;
+    --secondary-foreground: #3a4f57;
+    --muted: #ddd6c1;
+    --muted-foreground: #536060;
+    --accent: #dfca88;
+    --accent-foreground: #3a4f57;
+    --destructive: #c51019;
+    --success: #586900;
+    --warning: #855a00;
+    --info: #0065aa;
+    --border: #ddd6c1;
+    --input: #93a1a1;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #b58900;
+    --faint: #536060;
+    --selection: #dfca88;
+    --syntax-comment: #5e6b6b;
+    --syntax-function: #006cb1;
+    --syntax-keyword: #5f7000;
+    --syntax-keyword-control: #5f7000;
+    --syntax-keyword-import: #5f7000;
+    --syntax-member: #576c74;
+    --syntax-number: #c22274;
+    --syntax-operator: #5f7000;
+    --syntax-punctuation: #576c74;
+    --syntax-string: #00756e;
+    --syntax-tag: #006cb1;
+    --syntax-type: #bc3d00;
+  }
+}

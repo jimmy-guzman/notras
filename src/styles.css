@@ -12,10 +12,14 @@
 @import "@/themes/ayu.css";
 @import "@/themes/catppuccin.css";
 @import "@/themes/dracula.css";
+@import "@/themes/everforest.css";
+@import "@/themes/flexoki.css";
 @import "@/themes/github.css";
 @import "@/themes/gruvbox.css";
+@import "@/themes/nord.css";
 @import "@/themes/one.css";
 @import "@/themes/rose-pine.css";
+@import "@/themes/solarized.css";
 @import "@/themes/tokyo-night.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
@@ -888,7 +892,7 @@ body.dragging .ProseMirror .selected-text,
     background 0.15s ease;
 }
 .code-block-button:hover {
-  color: var(--foreground);
+  color: var(--accent-foreground);
   background: var(--accent);
 }
 .code-block-language-width {
@@ -919,7 +923,7 @@ body.dragging .ProseMirror .selected-text,
   border-radius: var(--radius-sm);
 }
 .code-block-language:hover {
-  color: var(--foreground);
+  color: var(--accent-foreground);
   background: var(--accent);
 }
 

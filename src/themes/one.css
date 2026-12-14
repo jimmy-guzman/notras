@@ -1,7 +1,8 @@
 /* Atom One Dark and Atom One Light, the VS Code ports that carry the colors
-   Atom's own Less resolves. Mapped by the roles in DESIGN.md. An ink that
-   misses a contrast floor in styles.spec.ts moves in OKLCH lightness,
-   keeping its hue, lighter on dark and darker on light. */
+   Atom's own Less resolves. The light selection takes the accent fill, so
+   it stays apart from the muted fill. Mapped by the roles in DESIGN.md. An
+   ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
 :root[data-theme="one"],
 :root[data-theme="one"] .print-sheet .code-block-wrapper {
   --background: #282c34;
@@ -71,7 +72,7 @@
     --ink-on-light: var(--foreground);
     --ring: #4759e9;
     --faint: #636671;
-    --selection: #e5e5e6;
+    --selection: #dbdbdc;
     --syntax-comment: #69696c;
     --syntax-function: #3460da;
     --syntax-keyword: #a626a4;

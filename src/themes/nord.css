@@ -1,0 +1,93 @@
+/* Nord from nordtheme/visual-studio-code for dark. Nord has no light
+   scheme, so light takes the one Obsidian's Minimal theme uses for its
+   Nord color scheme: Snow Storm as the paper and Polar Night as the ink.
+   Secondary text is Minimal's too, since the VS Code port sets it near the
+   body ink. The dark card is nord1, since the port paints code on its
+   editor fill, and the dark selection is nord3, since the port's sits on
+   the muted fill. Mapped by the roles in DESIGN.md.
+   An ink that misses a contrast floor in styles.spec.ts moves in OKLCH
+   lightness, keeping its hue, lighter on dark and darker on light. */
+:root[data-theme="nord"],
+:root[data-theme="nord"] .print-sheet .code-block-wrapper {
+  --background: #2e3440;
+  --shell: #2e3440;
+  --foreground: #d8dee9;
+  --card: #3b4252;
+  --card-foreground: #d8dee9;
+  --popover: #3b4252;
+  --popover-foreground: #d8dee9;
+  --primary: #88c0d0;
+  --primary-foreground: #2e3440;
+  --secondary: #3b4252;
+  --secondary-foreground: #d8dee9;
+  --muted: #434c5e;
+  --muted-foreground: #abbdda;
+  --accent: #434c5e;
+  --accent-foreground: #d8dee9;
+  --destructive: #ff9da4;
+  --success: #a5c18e;
+  --warning: #ebcb8b;
+  --info: #9bbcdd;
+  --border: #3b4252;
+  --input: #4c566a;
+  --ink-on-dark: var(--foreground);
+  --ink-on-light: var(--background);
+  --ring: #88c0d0;
+  --faint: #abbdda;
+  --selection: #4c566a;
+  --syntax-comment: #a0aeca;
+  --syntax-function: #88c0d0;
+  --syntax-keyword: #90b1d1;
+  --syntax-keyword-control: #90b1d1;
+  --syntax-keyword-import: #90b1d1;
+  --syntax-member: #d8dee9;
+  --syntax-number: #c9a2c1;
+  --syntax-operator: #90b1d1;
+  --syntax-punctuation: #eceff4;
+  --syntax-string: #a3be8c;
+  --syntax-tag: #90b1d1;
+  --syntax-type: #8fbcbb;
+}
+
+@media (prefers-color-scheme: light), print {
+  :root[data-theme="nord"] {
+    --background: #eceff4;
+    --shell: #e5e9f0;
+    --foreground: #2e3440;
+    --card: #e5e9f0;
+    --card-foreground: #2e3440;
+    --popover: #e5e9f0;
+    --popover-foreground: #2e3440;
+    --primary: #496b95;
+    --primary-foreground: #eceff4;
+    --secondary: #e5e9f0;
+    --secondary-foreground: #2e3440;
+    --muted: #d8dee9;
+    --muted-foreground: #5a6273;
+    --accent: #d8dee9;
+    --accent-foreground: #2e3440;
+    --destructive: #a04550;
+    --success: #526a3c;
+    --warning: #7b5e1d;
+    --info: #476583;
+    --border: #d8dee9;
+    --input: #bbcadc;
+    --ink-on-dark: var(--background);
+    --ink-on-light: var(--foreground);
+    --ring: #5e81ac;
+    --faint: #5a6273;
+    --selection: #bbcadc;
+    --syntax-comment: #5c6983;
+    --syntax-function: #3a707f;
+    --syntax-keyword: #4d6c89;
+    --syntax-keyword-control: #4d6c89;
+    --syntax-keyword-import: #4d6c89;
+    --syntax-member: #2e3440;
+    --syntax-number: #815e7b;
+    --syntax-operator: #4d6c89;
+    --syntax-punctuation: #4c566a;
+    --syntax-string: #587042;
+    --syntax-tag: #4d6c89;
+    --syntax-type: #457070;
+  }
+}

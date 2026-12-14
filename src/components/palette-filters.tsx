@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import {
+  CommandDetail,
   CommandEmpty,
   CommandGroup,
   CommandItem,
@@ -38,7 +39,7 @@ export function PaletteFilters({
             <CommandItem key={prefix} onSelect={onSelect} value={prefix}>
               <Icon />
               <span className="flex-1">{label}</span>
-              <span className="text-muted-foreground text-xs">{prefix}</span>
+              <CommandDetail>{prefix}</CommandDetail>
             </CommandItem>
           ) : (
             []
