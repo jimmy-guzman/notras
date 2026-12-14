@@ -8,7 +8,7 @@ export function Highlighted({
   className,
   text,
 }: {
-  className: string;
+  className?: string;
   text: string;
 }) {
   return (
@@ -16,7 +16,7 @@ export function Highlighted({
       {getSnippetParts(text).map((part) =>
         part.match ? (
           <mark
-            className="bg-primary/20 text-foreground rounded-xs"
+            className="bg-primary/20 text-foreground group-data-selected/command-item:text-accent-foreground rounded-xs group-data-selected/command-item:bg-transparent group-data-selected/command-item:underline"
             key={part.id}
           >
             {part.text}
@@ -46,7 +46,7 @@ export function NoteLabel({
         <PinIcon aria-label="pinned" className="size-3 opacity-60" />
       ) : null}
       {note.folder === "" ? null : (
-        <span className="text-muted-foreground max-w-1/3 shrink-0 truncate text-xs">
+        <span className="text-muted-foreground group-data-selected/command-item:text-accent-foreground max-w-1/3 shrink-0 truncate text-xs">
           {note.folder}
         </span>
       )}

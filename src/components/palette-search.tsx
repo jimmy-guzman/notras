@@ -6,7 +6,11 @@ import { useLayoutEffect, useState } from "react";
 
 import { Highlighted, NoteLabel } from "@/components/notes/note-label";
 import { Button } from "@/components/ui/button";
-import { CommandGroup, CommandItem } from "@/components/ui/command";
+import {
+  CommandDetail,
+  CommandGroup,
+  CommandItem,
+} from "@/components/ui/command";
 import {
   Empty,
   EmptyContent,
@@ -63,16 +67,13 @@ function NoteItem({ disabled, note, onSelect }: NoteItemProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         <NoteLabel note={note}>
           {note.tags.length === 0 ? null : (
-            <span className="text-muted-foreground truncate text-xs">
-              {tagLabel(note.tags)}
-            </span>
+            <CommandDetail>{tagLabel(note.tags)}</CommandDetail>
           )}
         </NoteLabel>
         {note.snippet === null ? null : (
-          <Highlighted
-            className="text-muted-foreground truncate text-xs"
-            text={note.snippet}
-          />
+          <CommandDetail>
+            <Highlighted text={note.snippet} />
+          </CommandDetail>
         )}
       </div>
     </CommandItem>
@@ -468,9 +469,9 @@ function NoteResults({
               <span className="truncate">
                 create &quot;{query.trim()}&quot;
               </span>
-              <span className="text-muted-foreground truncate text-xs">
+              <CommandDetail>
                 {filenameFromTitle(query.trim())}.md
-              </span>
+              </CommandDetail>
             </CommandItem>
           ) : null}
         </CommandGroup>
@@ -584,15 +585,11 @@ export function PaletteSearch({
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{label}</span>
                 {detail === undefined ? null : (
-                  <span className="text-muted-foreground truncate text-xs">
-                    {detail}
-                  </span>
+                  <CommandDetail>{detail}</CommandDetail>
                 )}
               </div>
               {count === undefined ? null : (
-                <span className="text-muted-foreground text-xs tabular-nums">
-                  {count}
-                </span>
+                <CommandDetail>{count}</CommandDetail>
               )}
             </CommandItem>
           ))}

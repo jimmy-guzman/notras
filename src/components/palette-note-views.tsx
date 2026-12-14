@@ -11,7 +11,11 @@ import {
 
 import { NoteLabel } from "@/components/notes/note-label";
 import { Button } from "@/components/ui/button";
-import { CommandGroup, CommandItem } from "@/components/ui/command";
+import {
+  CommandDetail,
+  CommandGroup,
+  CommandItem,
+} from "@/components/ui/command";
 import { toast } from "@/components/ui/toast";
 import { contextFrom } from "@/core/links";
 import { filenameFromTitle } from "@/core/notes";
@@ -20,8 +24,7 @@ import { noteQueries } from "@/data/queries";
 import { changeNoteMetadata } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
 
-const COUNT_CLASS =
-  "w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums";
+const COUNT_CLASS = "w-8 shrink-0 text-right";
 
 interface FolderItemProps {
   count: number;
@@ -38,7 +41,9 @@ function FolderItem({ count, folder, onMove }: FolderItemProps) {
     <CommandItem onSelect={move} value={`move-${folder}`}>
       <FolderIcon />
       <span className="flex-1 truncate">{folder}</span>
-      <span className={COUNT_CLASS}>{count === 0 ? null : count}</span>
+      <CommandDetail className={COUNT_CLASS}>
+        {count === 0 ? null : count}
+      </CommandDetail>
     </CommandItem>
   );
 }
@@ -69,7 +74,7 @@ function TagChoiceItem({
     >
       <HashIcon />
       <span className="flex-1 truncate">{name}</span>
-      <span className={COUNT_CLASS}>{count}</span>
+      <CommandDetail className={COUNT_CLASS}>{count}</CommandDetail>
     </CommandItem>
   );
 }
@@ -198,9 +203,7 @@ export function RenameView({
         <CommandItem onSelect={onConfirm} value="confirm-rename">
           <PencilIcon />
           <span className="truncate">rename to &quot;{draftTitle}&quot;</span>
-          <span className="text-muted-foreground truncate text-xs">
-            {filenameFromTitle(draftTitle)}.md
-          </span>
+          <CommandDetail>{filenameFromTitle(draftTitle)}.md</CommandDetail>
         </CommandItem>
       )}
       <CommandItem onSelect={onCancel} value="cancel-rename">
@@ -430,9 +433,7 @@ export function LinksToView({ onOpen, path, query, title }: LinksToViewProps) {
               <FileTextIcon className="mt-0.5" />
               <span className="flex min-w-0 flex-col">
                 <NoteLabel note={note} />
-                <span className="text-muted-foreground truncate text-xs">
-                  {contextFrom(first)}
-                </span>
+                <CommandDetail>{contextFrom(first)}</CommandDetail>
               </span>
             </CommandItem>
           );

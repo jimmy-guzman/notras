@@ -1,9 +1,10 @@
 /* Catppuccin Mocha and Latte from catppuccin/palette, by the roles the
    Catppuccin VS Code theme gives them. Secondary text is Subtext 0, the
-   style guide's label color, since the VS Code theme sets none. Mapped by
-   the roles in DESIGN.md. An ink that misses a contrast floor in
-   styles.spec.ts moves in OKLCH lightness, keeping its hue, lighter on dark
-   and darker on light. */
+   style guide's label color, since the VS Code theme sets none. The Latte
+   selection is Surface 1, since the VS Code theme's tint sits on the muted
+   fill. Mapped by the roles in DESIGN.md. An ink that misses a contrast
+   floor in styles.spec.ts moves in OKLCH lightness, keeping its hue,
+   lighter on dark and darker on light. */
 :root[data-theme="catppuccin"],
 :root[data-theme="catppuccin"] .print-sheet .code-block-wrapper {
   --background: #1e1e2e;
@@ -73,7 +74,7 @@
     --ink-on-light: var(--foreground);
     --ring: #8737ed;
     --faint: #55586e;
-    --selection: #cccfd7;
+    --selection: #bcc0cc;
     --syntax-comment: #656877;
     --syntax-function: #145ceb;
     --syntax-keyword: #8737ed;

@@ -533,7 +533,7 @@ export type Shortcut = "browse folders" | "browse history" | "browse notes" | "b
  *  The palette the app paints with. Each theme has a dark and a light scheme,
  *  and the appearance picks between them.
  */
-export type Theme = "default" | "ayu" | "catppuccin" | "dracula" | "github" | "gruvbox" | "one" | "rose-pine" | "tokyo-night";
+export type Theme = "default" | "ayu" | "catppuccin" | "dracula" | "everforest" | "flexoki" | "github" | "gruvbox" | "nord" | "one" | "rose-pine" | "solarized" | "tokyo-night";
 
 /**  Binding metadata for a Unix timestamp carried as numeric milliseconds. */
 export type UnixMillis = Date;

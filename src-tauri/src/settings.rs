@@ -362,7 +362,7 @@ mod tests {
             json!({"appearance": "sepia"}),
             json!({"appearance": null}),
             json!({"appearance": 1}),
-            json!({"theme": "solarized"}),
+            json!({"theme": "monokai"}),
             json!({"theme": null}),
             json!({"notesDir": null}),
             json!({"notesDir": []}),

@@ -1,8 +1,9 @@
 /* Rosé Pine and Rosé Pine Dawn from the Rosé Pine VS Code theme, its
-   translucent fills resolved over the surface beneath. Mapped by the roles
-   in DESIGN.md. An ink that misses a contrast floor in styles.spec.ts moves
-   in OKLCH lightness, keeping its hue, lighter on dark and darker on light.
-   */
+   translucent fills resolved over the surface beneath. The selection is
+   the palette's Highlight Med, so it stays apart from the muted fill.
+   Mapped by the roles in DESIGN.md. An ink that misses a contrast floor in
+   styles.spec.ts moves in OKLCH lightness, keeping its hue, lighter on
+   dark and darker on light. */
 :root[data-theme="rose-pine"],
 :root[data-theme="rose-pine"] .print-sheet .code-block-wrapper {
   --background: #191724;
@@ -30,7 +31,7 @@
   --ink-on-light: var(--background);
   --ring: #ebbcba;
   --faint: #928eac;
-  --selection: #2a2838;
+  --selection: #403d52;
   --syntax-comment: #8581b4;
   --syntax-function: #ebbcba;
   --syntax-keyword: #538db3;
@@ -72,7 +73,7 @@
     --ink-on-light: var(--foreground);
     --ring: #a15d63;
     --faint: #6b677e;
-    --selection: #efe9e5;
+    --selection: #dfdad9;
     --syntax-comment: #726f78;
     --syntax-function: #a15d63;
     --syntax-keyword: #286983;

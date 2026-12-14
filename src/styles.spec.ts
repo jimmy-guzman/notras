@@ -205,14 +205,10 @@ const toOklab = (hex: string) => {
     0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
     1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
     0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
-  ];
+  ] as const;
 };
 
-const fromOklab = ([lightness, a, b]: number[]) => {
-  if (lightness === undefined || a === undefined || b === undefined) {
-    throw new Error("an Oklab colour needs three channels");
-  }
-
+const fromOklab = ([lightness, a, b]: readonly [number, number, number]) => {
   const long = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const medium = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const short = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
@@ -232,23 +228,27 @@ const fromOklab = ([lightness, a, b]: number[]) => {
 
 /** `src/components/ui/toast.tsx` paints a toast 7% of its ink over `--popover`. */
 const toastSurface = (ink: string, popover: string) => {
-  const inkLab = toOklab(ink);
-  const popoverLab = toOklab(popover);
+  const [inkL, inkA, inkB] = toOklab(ink);
+  const [popoverL, popoverA, popoverB] = toOklab(popover);
 
-  return fromOklab(
-    popoverLab.map((channel, index) => {
-      const inkChannel = inkLab[index];
-
-      if (inkChannel === undefined) {
-        throw new Error(`${ink} has no Oklab channel ${index}`);
-      }
-
-      return channel * 0.93 + inkChannel * 0.07;
-    })
-  );
+  return fromOklab([
+    popoverL * 0.93 + inkL * 0.07,
+    popoverA * 0.93 + inkA * 0.07,
+    popoverB * 0.93 + inkB * 0.07,
+  ]);
 };
 
 const PLACEHOLDER_FLOOR = 2;
+
+/** Oklab distance under which a selection fill no longer reads apart from the surface beneath it. */
+const SELECTION_FLOOR = 0.03;
+
+const oklabDistance = (first: string, second: string) => {
+  const [firstL, firstA, firstB] = toOklab(first);
+  const [secondL, secondA, secondB] = toOklab(second);
+
+  return Math.hypot(firstL - secondL, firstA - secondA, firstB - secondB);
+};
 
 describe.each(palettes)("$scheme palette", ({ other, scheme, tokens }) => {
   it.each(PAIRS)("should clear WCAG AA for %s on %s", (text, surface) => {
@@ -507,6 +507,15 @@ describe("shared surface colors", () => {
       blockOf(source, ".suggestion-item-selected .suggestion-hint")
     ).toContain("color: var(--accent-foreground);");
   });
+
+  it.each([".code-block-button:hover", ".code-block-language:hover"])(
+    "should paint %s with the accent's own ink",
+    (selector) => {
+      expect(blockOf(source, selector)).toContain(
+        "color: var(--accent-foreground);"
+      );
+    }
+  );
 });
 
 /**
@@ -573,6 +582,24 @@ describe.each(palettes)("$scheme reading contrast", ({ scheme, tokens }) => {
       ).toBeGreaterThanOrEqual(7);
     }
   );
+
+  it.each(["background", "card", "muted", "popover", "shell"])(
+    "should keep the selection apart from the %s it highlights text on",
+    (surface) => {
+      expect(
+        oklabDistance(
+          tokenValue(scheme, tokens, "selection"),
+          tokenValue(scheme, tokens, surface)
+        )
+      ).toBeGreaterThanOrEqual(SELECTION_FLOOR);
+    }
+  );
+
+  it("should fill a code fence apart from the background it sits on", () => {
+    expect(tokenValue(scheme, tokens, "card")).not.toBe(
+      tokenValue(scheme, tokens, "background")
+    );
+  });
 
   it("should keep the muted fill apart from the popover it marks a pressed control on", () => {
     expect(tokenValue(scheme, tokens, "muted")).not.toBe(

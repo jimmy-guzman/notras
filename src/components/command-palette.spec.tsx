@@ -824,10 +824,14 @@ describe("recent commands", () => {
       "catppuccin",
       "default",
       "dracula",
+      "everforest",
+      "flexoki",
       "github",
       "gruvbox",
+      "nord",
       "one",
       "rosé pine",
+      "solarized",
       "tokyo night",
     ]);
     expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(

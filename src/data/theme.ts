@@ -9,10 +9,14 @@ export const themes = Object.values({
   catppuccin: { label: "catppuccin", name: "catppuccin" },
   default: { label: "default", name: "default" },
   dracula: { label: "dracula", name: "dracula" },
+  everforest: { label: "everforest", name: "everforest" },
+  flexoki: { label: "flexoki", name: "flexoki" },
   github: { label: "github", name: "github" },
   gruvbox: { label: "gruvbox", name: "gruvbox" },
+  nord: { label: "nord", name: "nord" },
   one: { label: "one", name: "one" },
   "rose-pine": { label: "rosé pine", name: "rose-pine" },
+  solarized: { label: "solarized", name: "solarized" },
   "tokyo-night": { label: "tokyo night", name: "tokyo-night" },
 } satisfies { [Name in Theme]: { label: string; name: Name } });
 
