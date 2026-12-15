@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.12.13](https://github.com/jimmy-guzman/notras/compare/v0.12.12...v0.12.13) (2026-12-14)
+
+
+### Features
+
+* **ui:** ✨ choose from seven more themes ([#633](https://github.com/jimmy-guzman/notras/issues/633)) ([df1cbd2](https://github.com/jimmy-guzman/notras/commit/df1cbd26e32e96a150a51457a2f1ca46902e10eb))
+* **ui:** ✨ choose nord, everforest, solarized or flexoki ([#634](https://github.com/jimmy-guzman/notras/issues/634)) ([91aca7c](https://github.com/jimmy-guzman/notras/commit/91aca7c3c9c3531ffdbe6cca6f9c434c464f852b))
+* **ui:** ✨ open settings in a window & remap shortcuts ([#608](https://github.com/jimmy-guzman/notras/issues/608)) ([02d96f7](https://github.com/jimmy-guzman/notras/commit/02d96f7880f84a571da32880a5def984f803b54c))
+
+
+### Bug Fixes
+
+* **deps:** 🐛 patch cookie and url advisories ([#609](https://github.com/jimmy-guzman/notras/issues/609)) ([bd5022d](https://github.com/jimmy-guzman/notras/commit/bd5022dbd4c79555ebb62cf7f4b0b67b0d3419fa))
+* **notes:** 🐛 index bare links as the editor draws them ([#628](https://github.com/jimmy-guzman/notras/issues/628)) ([2d70dad](https://github.com/jimmy-guzman/notras/commit/2d70dad3152b29f02e43352bf094d890224ac925))
+
 ## [0.12.12](https://github.com/jimmy-guzman/notras/compare/v0.12.11...v0.12.12) (2026-12-02)
 
 
