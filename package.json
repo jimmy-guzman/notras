@@ -78,7 +78,7 @@
     "valibot": "1.6.0"
   },
   "devDependencies": {
-    "@interfere/landmines": "0.1.1",
+    "@interfere/landmines": "0.4.0",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "2.13.1",
@@ -101,10 +101,10 @@
     "knip": "6.56.0",
     "lefthook": "2.3.2",
     "oxc-transform-react": "0.158.0",
-    "oxfmt": "0.79.0",
-    "oxlint": "1.96.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-plugin-react-doctor": "0.9.23",
-    "oxlint-tsgolint": "7.0.2008",
+    "oxlint-tsgolint": "7.0.2009",
     "playwright": "1.66.0",
     "shadcn": "4.24.1",
     "tailwindcss": "4.3.5",
