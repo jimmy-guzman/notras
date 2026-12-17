@@ -90,7 +90,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Avoid mocks.** Use the seams the code already has, described under "Test seam" in `ARCHITECTURE.md`. Where faking is unavoidable, fake at the furthest boundary, meaning the filesystem or the index, and not at the module sitting next to the code under test.
 
-- **The test changes first, and lands in the same commit as the behavior it asserts.** A failing test means the invariant is wrong or the change is, and deciding which comes before editing either.
+- **Change the test before the behavior it asserts.** A failing test means the invariant is wrong or the change is, and deciding which comes before editing either.
 
 ## Fixing bugs
 
