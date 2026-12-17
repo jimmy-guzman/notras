@@ -90,7 +90,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Avoid mocks.** Use the seams the code already has, described under "Test seam" in `ARCHITECTURE.md`. Where faking is unavoidable, fake at the furthest boundary, meaning the filesystem or the index, and not at the module sitting next to the code under test.
 
-- **A test and the behavior it asserts do not change in the same commit.** A failing test means the invariant is wrong or the change is, and deciding which comes before editing either.
+- **Change the test before the behavior it asserts.** A failing test means the invariant is wrong or the change is, and deciding which comes before editing either.
 
 ## Fixing bugs
 
@@ -235,18 +235,6 @@ These rules cover every markdown file here, plus commit messages and PR bodies.
 
 - **Never commit directly to `main`.** Branch off `main`, open a PR with `gh pr create`, and squash merge. Squashing keeps one logical change per commit in history, and titles in the commit format double as release notes.
 
-- **A PR description is prose under bold run-in labels, with no headings:**
-
-  ```markdown
-  Closes #123
-
-  **Why.** <The problem: what was wrong, how it showed up, why now.>
-
-  **Approach.** <The decisions the diff does not show.>
-
-  **Review.** <What the reviewer should do with this.>
-  ```
-
-  The issue reference stands alone on the first line when there is one. Why is required and comes first, since it frames how a reviewer reads the change, and it says what was wrong rather than what changed. Approach holds only what the diff cannot show: the alternative rejected, a departure from the usual pattern, what is out of scope, the one behavior change inside a refactor. Review names the feedback wanted, where to start, and a behavior that was never exercised that a reviewer would assume was covered. A label exists only when its sentence does, so a dependency bump is often a Why alone, and nothing follows Review. A real before and after, a number or a screenshot, sits after the sentence it supports. Keep each paragraph to three sentences or fewer, and the whole body under about 180 words. The no-wrap rule matters more here than anywhere else: GitHub renders every single newline in a PR body as a line break, so a wrapped body arrives as a ragged column.
+- **A PR description says why the change was needed, then anything a reviewer needs that the diff does not show.** That can be a rejected alternative, what is out of scope, or where to start reading. Pick the shape that fits the change: prose, bold labels, or headings. A dependency bump can be one sentence. Put `Closes #123` on its own line when there is an issue. Do not hard-wrap the body, since GitHub renders each newline as a line break.
 
 - **Releases are cut by release-please, and `package.json` holds the only version.** A conventional commit on `main` opens or updates a release PR; merging it tags `vX.Y.Z`, writes `CHANGELOG.md`, and drives the build, checksum and Homebrew cask jobs in `.github/workflows/release.yml`. Never hand-edit a version: `src-tauri/tauri.conf.json` derives it and `src-tauri/Cargo.toml`'s is pinned at `0.0.0`. The freeze covers that line and nothing else: a dependency added to the same file lands with the regenerated workspace `Cargo.lock`, which is what `cargo test --workspace --locked` checks. A stranded or partial release is republished with `gh workflow run release.yml -f tag=vX.Y.Z`, because the push path cannot redo it.
