@@ -813,7 +813,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       description:
         folded.refused === "climb"
           ? `${path} climbs out of the notes folder`
-          : String.raw`File path parts cannot contain \ or :, or start with a dot`,
+          : "File path parts cannot contain \\ or :, or start with a dot",
       title: "could not open file",
       type: "error",
     });
