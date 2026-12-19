@@ -2114,8 +2114,9 @@ describe("focus through the handle", () => {
     // the engine honors the option, so this runs before any other focus here.
     Object.defineProperty(editor.view.dom, "focus", {
       value(this: HTMLElement, options?: FocusOptions) {
-        void options?.preventScroll;
-        HTMLElement.prototype.focus.call(this, options);
+        HTMLElement.prototype.focus.call(this, {
+          preventScroll: options?.preventScroll,
+        });
         viewport.scrollTop = 0;
       },
     });
