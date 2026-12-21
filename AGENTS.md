@@ -60,7 +60,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Duplicate before you abstract, and even then, ask.** Do not extract shared code on the second occurrence. Wait for the third, and only when the copies change together for the same reason. Even then, surface the duplication and propose the extraction rather than doing it unprompted: whether two similar pieces are one concept takes context the person reading the diff has and you may not. A wrong abstraction couples two futures, and once one has to change and the other does not it grows conditionals or splits back apart, costing more than the copies would have.
 
-- **Inline by default, and extract only when the helper earns a name.** Leave single-use helpers at the call site. Pull one out when it is reused, when it hides a complex boundary, or when its name improves the caller. Once a function grows several branches, let it read as the happy path and move the supporting detail into small named helpers below it.
+- **Inline by default, and extract only when the helper earns a name.** Leave single-use helpers at the call site. Pull one out when it is reused, when it hides a complex boundary, or when its name improves the caller. Once a function grows several branches, let it read as the happy path and move the supporting detail into small named helpers above it.
 
 ## Types and errors
 
@@ -70,7 +70,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Fail loud, never default silently.** Do not paper over missing or invalid data with fallback values, coalescing defaults, or swallowed exceptions. Parse and reject bad input where it enters, so the failure names its cause on the first line of the stack trace. Validate at the owning boundary described in `ARCHITECTURE.md`; persisted mutation inputs are validated in Rust.
 
-- **A typed failure's message is the reason the user sees.** `ARCHITECTURE.md` covers how `nativeCommand()` preserves it for a toast, where the call site supplies what failed. Write those messages to the copy rules in `DESIGN.md`: a sentence, no error number, and never the action.
+- **A typed failure's message is the reason the user sees.** `nativeCommand()` preserves it across IPC for a toast, where the call site supplies what failed. Write those messages to the copy rules in `DESIGN.md`: a sentence, no error number, and never the action.
 
 - **Await promises inside `async` functions and catch failures with `try/catch`, never with `.catch`.** One construct catches a synchronous throw and a rejection alike, and a callback that cannot be `async` calls one that is. Report a caught failure with `toast.add({ description: reasonOf(error), title: what, type: "error" })`, naming the action in the app's words and carrying the error's message as the reason. A synchronous host hook that cannot be `async`, ProseMirror's click handler for one, keeps `.catch` with the same toast inside.
 
@@ -88,7 +88,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Test real behavior, not hypothetical behavior.** Cover the cases the contract promises. Do not manufacture edge cases the code makes no claim about.
 
-- **Avoid mocks.** Use the seams the code already has, described under "Test seam" in `ARCHITECTURE.md`. Where faking is unavoidable, fake at the furthest boundary, meaning the filesystem or the index, and not at the module sitting next to the code under test.
+- **Avoid mocks.** Use the seams the code already has, described under "Test boundaries" in `ARCHITECTURE.md`. Where faking is unavoidable, fake at the furthest boundary, meaning the filesystem or the index, and not at the module sitting next to the code under test.
 
 - **Change the test before the behavior it asserts.** A failing test means the invariant is wrong or the change is, and deciding which comes before editing either.
 
@@ -102,7 +102,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Judge work by correctness and feasibility, and frame choices the same way.** Ask whether a piece of work is correct, whether the current state is wrong or inconsistent, and whether it serves the goal. Cost, effort, and "is it worth it" decide nothing, and ROI is not one of the frames to present. Do not label a known-wrong thing low-value, marginal, an edge case, or not worth it to justify leaving it unfixed.
 
-- **The only reason to stop is provable impossibility.** Hard, heavy, expensive, and a lot of work are not reasons to stop. Proven impossible or blocked is. Unsure which one you are looking at means finding out by trying it, measuring it, or proving it, before deciding.
+- **The only reason to leave correct work undone is provable impossibility.** Hard, heavy, expensive, and a lot of work are not reasons to leave it. Proven impossible or blocked is. Unsure which one you are looking at means finding out by trying it, measuring it, or proving it, before deciding. The rules under "When to stop and ask" still apply.
 
 ## Verification
 
@@ -161,7 +161,7 @@ These rules cover every markdown file here, plus commit messages and PR bodies.
 
 - **No em dashes or en dashes.** Use a comma, a period, or a colon. Real punctuation says how the clauses relate. The ASCII `--` substitute goes too.
 
-- **One line per paragraph, and no hard wrap.** A renderer reflows the text, so a newline inside a paragraph changes nothing on screen and costs a diff: changing one word rewraps every line under it. Let the editor soft-wrap. A heading, a table row, a list item, and a code block each keep their own line.
+- **One line per paragraph, and no hard wrap.** A renderer reflows the text, so a newline inside a paragraph changes nothing on screen and costs a diff: changing one word rewraps every line under it. Let the editor soft-wrap. A heading, a table row, a list item, and a code block each keep their own line. A commit body is the exception: it wraps at 72, as "Git and PRs" says.
 
 - **No horizontal rules above a heading.** The heading already divides the section. As a thematic break with no heading on either side, a rule is fine.
 
@@ -179,11 +179,7 @@ These rules cover every markdown file here, plus commit messages and PR bodies.
 
 - **Cut adverbs that only add emphasis.** Genuinely, actually, really, simply, truly, fundamentally, inherently, crucially, importantly, just. They assert a force the sentence has not earned. An adverb that changes the meaning, like "only" or "directly", stays.
 
-- **Cut throat-clearing, emphasis crutches, and meta-commentary.** "Here's the thing", "It turns out", "The truth is", "Let me be clear", "Full stop", "Let that sink in", "This matters because", "Make no mistake", "It's worth noting", "At its core", "At the end of the day", "When it comes to", "Let's dive in", "In this section we'll".
-
-- **Cut business jargon.** Navigate, unpack, lean into, landscape, game-changer, double down, deep dive, circle back, moving forward.
-
-- **Cut filler.** "In order to" is "to". "Due to the fact that" is "because".
+- **Open on the claim, in plain words.** A reader should reach the fact in the first clause, so leave out lead-ins, business jargon, and long phrases where a short one says the same: "to", not "in order to".
 
 - **Use verbs, not nominalizations.** "Creates interfaces" beats "the creation of interfaces". A nominalization hides the actor and lengthens the sentence around it.
 
@@ -213,7 +209,7 @@ These rules cover every markdown file here, plus commit messages and PR bodies.
 
 ### Claims
 
-- **State a claim with its evidence.** "Fast and lightweight" is not a claim. A file size, a benchmark, or a cited `D` entry is.
+- **State a claim with its evidence.** "Fast and lightweight" is not a claim. A file size or a benchmark is.
 
 - **No unfounded evaluation.** This bans "the best framework", "everyone knows", "obviously".
 
