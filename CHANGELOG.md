@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.14](https://github.com/jimmy-guzman/notras/compare/v0.12.13...v0.12.14) (2026-12-26)
+
+
+### Bug Fixes
+
+* **editor:** 🐛 keep indented code fences & bump deps ([#643](https://github.com/jimmy-guzman/notras/issues/643)) ([94e0cff](https://github.com/jimmy-guzman/notras/commit/94e0cff8ffe6eb794c08a3249dae856bd85152bb))
+
 ## [0.12.13](https://github.com/jimmy-guzman/notras/compare/v0.12.12...v0.12.13) (2026-12-14)
 
 
