@@ -186,6 +186,36 @@ describe("file markdown", () => {
 
     editor.destroy();
   });
+
+  it("should write prose typed after a space without escapes", () => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    typeAt(editor, " 1 < 2 & snake_case");
+    const markdown = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(markdown).toBe("1 < 2 & snake_case");
+  });
+
+  it("should write a heading typed after a space without escapes", () => {
+    const editor = new Editor({
+      content: "# ",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    typeAt(editor, " 1 < 2 & snake_case");
+    const markdown = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(markdown).toBe("#  1 < 2 & snake_case");
+  });
 });
 
 describe("strike input rule", () => {
@@ -339,7 +369,7 @@ describe("callouts", () => {
 
     editor.destroy();
 
-    expect(markdown).toBe("> [!NOTE]\n>\n>    ===");
+    expect(markdown).toBe("> [!NOTE]\n>\n> ===");
   });
 
   it("should give back a marker just typed on Backspace", () => {

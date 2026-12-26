@@ -34,7 +34,8 @@ const TYPED_MARKER = new RegExp(
  * A line that turns the marker line above it into a header: a setext
  * underline, or a one-column table delimiter row.
  */
-const HEADER_RULE = /^ {0,3}(?:(?:=+|-+)[ \t]*|\|? *:?-+:? *\|? *)(?:\n|$)/u;
+const HEADER_RULE =
+  /^ {0,3}(?:(?:=+|-+)[ \t]*|\|?[ \t]*:?-+:?[ \t]*\|?[ \t]*)(?:\n|$)/u;
 
 function isCallout(value: unknown): value is Callout {
   return CALLOUTS.some((callout) => callout === value);

@@ -599,6 +599,17 @@ describe("markdown round-trip", () => {
     expect(serializeMarkdown(reopened)).toBe(saved);
   });
 
+  it("should drop the indent of a wrapped line that looks like a delimiter row", () => {
+    expect(roundtrip("para\n    --- | ---")).toBe("para\n--- | ---");
+  });
+
+  it.each(["body\n\\:-:", "body\n\\:-:\t"])(
+    "should keep the escape that stops %j from being a table",
+    (markdown) => {
+      expect(roundtrip(markdown)).toBe(markdown);
+    }
+  );
+
   it("should keep an escaped pipe above a delimiter row in one paragraph", () => {
     expect(roundtrip("a \\| b\n--- | ---")).toBe("a | b\n\\--- | ---");
   });
@@ -636,7 +647,6 @@ describe("markdown round-trip", () => {
       "AT&T \\*c\\*\n2. b",
     ],
     ["a line above a delimiter row of other width", "body\n|-|-|"],
-    ["a delimiter row indented past three spaces", "para\n    --- | ---"],
     ["a pipe line above a narrower delimiter row", "a | b\n|-|"],
     ["a three-cell line above a two-cell delimiter row", "a|b|c\n|-|-|"],
     ["a delimiter row in a callout", "> [!NOTE]\n> |-|-|"],
@@ -961,6 +971,25 @@ describe("markdown round-trip", () => {
     expect(roundtrip(markdown)).toBe(markdown);
   });
 
+  it.each([
+    " ```js\n x\n ```",
+    "  ```js\n  x\n  ```",
+    "   ~~~js\n   x\n   ~~~",
+    ">   ```js\n>   x\n>   ```",
+    "- a\n\n    ```js\n    x\n    ```",
+  ])("should keep the code of an indented fence: %s", (markdown) => {
+    const editor = load(markdown);
+
+    const blocks = findChildren(
+      editor.state.doc,
+      (node) => node.type.name === "codeBlock"
+    ).map(({ node }) => [String(node.attrs.language), node.textContent]);
+
+    editor.destroy();
+
+    expect(blocks).toStrictEqual([["js", "x"]]);
+  });
+
   it("should round-trip fenced code with language", () => {
     const markdown = "```ts\nconst a = 1;\n```";
 
@@ -1179,6 +1208,8 @@ const WRITTEN_ELSEWHERE = [
   ["a star rule", "***"],
   ["a tilde fence", "~~~js\nx\n~~~"],
   ["a long fence", "````js\nx\n````"],
+  ["an indented fence", "  ```js\n  x\n  ```"],
+  ["an indented tilde fence", "   ~~~\n   x\n   ~~~"],
   ["an unpadded table", "|a|b|\n|-|-|\n|1|2|"],
   ["a table without outer pipes", "a | b\n--- | ---\n1 | 2"],
   ["a four-space nested list", "- one\n    - child"],
@@ -1743,6 +1774,97 @@ describe("an edit in markdown written elsewhere", () => {
     editor.destroy();
   });
 
+  it.each([
+    ["an item above a sub-list", "- a\n  - b\n", 3, "- a\n  - b\n"],
+    ["an item above a paragraph", "- a\n\n  b\n", 3, "- a\n\n  b\n"],
+    ["a paragraph after a list", "- a\n\nb\n", 8, "- a\n\nb\n"],
+    ["a paragraph alone", "a\n", 1, "a\n"],
+    ["a paragraph that opens like a heading", "\\# a\n", 1, "\\# a\n"],
+  ])(
+    "should keep the blocks of a note when spaces open %s",
+    (_name, markdown, at, expected) => {
+      const editor = open(markdown);
+      const before = editor.state.doc.toString();
+
+      editor.view.dispatch(editor.state.tr.insertText("    ", at));
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+      const reopened = load(saved);
+
+      expect(saved).toBe(expected);
+      expect(reopened.state.doc.toString()).toBe(before);
+      reopened.destroy();
+    }
+  );
+
+  it.each([
+    ["a break that opens a paragraph", 4, 1],
+    ["two breaks inside a paragraph", 5, 2],
+  ])(
+    "should reopen no code block when spaces follow %s",
+    (_name, at, breaks) => {
+      const editor = open("a\n\nxb\n");
+
+      editor.commands.setTextSelection(at);
+
+      for (let count = 0; count < breaks; count += 1) {
+        editor.commands.setHardBreak();
+      }
+
+      editor.view.dispatch(editor.state.tr.insertText("    "));
+      const reopened = load(serializeMarkdown(editor));
+
+      editor.destroy();
+
+      expect(
+        findChildren(
+          reopened.state.doc,
+          (node) => node.type.name === "codeBlock"
+        )
+      ).toStrictEqual([]);
+      reopened.destroy();
+    }
+  );
+
+  it("should keep the indent inside raw html after a hard break", () => {
+    const editor = open("a\n");
+
+    editor.commands.insertContentAt(2, [
+      { type: "hardBreak" },
+      {
+        content: [{ text: '<span\n    title="b">c</span>', type: "text" }],
+        type: "htmlInline",
+      },
+    ]);
+
+    expect(serializeMarkdown(editor)).toBe(
+      'a  \n<span\n    title="b">c</span>\n'
+    );
+    editor.destroy();
+  });
+
+  it.each(["a\u2028  b", "a\u2029  b", "a\u2028# b", "a\u20281. b"])(
+    "should write a line separator as text inside its line: %j",
+    (text) => {
+      const editor = open("p\n\nq\n");
+
+      editor.view.dispatch(editor.state.tr.insertText(text, 4, 5));
+
+      expect(serializeMarkdown(editor)).toBe(`p\n\n${text}\n`);
+      editor.destroy();
+    }
+  );
+
+  it("should escape a block marker after a carriage return", () => {
+    const editor = open("p\n\nq\n");
+
+    editor.view.dispatch(editor.state.tr.insertText("a\r# b", 4, 5));
+
+    expect(serializeMarkdown(editor)).toBe("p\n\na\r\\# b\n");
+    editor.destroy();
+  });
+
   it("should keep a table as written when a cell changes", () => {
     const editor = open("__first__\n\n|a|b|\n|-|-|\n|1|2|\n");
 
@@ -1809,7 +1931,7 @@ describe("callouts", () => {
     ["a callout opening on an underline", "> [!NOTE]\n>\n> ==="],
     ["a callout opening on a table delimiter", "> [!NOTE]\n>\n> :-:"],
     ["a callout opening on a piped table delimiter", "> [!NOTE]\n>\n> |---|"],
-    ["a callout opening on a tab after a delimiter", "> [!NOTE]\n> :-:\t"],
+    ["a callout opening on a tab after a delimiter", "> [!NOTE]\n>\n> :-:\t"],
     ["a callout opening on a tab after an underline", "> [!NOTE]\n>\n> ===\t"],
     ["a callout opening on a blank line", "> [!NOTE]\n>\n>\n>\n> body"],
     ["a callout in a quote", "> outer\n>\n> > [!NOTE]\n> > inner"],

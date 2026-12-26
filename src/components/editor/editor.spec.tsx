@@ -4665,6 +4665,22 @@ describe("markdown written elsewhere", () => {
     expect(handle.getCaretSourceOffset()).toBe("first\n\n~gone~ and ~m".length);
   });
 
+  it.each([0, 1, 2])(
+    "should find the caret after %i of the spaces that open a paragraph",
+    async (spaces) => {
+      const { editor, handle } = await mount({ initialContent: "a\n\nb\n" });
+      const start = "a".length + 3;
+
+      act(() => {
+        editor.view.dispatch(editor.state.tr.insertText("  ", start));
+        editor.commands.setTextSelection(start + spaces);
+      });
+
+      expect(handle.getContent()).toBe("a\n\nb\n");
+      expect(handle.getCaretSourceOffset()).toBe("a\n\n".length);
+    }
+  );
+
   it.each([
     ["a padded table", "| a   | b |\n| --- | - |\n| wide cell | 2 |\n"],
     ["a table as typed", "|a|b|\n|-|-|\n|wide cell|2|\n"],
@@ -4783,6 +4799,34 @@ describe("markdown written elsewhere", () => {
     }
   );
 
+  it("should indent text typed on a blank line of a fence in a list", async () => {
+    const { editor, handle } = await mount({
+      initialCaret: "* item\n\n  ```\n  a\n".length,
+      initialContent: "* item\n\n  ```\n  a\n\n  b\n  ```\n",
+    });
+
+    act(() => {
+      editor.commands.insertContent("x");
+    });
+
+    expect(handle.getContent()).toBe("* item\n\n  ```\n  a\n  x\n  b\n  ```\n");
+  });
+
+  it("should indent text that opens with a space on a blank line of a fence in a list", async () => {
+    const { editor, handle } = await mount({
+      initialCaret: "* item\n\n  ```\n  a\n".length,
+      initialContent: "* item\n\n  ```\n  a\n\n  b\n  ```\n",
+    });
+
+    act(() => {
+      editor.view.pasteText("  x");
+    });
+
+    expect(handle.getContent()).toBe(
+      "* item\n\n  ```\n  a\n    x\n  b\n  ```\n"
+    );
+  });
+
   it("should keep a link the caret from the file sits in as written", async () => {
     const { editor, handle } = await mount({
       initialCaret: "see [[No".length,
@@ -4845,6 +4889,18 @@ describe("markdown written elsewhere", () => {
       "- item\n\n  |a|b|\n  |-|-|\n  |x|y|\n\n  ```\n  a\n\n  b\n  ```\n",
       "a\n\nb",
       "- item\n\n  |a|b|\n  |-|-|\n  |x|y|\n\n  ```\n  a\n".length,
+    ],
+    [
+      "a blank line of a fence that opens a list item",
+      "1. ```\n   a\n\n   b\n   ```\n",
+      "a\n\nb",
+      "1. ```\n   a\n".length,
+    ],
+    [
+      "a blank line of a fence in a list in a quote",
+      "> - item\n>\n>   ```\n>   a\n>\n>   b\n>   ```\n",
+      "a\n\nb",
+      "> - item\n>\n>   ```\n>   a\n>".length,
     ],
     [
       "a setext heading",
