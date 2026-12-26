@@ -103,13 +103,12 @@ export default defineConfig({
         },
       },
     ],
-    // Each entry bounds real work: a launch of the built app, and highlight tests that tokenize thousands of lines through the worker, which runs past 5s on a loaded machine.
+    // The entry bounds real work: a launch of the built app.
     "landmines-testing/no-flake-masking": [
       "error",
       {
         allow: {
           "smoke.config.ts": 2,
-          "src/components/editor/code-block-shiki.spec.ts": 4,
         },
       },
     ],

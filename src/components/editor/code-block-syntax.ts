@@ -508,7 +508,8 @@ export const CodeBlockSyntax = CodeBlock.extend({
    * The text leaves out the line ending before the closing fence, which
    * `renderMarkdown` writes back. marked keeps it for an indented block with
    * no blank line after it and, since 18.2.1, for a fenced block that ends in
-   * a blank line.
+   * a blank line. The base parser drops a fence whose `raw` opens with its
+   * indent, so `raw` loses it.
    */
   parseMarkdown(token, helpers) {
     if (!this.parent) {
@@ -516,7 +517,11 @@ export const CodeBlockSyntax = CodeBlock.extend({
     }
 
     return this.parent(
-      { ...token, text: token.text?.replace(LAST_LINE_ENDING, "") },
+      {
+        ...token,
+        raw: token.raw?.trimStart(),
+        text: token.text?.replace(LAST_LINE_ENDING, ""),
+      },
       helpers
     );
   },

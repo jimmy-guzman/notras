@@ -485,49 +485,33 @@ fn scan(body: &str) -> Scan<'_> {
     }
 }
 
-/// `raw` less the trailing punctuation GFM leaves out of a bare URL.
-/// `next_close` gives the offset in `raw` of the first `)` at or after an
-/// offset, so a run of unclosed `(` is not searched once per URL.
-fn trim_autolink(raw: &str, next_close: impl Fn(usize) -> Option<usize>) -> &str {
-    let mut end = 0;
-    while end < raw.len() {
-        let rest = &raw[end..];
-        let ch = rest.chars().next().unwrap();
-        if ch == '(' {
-            let Some(close) = next_close(end) else {
-                break;
-            };
-            end = close + 1;
-        } else if ch == '&' {
-            let entity = rest.strip_prefix('&').unwrap().strip_suffix(';');
-            if entity.is_some_and(|name| {
-                !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric())
-            }) {
-                break;
+/// `raw` less what GFM leaves out of the end of a bare URL: punctuation, an
+/// entity reference, and each `)` the URL opens no `(` for.
+fn trim_autolink(raw: &str) -> &str {
+    let mut unopened = raw
+        .matches(')')
+        .count()
+        .saturating_sub(raw.matches('(').count());
+    let mut url = raw;
+    while let Some(last) = url.chars().next_back() {
+        let rest = &url[..url.len() - last.len_utf8()];
+        url = match last {
+            ')' if unopened > 0 => {
+                unopened -= 1;
+                rest
             }
-            end += 1;
-        } else if matches!(
-            ch,
-            '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '\'' | '"' | '~' | ')'
-        ) {
-            let punctuation = rest
-                .chars()
-                .take_while(|c| {
-                    matches!(
-                        c,
-                        '?' | '!' | '.' | ',' | ':' | ';' | '*' | '_' | '\'' | '"' | '~' | ')'
-                    )
-                })
-                .count();
-            if punctuation == rest.len() {
-                break;
+            ';' => {
+                let before_name = rest.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
+                before_name
+                    .strip_suffix('&')
+                    .filter(|_| before_name.len() < rest.len())
+                    .unwrap_or(rest)
             }
-            end += punctuation;
-        } else {
-            end += ch.len_utf8();
-        }
+            '?' | '!' | '.' | ',' | ':' | '*' | '_' | '\'' | '"' | '~' => rest,
+            _ => break,
+        };
     }
-    &raw[..end]
+    url
 }
 
 fn bare_email(raw: &str) -> Option<&str> {
@@ -580,7 +564,7 @@ fn protocol_email(raw: &str, before: Option<char>) -> Option<&str> {
         .filter(|length| *length > 0)
         .map_or(0, |length| length + 1);
 
-    Some(trim_autolink(&raw[..address + resource], |_| None))
+    Some(trim_autolink(&raw[..address + resource]))
 }
 
 /// The bare URL `raw` starts with, after `before`, and the target it links
@@ -588,11 +572,7 @@ fn protocol_email(raw: &str, before: Option<char>) -> Option<&str> {
 /// read that letter as part of the scheme, and starts `www.` only where
 /// `before` is `None`, whitespace as JavaScript's `\s` reads it, `*`, `_`,
 /// `~` or `(`.
-fn bare_url(
-    raw: &str,
-    before: Option<char>,
-    next_close: impl Fn(usize) -> Option<usize>,
-) -> Option<(&str, String)> {
+fn bare_url(raw: &str, before: Option<char>) -> Option<(&str, String)> {
     let prefix = ["https://", "http://", "ftp://", "www."]
         .into_iter()
         .find(|prefix| {
@@ -621,7 +601,7 @@ fn bare_url(
     {
         return None;
     }
-    let value = trim_autolink(raw, next_close);
+    let value = trim_autolink(raw);
     let target = if prefix == "www." {
         format!("http://{value}")
     } else {
@@ -663,25 +643,50 @@ fn editor_keeps_open(text: &str, range: &Range<usize>) -> bool {
         && before.is_some_and(|ch| ch != '~' && is_punctuation(ch))
 }
 
-/// Where a bare URL starting at each byte of `text` has to end: at whitespace
-/// as JavaScript's `\s` reads it, `<`, the end of its block, or the closing
-/// delimiter of emphasis it starts inside. The editor's URL rule, `[^\s<]*`,
-/// runs on through code, escapes and emphasis that opens after the URL
-/// starts, while emphasis around the URL lexes its content on its own.
-fn url_ends(text: &str) -> Vec<usize> {
+/// An emphasis span the editor draws too, and the content its delimiters hold.
+struct Emphasis {
+    content: Range<usize>,
+    span: Range<usize>,
+}
+
+impl Emphasis {
+    /// Where a destination starting at `at`, inside the span, has to end. An
+    /// email can start with `_`, so a delimiter ends apart from the text beside
+    /// it.
+    fn end_from(&self, at: usize) -> usize {
+        if at < self.content.start {
+            self.content.start
+        } else if at < self.content.end {
+            self.content.end
+        } else {
+            self.span.end
+        }
+    }
+}
+
+/// Where a bare URL starting at each byte of `text` has to end whatever the
+/// emphasis around it: at whitespace as JavaScript's `\s` reads it, `<`, or the
+/// end of its block. The editor's URL rule, `[^\s<]*`, runs on through code,
+/// escapes and emphasis that opens after the URL starts, while emphasis around
+/// the URL lexes its content on its own, so the spans come back beside the
+/// ends, an outer one before those inside it.
+fn link_bounds(text: &str) -> (Vec<usize>, Vec<Emphasis>) {
     let mut in_block = vec![false; text.len()];
-    // Pulldown starts an outer span before the spans inside it, so an inner
-    // span's end overwrites the outer one's and each byte keeps its innermost.
-    let mut closes = vec![text.len(); text.len()];
-    for (event, range) in Parser::new_ext(text, OPTIONS).into_offset_iter() {
+    let mut emphasis = Vec::new();
+    for (event, span) in Parser::new_ext(text, OPTIONS).into_offset_iter() {
         match event {
             Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::TableCell | Tag::Item) => {
-                in_block[range].fill(true);
+                in_block[span].fill(true);
             }
-            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough)
-                if !editor_keeps_open(text, &range) =>
+            Event::Start(tag @ (Tag::Emphasis | Tag::Strong | Tag::Strikethrough))
+                if !editor_keeps_open(text, &span) =>
             {
-                closes[range.clone()].fill(range.end);
+                let double = tag == Tag::Strong || text[span.clone()].starts_with("~~");
+                let delimiter = if double { 2 } else { 1 };
+                emphasis.push(Emphasis {
+                    content: span.start + delimiter..span.end - delimiter,
+                    span,
+                });
             }
             _ => {}
         }
@@ -694,10 +699,10 @@ fn url_ends(text: &str) -> Vec<usize> {
         if !in_block[at] || js_whitespace || ch == '<' {
             stop = at;
         }
-        ends[at] = stop.min(closes[at]);
+        ends[at] = stop;
     }
 
-    ends
+    (ends, emphasis)
 }
 
 /// Each byte's offset of the end of the email local part it starts, the run
@@ -709,15 +714,6 @@ fn email_local_ends(body: &str) -> Vec<usize> {
         ends[at] = if local { ends[at + 1] } else { at };
     }
     ends
-}
-
-/// Each byte's offset of the first `)` at or after it, or `body.len()`.
-fn next_closing_parens(body: &str) -> Vec<usize> {
-    let mut closes = vec![body.len(); body.len() + 1];
-    for (at, byte) in body.bytes().enumerate().rev() {
-        closes[at] = if byte == b')' { at } else { closes[at + 1] };
-    }
-    closes
 }
 
 /// Each byte the editor reads as an escaped character: ASCII punctuation
@@ -751,14 +747,16 @@ fn char_before_in_token(
     (prose[prev] && !linked[prev] && !escaped[prev]).then_some(ch)
 }
 
-/// GFM bare destinations that start inside parser-approved prose, ending where
-/// `url_ends` reads them in `parsed`, the text CommonMark parsed. Explicit
-/// links and wikilinks own their spans, so their labels never produce nested
-/// links. `cells` holds the table cells CommonMark found.
+/// GFM bare destinations that start inside parser-approved prose, at a
+/// character no backslash escapes. Each ends no later than where `link_bounds`
+/// reads it in `parsed`, the text CommonMark parsed, or where the innermost
+/// emphasis open around it ends. Explicit links and wikilinks own their spans,
+/// so their labels never produce nested links. `cells` holds the table cells
+/// CommonMark found.
 ///
 /// A long run with no space would cost a scan per byte, so each byte's end,
-/// email local part, next `)` and escape are found once, and an `@` that
-/// fails as an email is not read again from the same run.
+/// email local part and escape are found once, and an `@` that fails as an
+/// email is not read again from the same run.
 fn autolinks(
     body: &str,
     parsed: &str,
@@ -767,32 +765,41 @@ fn autolinks(
     cells: &[Range<usize>],
 ) -> Vec<(usize, String, usize)> {
     // Every bare URL holds `://` or `www.` and every email an `@`, so a body
-    // with none of them skips the parse `url_ends` makes. On a 188 KB note
+    // with none of them skips the parse `link_bounds` makes. On a 188 KB note
     // with no address that parse cost about a quarter of the scan.
     if !(body.contains("://") || body.contains("www.") || body.contains('@')) {
         return Vec::new();
     }
     let linked = span_mask(body.len(), spans.iter().cloned());
     let bytes = body.as_bytes();
-    let ends = url_ends(parsed);
+    let (ends, emphasis) = link_bounds(parsed);
+    let mut unopened = emphasis.into_iter().peekable();
+    let mut open: Vec<Emphasis> = Vec::new();
     let local_ends = email_local_ends(body);
-    let closes = next_closing_parens(body);
     let escaped = escaped_bytes(body, cells);
     let mut failed_email = None;
     let mut found = Vec::new();
     let mut until = 0;
     for (at, _) in body.char_indices() {
-        if at < until || !prose[at] || linked[at] {
+        // A bare link takes a delimiter inside it as its own text, so a span
+        // that opens there never opens in the editor.
+        while let Some(next) = unopened.next_if(|next| next.span.start <= at) {
+            if next.span.start >= until {
+                open.push(next);
+            }
+        }
+        if at < until || !prose[at] || linked[at] || escaped[at] {
             continue;
         }
         let at_sign = local_ends[at];
         let email = at_sign > at && bytes.get(at_sign) == Some(&b'@');
-        let end = ends[at];
+        while open.pop_if(|inner| inner.span.end <= at).is_some() {}
+        let end = open
+            .last()
+            .map_or(ends[at], |inner| ends[at].min(inner.end_from(at)));
         let raw = &body[at..end];
-        let next_close =
-            |offset: usize| (closes[at + offset] < end).then(|| closes[at + offset] - at);
         let before = char_before_in_token(body, at, prose, &linked, &escaped);
-        let destination = match bare_url(raw, before, next_close)
+        let destination = match bare_url(raw, before)
             .or_else(|| protocol_email(raw, before).map(|value| (value, value.to_string())))
         {
             Some(link) => Some(link),

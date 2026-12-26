@@ -8,6 +8,7 @@ allowBuilds:
 autoInstallPeers: false
 color: always
 engineStrict: true
+minimumReleaseAge: 4320
 patchedDependencies:
   "@tiptap/core": patches/@tiptap__core.patch
   "@tiptap/markdown": patches/@tiptap__markdown.patch

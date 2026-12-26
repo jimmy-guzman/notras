@@ -72,6 +72,7 @@ import type { SaveImage } from "./markdown-paste";
 import { createNoteMarked } from "./marked-blocks";
 import { MoveSelectionKeys } from "./move-selection-keys";
 import { SelectionHighlight } from "./selection-highlight";
+import { SENTINEL } from "./sentinel";
 import { SlashMenu } from "./slash-menu";
 import { carriedSpellings, keepsRowIndents } from "./source-change";
 import { TableNodeView } from "./table-node-view";
@@ -115,9 +116,15 @@ const NoteStrike = Strike.extend({
  * and `_` marker already.
  */
 const BLOCK_MARKER =
-  /^(?<indent> {0,3})(?=#{1,6}(?:[ \t]|$)|[-+](?:[ \t]|$)|-[ \t-]*$|=+[ \t]*$|(?=[^\n]*\|)(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$)/gmu;
+  /^(?=#{1,6}(?:[ \t]|$)|[-+](?:[ \t]|$)|-[ \t-]*$|=+[ \t]*$|(?=[^\n]*[:|])(?:\|[ \t]*)?:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$)/u;
 
-const ORDERED_MARKER = /^(?<number> {0,3}\d{1,9})(?=[.)](?:[ \t]|$))/gmu;
+const ORDERED_MARKER = /^(?<number>\d{1,9})(?=[.)](?:[ \t]|$))/u;
+
+/**
+ * The spaces that open a paragraph's line, around the caret's sentinel. A parse
+ * drops them, or reads them as code or as a list item's indent.
+ */
+const OPENING_SPACES = new RegExp(`^[ \\t]*(?<caret>${SENTINEL}?)[ \\t]*`, "u");
 
 /** A private-use character the paragraph never holds. */
 function freeCharacter(node: JSONContent) {
@@ -143,13 +150,16 @@ function keepsOwnLines(child: JSONContent) {
 }
 
 /**
+ * Write a paragraph with each line's opening spaces dropped and its block
+ * markers escaped.
+ *
  * A line inside a node that keeps its own lines is not one the paragraph can
  * escape. Each such node holds one character in an HTML node while the escapes
  * go in, carrying its marks so they close around it as they would around the
  * original, and is then written on its own. A code span reads a line ending as
  * a space, so its text is written with spaces.
  */
-function escapeBlockMarkers(
+function renderParagraphLines(
   node: JSONContent,
   render: (paragraph: JSONContent) => string
 ) {
@@ -174,9 +184,12 @@ function escapeBlockMarkers(
         ? { ...child, text: child.text?.replaceAll("\n", " ") }
         : child;
     }),
-  })
-    .replaceAll(BLOCK_MARKER, "$<indent>\\")
-    .replaceAll(ORDERED_MARKER, "$<number>\\");
+  }).replaceAll(/[^\r\n]+/gu, (line) =>
+    line
+      .replace(OPENING_SPACES, "$<caret>")
+      .replace(BLOCK_MARKER, "\\")
+      .replace(ORDERED_MARKER, "$<number>\\")
+  );
 
   return escaped
     .split(held)
@@ -227,7 +240,7 @@ const NoteParagraph = Paragraph.extend({
     // A cell holds no block, and an escape there widens its column.
     return context.parentType === "table"
       ? parent(node, helpers, context)
-      : escapeBlockMarkers(node, (paragraph) =>
+      : renderParagraphLines(node, (paragraph) =>
           parent(paragraph, helpers, context)
         );
   },
@@ -707,8 +720,9 @@ export const caretKey = new PluginKey("caretSentinel");
 const caretForms = new WeakMap<Node, Set<Form>>();
 
 /**
- * A form reads back when it writes the same as the escaped one. Both are
- * followed by the note's definitions, which a bracket left bare could
+ * A form reads back when it writes the same as the escaped one, or as what the
+ * escaped one reads back as, since no form keeps the spaces that open a line.
+ * All are followed by the note's definitions, which a bracket left bare could
  * resolve against as a reference link.
  */
 function reparses(
@@ -720,8 +734,13 @@ function reparses(
   const inNote = (text: string) =>
     definitions === "" ? text : `${text}\n\n${definitions}`;
 
+  const reread = (text: string) =>
+    manager.serialize(manager.parse(inNote(text)));
+
   try {
-    return manager.serialize(manager.parse(inNote(form))) === inNote(escaped);
+    const back = reread(form);
+
+    return back === inNote(escaped) || back === reread(escaped);
   } catch {
     return false;
   }

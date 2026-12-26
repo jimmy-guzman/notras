@@ -150,11 +150,32 @@ export function changedRange(before: string, after: string) {
 /** A line holding only a list marker. */
 const BARE_MARKER = /(?:^|\n)[\t >]*(?:[-+*]|\d{1,9}[.)])$/u;
 
+/** A fence's first line, up to its run. */
+const FENCE_LEAD =
+  /^(?<lead>(?:[\t >]|[-+*][\t ]|\d{1,9}[.)][\t ])*)(?:`{3}|~{3})/u;
+
+/**
+ * What the last line of `head` lacks of the indent its fence stands at. A list
+ * item's fence can leave its blank lines unindented, but not its text.
+ */
+function missingFenceIndent(head: string) {
+  const lines = head.split("\n");
+  const line = lines.at(-1) ?? "";
+
+  const lead = lines
+    .map((above) => FENCE_LEAD.exec(above)?.groups?.lead)
+    .findLast((found) => found !== undefined)
+    ?.replaceAll(/[^\s>]/gu, " ");
+
+  return lead?.startsWith(line) === true ? lead.slice(line.length) : "";
+}
+
 /**
  * `text` with `from` to `to` replaced by `inserted`, in each spelling the line
  * can take. A line holding only a list marker is either an empty item, whose
  * text needs a space after the marker, or a line of paragraph text, which
- * takes it as is. Only a parse tells the two apart.
+ * takes it as is. A blank line below a fence is in it or after it. Only a
+ * parse tells either pair apart.
  */
 export function splices(
   text: string,
@@ -165,13 +186,16 @@ export function splices(
   const head = text.slice(0, from);
   const tail = text.slice(to);
 
-  const afterMarker =
-    /^\S/u.test(inserted) &&
-    BARE_MARKER.test(head) &&
+  const bare = BARE_MARKER.test(head);
+
+  const opensText =
+    (bare ? /^\S/u : /^[^\n]/u).test(inserted) &&
     /^(?:\n|$)/u.test(text.slice(from));
 
-  return afterMarker
-    ? [head + inserted + tail, `${head} ${inserted}${tail}`]
+  const missing = bare ? " " : missingFenceIndent(head);
+
+  return opensText && missing !== ""
+    ? [head + inserted + tail, head + missing + inserted + tail]
     : [head + inserted + tail];
 }
 

@@ -58,7 +58,7 @@ pub fn open(index_dir: &Path) -> Result<Connection, IndexError> {
 
 /// Bump when a row's derivation changes. The mtime skip would otherwise leave
 /// every unedited note on the old derivation until someone ran "reindex".
-pub(crate) const SCHEMA_VERSION: i64 = 22;
+pub(crate) const SCHEMA_VERSION: i64 = 23;
 
 /// The derived, disposable search index. Files are the source of truth; this
 /// database can be deleted at any time and rebuilt from the notes directory.
@@ -1165,6 +1165,23 @@ mod tests {
             ("https://github.com/a'b", &["https://github.com/a'b"]),
             ("https://github.com/a[1]", &["https://github.com/a[1]"]),
             ("+ada@example.com", &["mailto:+ada@example.com"]),
+            ("_ada@example.com_", &["mailto:ada@example.com"]),
+            ("_see ada@example.com_", &["mailto:ada@example.com"]),
+            ("__see ada@example.com__", &["mailto:ada@example.com"]),
+            ("first\\_last@example.com", &["mailto:last@example.com"]),
+            (
+                "https://github.com/_foo and ada@example.com_",
+                &["https://github.com/_foo"],
+            ),
+            (
+                "__ada@example.com and bob@example.com_",
+                &["mailto:__ada@example.com"],
+            ),
+            (
+                "https://github.com/*foo and https://example.com/a*b",
+                &["https://github.com/*foo", "https://example.com/a*b"],
+            ),
+            ("__a__.b@example.com", &["mailto:.b@example.com"]),
             ("xmpp:ada@example.com/home.", &["xmpp:ada@example.com/home"]),
             ("1xmpp:ada@example.com", &["mailto:ada@example.com"]),
             ("XMPP:ada@example.com/home", &["mailto:ada@example.com"]),
@@ -1191,11 +1208,19 @@ mod tests {
             ("www.github.com\u{85}a", &["http://www.github.com\u{85}a"]),
             ("https://github.com/a\u{feff}b", &["https://github.com/a"]),
             ("https://github.com/a&amp;", &["https://github.com/a"]),
-            ("https://github.com/a(foo", &["https://github.com/a"]),
+            ("https://github.com/a&amp;&lt;.", &["https://github.com/a"]),
+            ("https://github.com/a;", &["https://github.com/a"]),
+            ("https://github.com/a&;", &["https://github.com/a&"]),
+            ("https://github.com/a(foo", &["https://github.com/a(foo"]),
             (
                 "https://github.com/a(b(c)d)",
-                &["https://github.com/a(b(c)d"],
+                &["https://github.com/a(b(c)d)"],
             ),
+            (
+                "(https://github.com/a(b(c)))",
+                &["https://github.com/a(b(c))"],
+            ),
+            ("https://github.com/a)b(c)", &["https://github.com/a)b(c"]),
             ("https://? ", &[]),
             ("www.", &[]),
             ("`https://github.com/a`", &[]),

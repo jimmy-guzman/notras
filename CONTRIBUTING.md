@@ -2,14 +2,13 @@
 
 You need:
 
-- Node, which `.nvmrc` pins to v24.19.0
-- [pnpm](https://pnpm.io), whose version corepack reads out of `package.json`
+- Node, at the version `.nvmrc` pins
+- [pnpm](https://pnpm.io), at the version `packageManager` pins in `package.json`
 - a [Rust toolchain](https://www.rust-lang.org/tools/install)
 
 Then:
 
 ```bash
-corepack enable
 pnpm install
 pnpm dev
 ```
@@ -47,8 +46,8 @@ The README screenshots are generated too. `pnpm screenshots` builds the smoke bi
 Rust commands run from the repository root. The workspace holds the `notras-core` engine and the Tauri shell in `src-tauri`. Install the extra tools once:
 
 ```bash
-cargo install cargo-machete --locked --version 0.9.2
-cargo install cargo-llvm-cov --locked --version 0.9.1
+cargo install cargo-machete --locked --version 0.10.1
+cargo install cargo-llvm-cov --locked --version 0.9.4
 ```
 
 | Command | Description |
@@ -78,7 +77,7 @@ A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline n
 - A space beside a marked inline node keeps the mark, since upstream drops a mark from a space unless it continues on both sides and reads a node as unmarked.
 - The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer reads each block back instead and writes a node without the marks that did not survive, which matches marked's flanking rules without restating them.
 
-A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockShiki.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
+A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockSyntax.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
 
 When upgrading Tiptap, check whether upstream has fixed what each patch covers. If it has, remove that patch and verify its regressions pass. Otherwise, regenerate it with `pnpm patch` and `pnpm patch-commit`, updating the source and both ESM and CommonJS distributions. `pnpm patch-commit` keys the patch to the installed version in `pnpm-workspace.yaml`; key it by package name instead, so a version bump does not leave the patch unused and fail the install.
 
