@@ -1,3 +1,9 @@
+import {
+  isHotkeySequence,
+  parseHotkey,
+  resolvePlatformHotkey,
+} from "@tanstack/react-hotkeys";
+import type { AppHotkeyBinding } from "@tanstack/react-hotkeys";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import {
   act,
@@ -17,6 +23,7 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
+import { shortcuts } from "@/data/shortcuts";
 import { imageVersion, reloadImages } from "@/lib/image-reloads";
 
 import type { EditorHandle } from "./editor";
@@ -5984,5 +5991,98 @@ describe("outline", () => {
 
     await user.keyboard("{Control>}{ArrowUp}{/Control}");
     expect(editor.state.selection.$from.parent.textContent).toBe("One");
+  });
+});
+
+// ProseMirror reads a shifted letter through `keyCode`, so an event without
+// the code a US keyboard sends misses a `Mod-Shift-s` binding.
+const US_KEYS = new Map([
+  [",", { key: ",", keyCode: 188 }],
+  ["ArrowLeft", { key: "ArrowLeft", keyCode: 37 }],
+  ["ArrowRight", { key: "ArrowRight", keyCode: 39 }],
+  ["Shift+ArrowLeft", { key: "ArrowLeft", keyCode: 37 }],
+  ["Shift+ArrowRight", { key: "ArrowRight", keyCode: 39 }],
+  ["Shift+Backslash", { key: "|", keyCode: 220 }],
+  ["\\", { key: "\\", keyCode: 220 }],
+]);
+
+const usKeyOf = (name: string, shift: boolean) => {
+  if (/^[A-Z]$/u.test(name)) {
+    return {
+      key: shift ? name : name.toLowerCase(),
+      keyCode: name.codePointAt(0),
+    };
+  }
+
+  if (/^\d$/u.test(name) && !shift) {
+    return { key: name, keyCode: name.codePointAt(0) };
+  }
+
+  const known = US_KEYS.get(shift ? `Shift+${name}` : name);
+
+  if (known === undefined) {
+    throw new Error(`No US key for ${shift ? "Shift+" : ""}${name}`);
+  }
+
+  return known;
+};
+
+/**
+ * Presses a chord as a browser on Windows or Linux sends it, and answers
+ * whether nothing prevented it. Happy DOM's agent never reads as a Mac to
+ * ProseMirror, so it binds Mod to Control.
+ */
+const pressChord = (editor: TiptapEditor, binding: AppHotkeyBinding) => {
+  const hotkey = resolvePlatformHotkey(binding, "linux");
+
+  if (hotkey === null || isHotkeySequence(hotkey)) {
+    throw new Error("Only a single chord can be pressed");
+  }
+
+  const chord = parseHotkey(hotkey, "linux");
+
+  return fireEvent.keyDown(editor.view.dom, {
+    altKey: chord.alt,
+    code: chord.code,
+    ctrlKey: chord.ctrl,
+    metaKey: chord.meta,
+    shiftKey: chord.shift,
+    ...usKeyOf(chord.key ?? chord.code, chord.shift),
+  });
+};
+
+describe("app shortcuts", () => {
+  it.each(Object.values(shortcuts))(
+    "should leave $id to the app",
+    async ({ hotkey }) => {
+      // The app hands the note its clipboard readers only in Tauri, and the
+      // plain-text paste key is bound only when it has one.
+      vi.stubGlobal("isTauri", true);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const { editor } = await mount({ initialContent: "plain words" });
+
+      act(() => {
+        editor.commands.setTextSelection({ from: 1, to: 6 });
+      });
+
+      expect(pressChord(editor, hotkey)).toBeTruthy();
+      expect(editor.getMarkdown()).toBe("plain words");
+    }
+  );
+
+  it.each([
+    ["h5", "Mod+Alt+5"],
+    ["h6", "Mod+Alt+6"],
+  ] as const)("should make an %s with %s", async (tag, hotkey) => {
+    const { editor } = await mount({ initialContent: "plain words" });
+
+    act(() => {
+      editor.commands.setTextSelection(1);
+    });
+
+    expect(pressChord(editor, hotkey)).toBeFalsy();
+    expect(editor.view.dom.querySelector(tag)).toHaveTextContent("plain words");
   });
 });

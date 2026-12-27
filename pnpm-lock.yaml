@@ -259,6 +259,9 @@ importers:
       '@tiptap/extension-hard-break':
         specifier: 3.35.2
         version: 3.35.2(@tiptap/core@3.35.2(patch_hash=1c02598b78efbbcc81786704969b4cbe3104bba181d80f74049c0de608f45aad)(@tiptap/pm@3.35.2))
+      '@tiptap/extension-heading':
+        specifier: 3.35.2
+        version: 3.35.2(@tiptap/core@3.35.2(patch_hash=1c02598b78efbbcc81786704969b4cbe3104bba181d80f74049c0de608f45aad)(@tiptap/pm@3.35.2))
       '@tiptap/extension-image':
         specifier: 3.35.2
         version: 3.35.2(@tiptap/core@3.35.2(patch_hash=1c02598b78efbbcc81786704969b4cbe3104bba181d80f74049c0de608f45aad)(@tiptap/pm@3.35.2))
