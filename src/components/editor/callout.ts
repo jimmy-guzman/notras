@@ -110,13 +110,15 @@ function isEmptyParagraph(node: JSONContent) {
 
 /**
  * Whether a callout's first block reads back as written straight under the
- * marker line. Any other block would join the marker's paragraph or turn it
- * into a header, so it needs a blank line between.
+ * marker line. Any other block would join the marker's paragraph, lose the
+ * break it opens on or turn the marker into a header, so it needs a blank line
+ * between.
  */
 function joinsMarker(block: JSONContent | undefined) {
   return (
     block?.type === "paragraph" &&
     !isEmptyParagraph(block) &&
+    block.content?.[0]?.type !== "hardBreak" &&
     !HEADER_RULE.test(block.content?.[0]?.text ?? "")
   );
 }

@@ -141,6 +141,17 @@ const ORDERED_MARKER = /^(?<number>\d{1,9})(?=[.)](?:[ \t]|$))/u;
  */
 const OPENING_SPACES = new RegExp(`^[ \\t]*(?<caret>${SENTINEL}?)[ \\t]*`, "u");
 
+/** The line endings that close a paragraph, around the caret's sentinel. */
+const CLOSING_LINES = new RegExp(
+  `\\n[ \\t\\n]*(?<caret>${SENTINEL}?)[ \\t\\n]*$`,
+  "u"
+);
+
+/** A line with nothing on it but the caret's sentinel. */
+const BLANK_LINE = new RegExp(`(?<=^|\\n)(?<caret>${SENTINEL}?)(?=\\n)`, "gu");
+
+const BLANK_TEXT = new RegExp(`^[ \\t\\n${SENTINEL}]*$`, "u");
+
 /** A private-use character the paragraph never holds. */
 function freeCharacter(node: JSONContent) {
   const held = new Set(JSON.stringify(node));
@@ -165,8 +176,34 @@ function keepsOwnLines(child: JSONContent) {
 }
 
 /**
+ * The paragraph's content up to the breaks that close it, which markdown has no
+ * syntax for. The caret's sentinel moves to the end of what is left.
+ */
+function withoutClosingBreaks(content: JSONContent[]) {
+  const end =
+    content.findLastIndex(
+      (child) =>
+        child.type !== "hardBreak" &&
+        (child.text === undefined || !BLANK_TEXT.test(child.text))
+    ) + 1;
+
+  const closing = content.slice(end);
+
+  if (closing.every((child) => child.type !== "hardBreak")) {
+    return content;
+  }
+
+  const kept = content.slice(0, end);
+
+  return closing.some((child) => child.text?.includes(SENTINEL) === true)
+    ? [...kept, { text: SENTINEL, type: "text" }]
+    : kept;
+}
+
+/**
  * Write a paragraph with each line's opening spaces dropped and its block
- * markers escaped.
+ * markers escaped. A blank line would end the paragraph, so one inside it is
+ * written as a backslash break and the ones that close it are dropped.
  *
  * A line inside a node that keeps its own lines is not one the paragraph can
  * escape. Each such node holds one character in an HTML node while the escapes
@@ -178,7 +215,7 @@ function renderParagraphLines(
   node: JSONContent,
   render: (paragraph: JSONContent) => string
 ) {
-  const content = node.content ?? [];
+  const content = withoutClosingBreaks(node.content ?? []);
 
   const atoms = content.filter(keepsOwnLines);
 
@@ -199,12 +236,15 @@ function renderParagraphLines(
         ? { ...child, text: child.text?.replaceAll("\n", " ") }
         : child;
     }),
-  }).replaceAll(/[^\r\n]+/gu, (line) =>
-    line
-      .replace(OPENING_SPACES, "$<caret>")
-      .replace(BLOCK_MARKER, "\\")
-      .replace(ORDERED_MARKER, "$<number>\\")
-  );
+  })
+    .replace(CLOSING_LINES, "$<caret>")
+    .replaceAll(/[^\r\n]+/gu, (line) =>
+      line
+        .replace(OPENING_SPACES, "$<caret>")
+        .replace(BLOCK_MARKER, "\\")
+        .replace(ORDERED_MARKER, "$<number>\\")
+    )
+    .replaceAll(BLANK_LINE, "$<caret>\\");
 
   return escaped
     .split(held)

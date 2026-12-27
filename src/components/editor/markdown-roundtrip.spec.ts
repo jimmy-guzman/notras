@@ -1827,6 +1827,124 @@ describe("an edit in markdown written elsewhere", () => {
     }
   );
 
+  it.each([
+    ["two breaks in a row", "xb\n", 2, 2, "x  \n\\\nb\n"],
+    ["three breaks in a row", "xb\n", 2, 3, "x  \n\\\n\\\nb\n"],
+    ["a break that opens a paragraph", "a\n\nxb\n", 4, 1, "a\n\n\\\nxb\n"],
+    ["two breaks in a bullet", "- xb\n", 4, 2, "- x  \n  \\\n  b\n"],
+    ["a break that opens a bullet", "- xb\n", 3, 1, "- \\\n  xb\n"],
+    ["a break that opens a task", "- [ ] xb\n", 3, 1, "- [ ] \\\n  xb\n"],
+    ["two breaks in a quote", "> xb\n", 3, 2, "> x  \n> \\\n> b\n"],
+    [
+      "a break that opens a callout",
+      "> [!NOTE]\n> xb\n",
+      2,
+      1,
+      "> [!NOTE]\n>\n> \\\n> xb\n",
+    ],
+    ["two breaks inside bold", "**xb**\n", 2, 2, "**x**  \n\\\n**b**\n"],
+  ])(
+    "should reopen the same note after %s",
+    (_name, markdown, at, breaks, expected) => {
+      const editor = open(markdown);
+
+      editor.commands.setTextSelection(at);
+
+      for (let count = 0; count < breaks; count += 1) {
+        editor.commands.setHardBreak();
+      }
+
+      const saved = serializeMarkdown(editor);
+      const reopened = load(saved);
+
+      expect(saved).toBe(expected);
+      // The open editor adds a blank paragraph after a closing list or quote.
+      expect(reopened.getJSON().content).toStrictEqual(
+        editor.getJSON().content.slice(0, reopened.state.doc.childCount)
+      );
+      expect(serializeMarkdown(reopened)).toBe(saved.trimEnd());
+      editor.destroy();
+      reopened.destroy();
+    }
+  );
+
+  it.each([
+    ["before another block", "xb\n\nc\n", 3, 1],
+    ["at the end of the note", "a\n\nxb\n", 6, 1],
+    ["twice at the end of the note", "a\n\nxb\n", 6, 2],
+    ["at the end of a bullet", "- xb\n- c\n", 5, 1],
+    ["at the end of a quote", "> xb\n\nc\n", 4, 1],
+  ])(
+    "should save the note as it was after a break %s",
+    (_name, markdown, at, breaks) => {
+      const editor = open(markdown);
+
+      editor.commands.setTextSelection(at);
+
+      for (let count = 0; count < breaks; count += 1) {
+        editor.commands.setHardBreak();
+      }
+
+      expect(serializeMarkdown(editor)).toBe(markdown);
+      editor.destroy();
+    }
+  );
+
+  it("should drop the spaces typed after a break that ends a paragraph", () => {
+    const editor = open("xb\n\nc\n");
+
+    editor.commands.setTextSelection(3);
+    editor.commands.setHardBreak();
+    editor.view.dispatch(editor.state.tr.insertText("  "));
+
+    expect(serializeMarkdown(editor)).toBe("xb\n\nc\n");
+    editor.destroy();
+  });
+
+  it("should keep a break whose line holds only spaces", () => {
+    const editor = open("xb\n");
+
+    editor.commands.setTextSelection(2);
+    editor.commands.setHardBreak();
+    editor.view.dispatch(editor.state.tr.insertText("  "));
+    editor.commands.setHardBreak();
+
+    expect(serializeMarkdown(editor)).toBe("x  \n\\\nb\n");
+    editor.destroy();
+  });
+
+  it("should keep a paragraph whole after its middle line is emptied", () => {
+    const editor = open("a\nb\nc\n");
+
+    editor.view.dispatch(editor.state.tr.delete(3, 4));
+    const reopened = load(serializeMarkdown(editor));
+
+    expect(reopened.state.doc.childCount).toBe(1);
+    expect(reopened.getText()).toBe("a\n\nc");
+    editor.destroy();
+    reopened.destroy();
+  });
+
+  it("should add no blank paragraph after a paragraph's last line is emptied", () => {
+    const editor = open("a\nb\n");
+
+    editor.view.dispatch(editor.state.tr.delete(3, 4));
+
+    expect(serializeMarkdown(editor)).toBe("a\n");
+    editor.destroy();
+  });
+
+  it("should drop a closing break after a sized image", () => {
+    const image = '<img src="attachments/x.png" alt="shot" width="300">';
+    const editor = open(`${image}\n`);
+
+    editor.commands.setTextSelection(2);
+    editor.commands.setHardBreak();
+
+    expect(serializeMarkdown(editor)).toBe(`${image}\n`);
+    editor.destroy();
+  });
+
   it("should keep the indent inside raw html after a hard break", () => {
     const editor = open("a\n");
 

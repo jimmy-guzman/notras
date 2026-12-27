@@ -5147,6 +5147,28 @@ describe("markdown written elsewhere", () => {
     }
   );
 
+  it.each([
+    ["on a blank line between two breaks", 2, 2, 3, "x  \n".length],
+    ["after a break that ends its paragraph", 3, 1, 4, "xb".length],
+  ])(
+    "should find the caret %s",
+    async (_, position, breaks, caret, expected) => {
+      const { editor, handle } = await mount({ initialContent: "xb\n" });
+
+      act(() => {
+        editor.commands.setTextSelection(position);
+
+        for (let count = 0; count < breaks; count += 1) {
+          editor.commands.setHardBreak();
+        }
+
+        editor.commands.setTextSelection(caret);
+      });
+
+      expect(handle.getCaretSourceOffset()).toBe(expected);
+    }
+  );
+
   it("should drop a run of blank lines once its blank lines are deleted", async () => {
     const { editor, handle } = await mount({
       initialContent: "a\n\n\n\n\n\nb\n",
