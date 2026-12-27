@@ -15,6 +15,7 @@ import {
 } from "@tiptap/core";
 import { Code } from "@tiptap/extension-code";
 import { HardBreak } from "@tiptap/extension-hard-break";
+import { Heading } from "@tiptap/extension-heading";
 import { Image } from "@tiptap/extension-image";
 import type { ImageOptions } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
@@ -94,9 +95,23 @@ export interface EditorExtensionOptions {
 
 /**
  * TipTap's `excludes: "_"` refuses a text node holding `code` beside any other
- * mark, which markdown writes freely and the parser builds.
+ * mark, which markdown writes freely and the parser builds. Its `Mod-e` is the
+ * app's markdown source chord, and both would run.
  */
-const NoteCode = Code.extend({ excludes: "" });
+const NoteCode = Code.extend({
+  addKeyboardShortcuts: () => ({}),
+  excludes: "",
+});
+
+/** `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run. */
+const NoteHeading = Heading.extend({
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Alt-5": () => this.editor.commands.toggleHeading({ level: 5 }),
+      "Mod-Alt-6": () => this.editor.commands.toggleHeading({ level: 6 }),
+    };
+  },
+});
 
 /** marked's GFM `del` takes one tilde or two; TipTap's rules take only two. */
 const SINGLE_TILDE = /(?<mark>~(?=[^\s~])(?<text>[^~]*[^\s~])~(?!~))$/u;
@@ -1679,6 +1694,7 @@ export function createEditorExtensions(
       // never lets reach the page. `DragSelection` marks its own drops.
       dropcursor: false,
       hardBreak: false,
+      heading: false,
       link: false,
       listItem: false,
       orderedList: false,
@@ -1731,6 +1747,7 @@ export function createEditorExtensions(
       shouldAutoLink: (value) => AUTOLINK.test(value),
     }),
     NoteParagraph,
+    NoteHeading,
     NoteBlockquote,
     NoteListItem,
     NoteMarkdown.configure({
