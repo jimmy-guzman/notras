@@ -23,14 +23,6 @@ export interface Graph {
   outgoing: Mention[];
 }
 
-export function hubKey(hub: Hub) {
-  return hub.kind === "folder" ? `folder:${hub.folder}` : `tag:${hub.tag}`;
-}
-
-export function hubLabel(hub: Hub) {
-  return hub.kind === "folder" ? hub.folder : `#${hub.tag}`;
-}
-
 export type Picture =
   | (Graph & { kind: "note"; note: NoteMeta })
   | { hub: HubPill; kind: "hub"; members: RingMember[] };

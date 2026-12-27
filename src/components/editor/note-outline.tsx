@@ -98,12 +98,10 @@ interface NoteOutlineProps {
   editor: Editor;
   /** The note panel's outline tab, where the list draws. */
   host: HTMLElement;
-  /** After a jump, so a graph covering the note can step aside. */
-  onJump?: () => void;
 }
 
 /** The note's headings, drawn into the note panel. */
-export function NoteOutline({ editor, host, onJump }: NoteOutlineProps) {
+export function NoteOutline({ editor, host }: NoteOutlineProps) {
   const headings = useEditorState({
     editor,
     selector: ({ editor: instance }) => outlineHeadings(instance),
@@ -138,7 +136,6 @@ export function NoteOutline({ editor, host, onJump }: NoteOutlineProps) {
         )}
         onClick={() => {
           goToHeading(editor.view, heading.position);
-          onJump?.();
         }}
         ref={index === reading ? keepInView : undefined}
         title={heading.text}

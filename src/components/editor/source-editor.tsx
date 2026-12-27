@@ -24,8 +24,6 @@ interface SourceEditorProps {
   /** The id of the element that names the editable surface. */
   labelledBy: string;
   onReady?: (handle: SourceEditorHandle) => void;
-  /** After an outline jump. */
-  onOutlineJump?: () => void;
   /** Where the outline draws while the note panel shows it. */
   outlineHost?: HTMLElement | null;
 }
@@ -40,7 +38,6 @@ export function SourceEditor({
   focusOnMount,
   initialCursor = 0,
   labelledBy,
-  onOutlineJump,
   onReady,
   outlineHost,
 }: SourceEditorProps) {
@@ -124,11 +121,7 @@ export function SourceEditor({
         <div className="min-h-full" ref={host} />
       </ScrollArea>
       {outlineHost === undefined || outlineHost === null ? null : (
-        <SourceOutline
-          editor={editor}
-          host={outlineHost}
-          onJump={onOutlineJump}
-        />
+        <SourceOutline editor={editor} host={outlineHost} />
       )}
     </>
   );

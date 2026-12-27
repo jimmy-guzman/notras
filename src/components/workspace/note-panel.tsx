@@ -8,7 +8,6 @@ import {
   Link2Icon,
   ListTreeIcon,
   TagIcon,
-  WaypointsIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -28,7 +27,12 @@ import {
 import { contextFrom } from "@/core/links";
 import type { Mention } from "@/core/links";
 import { noteQueries } from "@/data/queries";
-import { changeNoteMetadata, openNote, useTabSnapshot } from "@/lib/tabs/store";
+import {
+  changeNoteMetadata,
+  getTabHandles,
+  openNote,
+  useTabSnapshot,
+} from "@/lib/tabs/store";
 import type { Tab } from "@/lib/tabs/tab";
 import { BAR_GLYPH } from "@/lib/ui/bar";
 import { reasonOf } from "@/lib/ui/failure";
@@ -41,7 +45,6 @@ import {
 } from "@/lib/ui/note-panel";
 import type { NotePanelTab } from "@/lib/ui/note-panel";
 import { useChordsByName } from "@/lib/ui/shortcuts";
-import { showView, useTabView } from "@/lib/ui/view";
 
 function describeDirection(incoming: boolean, outgoing: boolean) {
   if (incoming) {
@@ -414,7 +417,7 @@ export function NotePanelToggles({ tab }: { tab: Tab | undefined }) {
 
 /** The views a tab has, one lit. Picking an item shows its view; the chords are what toggle back. */
 function ViewPicker({ tab }: { tab: Tab }) {
-  const view = useTabView(tab.id);
+  const source = useTabSnapshot(tab.id)?.sourceMode === true;
 
   return (
     <ToggleGroup
@@ -422,18 +425,15 @@ function ViewPicker({ tab }: { tab: Tab }) {
       onValueChange={([picked]) => {
         // Base UI reports a click on the lit item as an empty value. The picker is a choice of one, so that click keeps the view.
         if (picked !== undefined) {
-          showView(tab.id, picked);
+          getTabHandles(tab.id)?.setSource(picked === "source");
         }
       }}
       spacing={0}
-      value={[view]}
+      value={[source ? "source" : "note"]}
       variant="mark-top"
     >
       <PanelToggle Icon={FileTextIcon} label="note" value="note" />
       <PanelToggle Icon={Code2Icon} label="markdown source" value="source" />
-      {tab.kind === "note" ? (
-        <PanelToggle Icon={WaypointsIcon} label="graph view" value="graph" />
-      ) : null}
     </ToggleGroup>
   );
 }

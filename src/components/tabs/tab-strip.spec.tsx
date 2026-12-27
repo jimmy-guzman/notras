@@ -19,7 +19,6 @@ import {
 import type { TabSnapshot } from "@/lib/tabs/store";
 import type { Tab } from "@/lib/tabs/tab";
 import { tabPanelId } from "@/lib/tabs/tab";
-import { hideGraph, showGraph } from "@/lib/ui/view";
 import type { NoteMeta_Serialize } from "@/server/adapters/bindings";
 
 import { TabStrip } from "./tab-strip";
@@ -551,24 +550,13 @@ describe("tab strip", () => {
 
   describe("tab glyphs", () => {
     it.each([
-      { glyph: "lucide-file-text", graph: false, kind: "note", source: false },
-      {
-        glyph: "lucide-file-symlink",
-        graph: true,
-        kind: "external",
-        source: false,
-      },
-      { glyph: "lucide-code-xml", graph: false, kind: "note", source: true },
-      {
-        glyph: "lucide-code-xml",
-        graph: false,
-        kind: "external",
-        source: true,
-      },
-      { glyph: "lucide-waypoints", graph: true, kind: "note", source: true },
+      { glyph: "lucide-file-text", kind: "note", source: false },
+      { glyph: "lucide-file-symlink", kind: "external", source: false },
+      { glyph: "lucide-code-xml", kind: "note", source: true },
+      { glyph: "lucide-code-xml", kind: "external", source: true },
     ] as const)(
-      "should show $glyph for a $kind tab with graph $graph and source $source",
-      async ({ glyph, graph, kind, source }) => {
+      "should show $glyph for a $kind tab with source $source",
+      async ({ glyph, kind, source }) => {
         localStorage.setItem(
           "tabs",
           JSON.stringify({
@@ -581,13 +569,6 @@ describe("tab strip", () => {
         onTestFinished(() => {
           closeTab("a");
         });
-
-        if (graph) {
-          showGraph("a");
-          onTestFinished(() => {
-            hideGraph("a");
-          });
-        }
 
         const snapshot = createStore<TabSnapshot>({
           pinned: false,

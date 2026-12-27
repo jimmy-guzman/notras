@@ -32,8 +32,6 @@ pub enum Shortcut {
     FindANote,
     #[serde(rename = "find in note")]
     FindInNote,
-    #[serde(rename = "graph view")]
-    GraphView,
     #[serde(rename = "links")]
     Links,
     #[serde(rename = "markdown source")]

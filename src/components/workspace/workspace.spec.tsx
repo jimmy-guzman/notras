@@ -12,7 +12,6 @@ import { closeTab, getTabState } from "@/lib/tabs/store";
 import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
 import { closeNotePanel } from "@/lib/ui/note-panel";
-import { hideGraph } from "@/lib/ui/view";
 
 const editors = () => document.querySelectorAll(".ProseMirror").length;
 
@@ -569,238 +568,6 @@ describe("workspace", () => {
     ).toHaveTextContent("Milk and stamps");
   });
 
-  it("should put focus back on the graph's centre when its showing tab is picked from the list", async () => {
-    localStorage.setItem(
-      "tabs",
-      JSON.stringify({
-        activeId: "second",
-        carets: {},
-        tabs: [
-          { id: "first", kind: "note", path: "first.md" },
-          { id: "second", kind: "note", path: "second.md" },
-        ],
-      })
-    );
-    mockWindows("main");
-    mockIPC((command) => {
-      if (command === "classify_open_paths") {
-        return [
-          { kind: "note", path: "first.md" },
-          { kind: "note", path: "second.md" },
-        ];
-      }
-
-      if (command === "get_notes_dir") {
-        return "/notes";
-      }
-
-      if (command === "index_status") {
-        return { state: "ready" };
-      }
-
-      if (command === "list_notes" || command === "list_tags") {
-        return [];
-      }
-
-      if (command === "read_conflict") {
-        return null;
-      }
-
-      if (command === "read_note") {
-        return { content: "# Restored\n\nbody", revision: "r", updatedAt: 1 };
-      }
-
-      if (command === "read_graph") {
-        return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [],
-              outgoing: [],
-            },
-            kind: "note",
-            note: {
-              createdAt: 0,
-              folder: "",
-              path: "second.md",
-              pinned: false,
-              snippet: null,
-              tags: [],
-              title: "second",
-              updatedAt: 0,
-            },
-          },
-        };
-      }
-
-      if (command === "take_pending_open") {
-        return [];
-      }
-
-      if (command.startsWith("plugin:")) {
-        return 0;
-      }
-
-      throw new Error(`unexpected command: ${command}`);
-    });
-
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-      },
-    });
-
-    onTestFinished(() => {
-      hideGraph("second");
-
-      for (const tab of getTabState().tabs) {
-        closeTab(tab.id);
-      }
-
-      client.clear();
-      clearMocks();
-      localStorage.removeItem("tabs");
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <Layout />
-      </QueryClientProvider>
-    );
-    const user = userEvent.setup();
-
-    await screen.findByText("body");
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await screen.findByRole("button", { name: "second" });
-    await user.click(screen.getByRole("button", { name: "show tabs" }));
-    await user.click(
-      await screen.findByRole("menuitemradio", { name: "Restored" })
-    );
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "second" })).toHaveFocus();
-    });
-  });
-
-  it("should mark the view showing on its tab and go from the graph to the source on ⌘E", async () => {
-    localStorage.setItem(
-      "tabs",
-      JSON.stringify({
-        activeId: "only",
-        carets: {},
-        tabs: [{ id: "only", kind: "note", path: "only.md" }],
-      })
-    );
-    mockWindows("main");
-    mockIPC((command) => {
-      if (command === "classify_open_paths") {
-        return [{ kind: "note", path: "only.md" }];
-      }
-
-      if (command === "get_notes_dir") {
-        return "/notes";
-      }
-
-      if (command === "index_status") {
-        return { state: "ready" };
-      }
-
-      if (command === "list_notes" || command === "list_tags") {
-        return [];
-      }
-
-      if (command === "read_conflict") {
-        return null;
-      }
-
-      if (command === "read_note") {
-        return { content: "# Only\n\nbody", revision: "r", updatedAt: 1 };
-      }
-
-      if (command === "read_graph") {
-        return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [],
-              outgoing: [],
-            },
-            kind: "note",
-            note: {
-              createdAt: 0,
-              folder: "",
-              path: "only.md",
-              pinned: false,
-              snippet: null,
-              tags: [],
-              title: "only",
-              updatedAt: 0,
-            },
-          },
-        };
-      }
-
-      if (command === "take_pending_open") {
-        return [];
-      }
-
-      if (command.startsWith("plugin:")) {
-        return 0;
-      }
-
-      throw new Error(`unexpected command: ${command}`);
-    });
-
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-      },
-    });
-
-    onTestFinished(() => {
-      hideGraph("only");
-
-      for (const tab of getTabState().tabs) {
-        closeTab(tab.id);
-      }
-
-      client.clear();
-      clearMocks();
-      localStorage.removeItem("tabs");
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <Layout />
-      </QueryClientProvider>
-    );
-    const user = userEvent.setup();
-
-    await screen.findByText("body");
-    expect(showingTab()).toHaveAccessibleDescription("note");
-
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await screen.findByRole("button", { name: "only" });
-    expect(showingTab()).toHaveAccessibleDescription("graph view");
-
-    await user.keyboard("{Control>}e{/Control}");
-
-    await waitFor(() => {
-      expect(document.querySelector("[data-source-editor]")).not.toBeNull();
-    });
-    expect(screen.queryByRole("button", { name: "only" })).toBeNull();
-    expect(showingTab()).toHaveAccessibleDescription("markdown source");
-
-    await user.keyboard("{Control>}e{/Control}");
-
-    await waitFor(() => {
-      expect(document.querySelector("[data-source-editor]")).toBeNull();
-    });
-    expect(showingTab()).toHaveAccessibleDescription("note");
-  });
-
   it("should switch the note panel between links and the outline by chord", async () => {
     localStorage.setItem(
       "tabs",
@@ -897,7 +664,7 @@ describe("workspace", () => {
     ).toStrictEqual(["First", "Second"]);
   });
 
-  it("should focus the view a chord shows, and leave it when the chord is pressed again", async () => {
+  it("should show and focus the source on ⌘E, name it on its tab, and return to the note when pressed again", async () => {
     localStorage.setItem(
       "tabs",
       JSON.stringify({
@@ -932,31 +699,6 @@ describe("workspace", () => {
         return { content: "# Only\n\nbody", revision: "r", updatedAt: 1 };
       }
 
-      if (command === "read_graph") {
-        return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [],
-              outgoing: [],
-            },
-            kind: "note",
-            note: {
-              createdAt: 0,
-              folder: "",
-              path: "only.md",
-              pinned: false,
-              snippet: null,
-              tags: [],
-              title: "only",
-              updatedAt: 0,
-            },
-          },
-        };
-      }
-
       if (command === "take_pending_open") {
         return [];
       }
@@ -975,8 +717,6 @@ describe("workspace", () => {
     });
 
     onTestFinished(() => {
-      hideGraph("only");
-
       for (const tab of getTabState().tabs) {
         closeTab(tab.id);
       }
@@ -995,146 +735,20 @@ describe("workspace", () => {
     await screen.findByText("body");
     expect(showingTab()).toHaveAccessibleDescription("note");
 
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await screen.findByRole("button", { name: "only" });
-    expect(showingTab()).toHaveAccessibleDescription("graph view");
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "only" })).toHaveFocus();
-    });
-
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "only" })).toBeNull();
-    });
-    expect(showingTab()).toHaveAccessibleDescription("note");
-    await waitFor(() => {
-      expect(document.querySelector(".ProseMirror")).toHaveFocus();
-    });
-
     await user.keyboard("{Control>}e{/Control}");
     await waitFor(() => {
-      expect(document.querySelector("[data-source-editor]")).not.toBeNull();
+      expect(
+        document.querySelector("[data-source-editor] .ProseMirror")
+      ).toHaveFocus();
     });
     expect(showingTab()).toHaveAccessibleDescription("markdown source");
 
     await user.keyboard("{Control>}e{/Control}");
     await waitFor(() => {
       expect(document.querySelector("[data-source-editor]")).toBeNull();
+      expect(document.querySelector(".ProseMirror")).toHaveFocus();
     });
     expect(showingTab()).toHaveAccessibleDescription("note");
-  });
-
-  it("should return from the graph to the source it left", async () => {
-    localStorage.setItem(
-      "tabs",
-      JSON.stringify({
-        activeId: "only",
-        carets: {},
-        tabs: [{ id: "only", kind: "note", path: "only.md" }],
-      })
-    );
-    mockWindows("main");
-    mockIPC((command) => {
-      if (command === "classify_open_paths") {
-        return [{ kind: "note", path: "only.md" }];
-      }
-
-      if (command === "get_notes_dir") {
-        return "/notes";
-      }
-
-      if (command === "index_status") {
-        return { state: "ready" };
-      }
-
-      if (command === "list_notes" || command === "list_tags") {
-        return [];
-      }
-
-      if (command === "read_conflict") {
-        return null;
-      }
-
-      if (command === "read_note") {
-        return { content: "# Only\n\nbody", revision: "r", updatedAt: 1 };
-      }
-
-      if (command === "read_graph") {
-        return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [],
-              outgoing: [],
-            },
-            kind: "note",
-            note: {
-              createdAt: 0,
-              folder: "",
-              path: "only.md",
-              pinned: false,
-              snippet: null,
-              tags: [],
-              title: "only",
-              updatedAt: 0,
-            },
-          },
-        };
-      }
-
-      if (command === "take_pending_open") {
-        return [];
-      }
-
-      if (command.startsWith("plugin:")) {
-        return 0;
-      }
-
-      throw new Error(`unexpected command: ${command}`);
-    });
-
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-      },
-    });
-
-    onTestFinished(() => {
-      hideGraph("only");
-
-      for (const tab of getTabState().tabs) {
-        closeTab(tab.id);
-      }
-
-      client.clear();
-      clearMocks();
-      localStorage.removeItem("tabs");
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <Layout />
-      </QueryClientProvider>
-    );
-    const user = userEvent.setup();
-
-    await screen.findByText("body");
-    await user.keyboard("{Control>}e{/Control}");
-    await waitFor(() => {
-      expect(document.querySelector("[data-source-editor]")).not.toBeNull();
-    });
-
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await screen.findByRole("button", { name: "only" });
-    expect(showingTab()).toHaveAccessibleDescription("graph view");
-
-    await user.keyboard("{Control>}{Alt>}g{/Alt}{/Control}");
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "only" })).toBeNull();
-    });
-    expect(document.querySelector("[data-source-editor]")).not.toBeNull();
-    expect(showingTab()).toHaveAccessibleDescription("markdown source");
   });
 
   it.each(["picking another tab from the list", "toggling markdown source"])(

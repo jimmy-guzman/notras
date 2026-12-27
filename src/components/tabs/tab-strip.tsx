@@ -31,7 +31,6 @@ import {
   FileSymlinkIcon,
   FileTextIcon,
   PlusIcon,
-  WaypointsIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -86,8 +85,6 @@ import {
 } from "@/lib/tabs/tab";
 import { BAR_GLYPH } from "@/lib/ui/bar";
 import { setTabListOpen, useTabListOpen } from "@/lib/ui/tab-list";
-import { useTabView } from "@/lib/ui/view";
-import type { TabView } from "@/lib/ui/view";
 
 const STEPS = new Map<string, TabStep>([
   ["ArrowLeft", "previous"],
@@ -139,21 +136,13 @@ const animateLayoutChanges: AnimateLayoutChanges = (args) =>
 
 const MARKER_GLYPH = "text-muted-foreground me-1.5 size-3 shrink-0";
 
-/** The view a tab shows, in the words the source and graph chords register under. */
-const VIEW_NAMES: Record<TabView, string> = {
-  graph: "graph view",
-  note: "note",
-  source: "markdown source",
-};
-
 interface TabMarkerProps {
   snapshot: TabSnapshot | undefined;
   tab: Tab;
-  view: TabView;
 }
 
 /** The dot when a save failed or needs review, otherwise the view the tab shows. */
-function TabMarker({ snapshot, tab, view }: TabMarkerProps) {
+function TabMarker({ snapshot, tab }: TabMarkerProps) {
   if (snapshot?.status === "failed" || snapshot?.status === "conflict") {
     return (
       // The glyph's box, so swapping one for the other never moves the label.
@@ -174,11 +163,7 @@ function TabMarker({ snapshot, tab, view }: TabMarkerProps) {
     );
   }
 
-  if (view === "graph") {
-    return <WaypointsIcon className={MARKER_GLYPH} />;
-  }
-
-  if (view === "source") {
+  if (snapshot?.sourceMode === true) {
     return <Code2Icon className={MARKER_GLYPH} />;
   }
 
@@ -224,7 +209,6 @@ interface TabItemProps {
 function TabItem({ active, notesDir, sole, tab }: TabItemProps) {
   const { id } = tab;
   const snapshot = useTabSnapshot(id);
-  const view = useTabView(id);
   const label = useTabLabel(tab);
   const viewId = `${tabButtonId(id)}-view`;
 
@@ -313,12 +297,12 @@ function TabItem({ active, notesDir, sole, tab }: TabItemProps) {
             tabIndex={active ? 0 : -1}
             type="button"
           >
-            <TabMarker snapshot={snapshot} tab={tab} view={view} />
+            <TabMarker snapshot={snapshot} tab={tab} />
             <span className="truncate">{label}</span>
           </button>
           {/* Hidden and beside the tab, so the view describes it without joining its name or text. */}
           <span hidden id={viewId}>
-            {VIEW_NAMES[view]}
+            {snapshot?.sourceMode === true ? "markdown source" : "note"}
           </span>
           <button
             aria-label={`close ${label}`}

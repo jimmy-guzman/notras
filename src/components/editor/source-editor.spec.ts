@@ -654,7 +654,7 @@ describe("source outline", () => {
     }
   );
 
-  it("should hand a jump on so a covering view can step aside", async ({
+  it("should move the caret to a heading picked in the outline", async ({
     onTestFinished,
   }) => {
     const note = createNoteDocument("## One\n\nbody\n\n## Two", "note.md");
@@ -664,23 +664,17 @@ describe("source outline", () => {
       note.destroy();
       host.remove();
     });
-    const jumps: string[] = [];
-
     render(
       createElement(SourceEditor, {
         editor: note.editor,
         labelledBy: "tab",
         focusOnMount: false,
-        onOutlineJump: () => {
-          jumps.push("jumped");
-        },
         outlineHost: host,
       })
     );
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Two" }));
 
-    expect(jumps).toStrictEqual(["jumped"]);
     expect(note.editor.state.selection.from).toBe(
       note.editor.state.doc.textContent.indexOf("## Two") + 1
     );

@@ -527,7 +527,7 @@ export type SettingKey = "appearance" | "shortcuts" | "theme";
  *  the default chord of each main window action, and [`ANYWHERE`] holds the
  *  rest.
  */
-export type Shortcut = "browse folders" | "browse history" | "browse notes" | "browse pinned" | "browse tags" | "close other tabs" | "close tab" | "find a note" | "find in note" | "graph view" | "links" | "markdown source" | "move tab left" | "move tab right" | "new note" | "next tab" | "note panel" | "outline" | "pin" | "previous tab" | "quick capture" | "reopen last closed tab" | "run an action" | "search notes" | "settings" | "show tabs" | "tags";
+export type Shortcut = "browse folders" | "browse history" | "browse notes" | "browse pinned" | "browse tags" | "close other tabs" | "close tab" | "find a note" | "find in note" | "links" | "markdown source" | "move tab left" | "move tab right" | "new note" | "next tab" | "note panel" | "outline" | "pin" | "previous tab" | "quick capture" | "reopen last closed tab" | "run an action" | "search notes" | "settings" | "show tabs" | "tags";
 
 /**
  *  The palette the app paints with. Each theme has a dark and a light scheme,

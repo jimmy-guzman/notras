@@ -190,12 +190,10 @@ function keepInView(row: HTMLElement | null) {
 interface SourceOutlineProps {
   editor: Editor;
   host: HTMLElement;
-  /** After a jump, so a covering view can step aside. */
-  onJump?: () => void;
 }
 
 /** The markdown source's headings, drawn into the note panel. */
-export function SourceOutline({ editor, host, onJump }: SourceOutlineProps) {
+export function SourceOutline({ editor, host }: SourceOutlineProps) {
   // The text, not the headings, so a caret move never lexes the note.
   const source = useEditorState({
     editor,
@@ -252,7 +250,6 @@ export function SourceOutline({ editor, host, onJump }: SourceOutlineProps) {
                   }
 
                   goToSourceHeading(editor, heading.offset);
-                  onJump?.();
                 }}
                 ref={index === reading ? keepInView : undefined}
                 title={heading.text}

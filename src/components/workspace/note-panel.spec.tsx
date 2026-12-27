@@ -471,9 +471,9 @@ describe("note panel footer", () => {
       screen.getByRole("button", { name: "markdown source" })
     ).toHaveAttribute("aria-pressed", "true");
 
-    await user.click(screen.getByRole("button", { name: "graph view" }));
+    await user.click(screen.getByRole("button", { name: "note" }));
 
-    expect(screen.getByRole("button", { name: "graph view" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "note" })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
@@ -511,7 +511,7 @@ describe("note panel footer", () => {
     expect(screen.getByRole("group", { name: "view" })).toBeInTheDocument();
   });
 
-  it("should offer no graph for a file opened from outside", () => {
+  it("should offer the source for a file opened from outside", () => {
     localStorage.setItem(
       "tabs",
       JSON.stringify({
@@ -530,9 +530,6 @@ describe("note panel footer", () => {
     expect(
       screen.getByRole("button", { name: "markdown source" })
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "graph view" })
-    ).not.toBeInTheDocument();
   });
 
   it("should hand focus to the first link once they load, past the footer", async () => {

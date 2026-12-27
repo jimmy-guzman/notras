@@ -30,7 +30,6 @@ import {
   TagIcon,
   Trash2Icon,
   Undo2Icon,
-  WaypointsIcon,
   XIcon,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -83,7 +82,6 @@ import {
 } from "@/lib/ui/note-browser";
 import { useChordsByName } from "@/lib/ui/shortcuts";
 import { setTabListOpen } from "@/lib/ui/tab-list";
-import { pressView, useTabView } from "@/lib/ui/view";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands } from "@/server/adapters/bindings";
 import type { Appearance } from "@/server/adapters/bindings";
@@ -205,7 +203,7 @@ export function CommandPalette({
   // A snapshot changes on every keystroke and this component is mounted for
   // the life of the window, so it subscribes only while it is open.
   const activeSnapshot = useTabSnapshot(open ? activeId : "");
-  const tabView = useTabView(open ? activeId : "");
+  const sourceMode = activeSnapshot?.sourceMode === true;
   const chordsByName = useChordsByName();
   const queryClient = useQueryClient();
 
@@ -598,21 +596,10 @@ export function CommandPalette({
       needs: "tab",
       onSelect: () => {
         close();
-        pressView(activeId, "source");
+        getTabHandles(activeId)?.setSource(!sourceMode);
       },
-      text: toggleActionText(tabView === "source", "markdown source"),
+      text: toggleActionText(sourceMode, "markdown source"),
       value: "toggle-source",
-    },
-    {
-      Icon: WaypointsIcon,
-      label: "graph view",
-      needs: "note",
-      onSelect: () => {
-        close();
-        pressView(activeId, "graph");
-      },
-      text: toggleActionText(tabView === "graph", "graph view"),
-      value: "toggle-graph",
     },
     {
       Icon: ChevronDownIcon,
