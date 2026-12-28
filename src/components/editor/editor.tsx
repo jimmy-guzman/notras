@@ -687,6 +687,25 @@ function caretSelection(
     : TextSelection.create(doc, position);
 }
 
+/** Moves a caret hidden past the side of a code block or table to the middle of it. */
+function centerCaretInBlock(view: EditorView) {
+  const { head } = view.state.selection;
+  const { node } = view.domAtPos(head);
+  const element = node instanceof Element ? node : node.parentElement;
+  const block = element?.closest("pre, .table-viewport");
+
+  if (block === null || block === undefined) {
+    return;
+  }
+
+  const caret = view.coordsAtPos(head);
+  const { left, right } = block.getBoundingClientRect();
+
+  if (caret.left < left || caret.right > right) {
+    block.scrollLeft += (caret.left + caret.right - left - right) / 2;
+  }
+}
+
 /** Moves an off-screen caret to the middle of the view. ProseMirror's own scroll stops at the nearest edge, with the text around the caret still hidden. */
 function centerCaret(view: EditorView) {
   const viewport = view.dom.closest('[data-slot="scroll-area-viewport"]');
@@ -701,6 +720,8 @@ function centerCaret(view: EditorView) {
   if (caret.top < top || caret.bottom > bottom) {
     viewport.scrollTop += (caret.top + caret.bottom - top - bottom) / 2;
   }
+
+  centerCaretInBlock(view);
 }
 
 export interface EditorHandle {
@@ -1522,8 +1543,15 @@ export function Editor(mountProps: EditorProps) {
       .run();
     centerCaret(editor.view);
 
-    // Find binds after Tiptap's deferred create event, a paint too late.
-    if (config.initialFind !== undefined) {
+    if (config.initialFind === undefined) {
+      // React draws a table's scroller after the note mounts, before the next frame.
+      requestAnimationFrame(() => {
+        if (!editor.isDestroyed) {
+          centerCaretInBlock(editor.view);
+        }
+      });
+    } else {
+      // Find binds after Tiptap's deferred create event, a paint too late.
       createFindHandle(editor).setQuery(config.initialFind);
     }
 

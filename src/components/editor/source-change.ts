@@ -47,7 +47,7 @@ function filledRows(lines: string[]) {
  * anchors a diff on the wrong line, so rows that do not line up are compared
  * without any of those.
  */
-function sourceRow(before: string[], source: string[], row: number) {
+export function sourceRow(before: string[], source: string[], row: number) {
   const aligned = alignedRow(before, source, row);
 
   if (aligned !== null) {

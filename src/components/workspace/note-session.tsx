@@ -1000,6 +1000,11 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       }
     };
 
+    const getBody = () =>
+      persistence.store.state.sourceMode
+        ? parseNote(persistence.store.state.content).body
+        : editorRef.current?.getContent();
+
     const setCaret = (offset: number) => {
       if (persistence.store.state.sourceMode) {
         sourceRef.current?.setCursorOffset(
@@ -1031,6 +1036,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       editMetadata: tab.kind === "note" ? persistence.editMetadata : undefined,
       exportPdf: exportRichPdf,
       focus,
+      getBody,
       getCaret,
       insertText,
       setCaret,
