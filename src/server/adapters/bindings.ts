@@ -25,7 +25,8 @@ export const commands = {
 	listImages: () => __TAURI_INVOKE<ImageList>("list_images"),
 	listNotes: (filters: NoteFilters_Deserialize) => __TAURI_INVOKE<NoteMeta_Serialize[]>("list_notes", { filters }).then((v) => (v.map(i=>({...i,createdAt:new Date(i.createdAt),updatedAt:new Date(i.updatedAt)})) as typeof v)),
 	listTags: () => __TAURI_INVOKE<CountedTag[]>("list_tags"),
-	readGraph: (target: GraphTarget) => __TAURI_INVOKE<GraphResult_Serialize>("read_graph", { target }).then((v) => (({...v,picture:v.picture==null?v.picture:v.picture!=null&&v.picture.kind==="note"?({...v.picture,note:({...v.picture.note,createdAt:new Date(v.picture.note.createdAt),updatedAt:new Date(v.picture.note.updatedAt)}),graph:({...v.picture.graph,incoming:v.picture.graph.incoming.map(i=>({...i,note:({...i.note,createdAt:new Date(i.note.createdAt),updatedAt:new Date(i.note.updatedAt)})})),outgoing:v.picture.graph.outgoing.map(i=>({...i,note:({...i.note,createdAt:new Date(i.note.createdAt),updatedAt:new Date(i.note.updatedAt)})}))})}):v.picture!=null&&v.picture.kind==="hub"?({...v.picture,members:v.picture.members.map(i=>i!=null&&i.kind==="note"?({...i,note:({...i.note,createdAt:new Date(i.note.createdAt),updatedAt:new Date(i.note.updatedAt)})}):i)}):v.picture}) as typeof v)),
+	/**  How one note connects: itself, its neighbors, and what joins them. */
+	readConnections: (path: string) => __TAURI_INVOKE<NoteGraph_Serialize>("read_connections", { path }).then((v) => (({...v,notes:v.notes.map(i=>({...i,createdAt:new Date(i.createdAt),updatedAt:new Date(i.updatedAt)}))}) as typeof v)),
 	searchNotes: (search: NoteSearch) => __TAURI_INVOKE<NoteMeta_Serialize[]>("search_notes", { search }).then((v) => (v.map(i=>({...i,createdAt:new Date(i.createdAt),updatedAt:new Date(i.updatedAt)})) as typeof v)),
 	pendingOpenFiles: () => __TAURI_INVOKE<PendingOpen[]>("pending_open_files"),
 	/**
@@ -186,6 +187,32 @@ export type ConflictStash = {
 	ours: string,
 };
 
+/**  Every line on which one note connects to another in one way. */
+export type Connection = {
+	from: string,
+	kind: ConnectionKind,
+	/**  In reading order, and never empty. */
+	lines: ConnectionLine[],
+	to: string,
+};
+
+export type ConnectionKind = 
+/**  Written as a link. */
+"link" | 
+/**  A note's title in another note's prose. */
+"mention";
+
+/**  A line of a note that connects it to another. */
+export type ConnectionLine = {
+	/**
+	 *  Where the link or mention starts in `context`, in UTF-16 code units,
+	 *  which is how the webview indexes a string.
+	 */
+	at: number,
+	context: string,
+	line: number,
+};
+
 export type CountedTag = {
 	count: number,
 	tag: string,
@@ -243,43 +270,6 @@ export type Ending = "exit" | "restart";
  */
 export type ErrorKind = "failed" | "not-found";
 
-export type Graph = Graph_Serialize | Graph_Deserialize;
-
-export type GraphResult = GraphResult_Serialize | GraphResult_Deserialize;
-
-export type GraphResult_Deserialize = {
-	picture?: Picture_Deserialize | null,
-	mentionsError?: CommandError | null,
-};
-
-export type GraphResult_Serialize = {
-	picture: Picture_Serialize | null,
-	mentionsError: CommandError | null,
-};
-
-export type GraphTarget = { kind: "note"; path: string } | { kind: "hub"; hub: Hub };
-
-export type Graph_Deserialize = {
-	dangling: string[],
-	hubs: HubPill[],
-	incoming: Mention_Deserialize[],
-	outgoing: Mention_Deserialize[],
-};
-
-export type Graph_Serialize = {
-	dangling: string[],
-	hubs: HubPill[],
-	incoming: Mention_Serialize[],
-	outgoing: Mention_Serialize[],
-};
-
-export type Hub = { kind: "folder"; folder: string } | { kind: "tag"; tag: string };
-
-export type HubPill = {
-	count: number,
-	hub: Hub,
-};
-
 /**
  *  What a walk found, and the folders it could not list, whose images a miss
  *  cannot rule out.
@@ -307,26 +297,13 @@ export type JotQueued = null;
  */
 export type LinkTarget = { to: "app"; path: string } | { to: "tab"; open: PendingOpen };
 
-export type Mention = Mention_Serialize | Mention_Deserialize;
-
-export type MentionLine = {
-	/**
-	 *  Where the link or mention starts in `context`, in UTF-16 code units,
-	 *  which is how the webview indexes a string.
-	 */
-	at: number,
-	context: string,
-	line: number,
-};
-
-export type Mention_Deserialize = {
-	lines: MentionLine[],
-	note: NoteMeta_Deserialize,
-};
-
-export type Mention_Serialize = {
-	lines: MentionLine[],
-	note: NoteMeta_Serialize,
+/**  A link to a note nobody has written. */
+export type MissingNote = {
+	from: string,
+	/**  In reading order, and never empty. */
+	lines: ConnectionLine[],
+	/**  The target as written, before any alias. */
+	name: string,
 };
 
 export type MutationReceipt = {
@@ -367,6 +344,31 @@ export type NoteFilters_Serialize = {
 	pinnedOnly: boolean | null,
 	query: string | null,
 	tag: string | null,
+};
+
+/**  Notes and how they connect. Everything that shows links reads this. */
+export type NoteGraph = NoteGraph_Serialize | NoteGraph_Deserialize;
+
+/**  Notes and how they connect. Everything that shows links reads this. */
+export type NoteGraph_Deserialize = {
+	/**
+	 *  By the path of `from`, its links before its mentions, each in the order
+	 *  the note first makes them. One per pair, direction and kind.
+	 */
+	connections: Connection[],
+	missing: MissingNote[],
+	notes: NoteMeta_Deserialize[],
+};
+
+/**  Notes and how they connect. Everything that shows links reads this. */
+export type NoteGraph_Serialize = {
+	/**
+	 *  By the path of `from`, its links before its mentions, each in the order
+	 *  the note first makes them. One per pair, direction and kind.
+	 */
+	connections: Connection[],
+	missing: MissingNote[],
+	notes: NoteMeta_Serialize[],
 };
 
 /**  One indexed note. In a search result, `title` and `snippet` wrap matched tokens in U+0001 and U+0002, which no markdown file carries. */
@@ -474,18 +476,6 @@ export type PendingOpen = {
 	kind: OpenKind,
 	path: string,
 };
-
-export type Picture = Picture_Serialize | Picture_Deserialize;
-
-export type Picture_Deserialize = { kind: "note"; note: NoteMeta_Deserialize; graph: Graph_Deserialize } | { kind: "hub"; hub: HubPill; members: RingMember_Deserialize[] };
-
-export type Picture_Serialize = { kind: "note"; note: NoteMeta_Serialize; graph: Graph_Serialize } | { kind: "hub"; hub: HubPill; members: RingMember_Serialize[] };
-
-export type RingMember = RingMember_Serialize | RingMember_Deserialize;
-
-export type RingMember_Deserialize = { kind: "hub"; pill: HubPill } | { kind: "note"; note: NoteMeta_Deserialize };
-
-export type RingMember_Serialize = { kind: "hub"; pill: HubPill } | { kind: "note"; note: NoteMeta_Serialize };
 
 export type SaveName = { kind: "content" } | { kind: "filename"; value: string };
 

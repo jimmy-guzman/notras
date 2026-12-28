@@ -2103,6 +2103,49 @@ describe("heading links", () => {
   });
 });
 
+describe("caret set through the handle", () => {
+  it("should center a caret that lands off screen and leave a visible one in place", async () => {
+    const { editor, handle, scroller } = await mount({});
+
+    const viewport = scroller.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]'
+    );
+
+    if (viewport === null) {
+      throw new Error("the viewport did not mount");
+    }
+
+    let caretTop = 990;
+
+    // Fakes layout at the DOM boundary, which the test environment has none of.
+    Object.defineProperty(viewport, "getBoundingClientRect", {
+      value: () => ({ bottom: 600, top: 0 }),
+    });
+
+    const caret = vi
+      .spyOn(Range.prototype, "getBoundingClientRect")
+      .mockImplementation(() => new DOMRect(0, caretTop, 0, 20));
+
+    onTestFinished(() => {
+      caret.mockRestore();
+    });
+
+    act(() => {
+      handle.setCaretSourceOffset("first\n\nsecond".length);
+    });
+
+    expect(editor.state.selection.$from.parent.textContent).toBe("second");
+    expect(viewport.scrollTop).toBe(700);
+
+    caretTop = 580;
+    act(() => {
+      handle.setCaretSourceOffset("first".length);
+    });
+
+    expect(viewport.scrollTop).toBe(700);
+  });
+});
+
 describe("focus through the handle", () => {
   it("should keep the viewport where it was when focus reveals the caret", async () => {
     const { editor, handle, scroller } = await mount({ focusOnMount: false });
@@ -4448,6 +4491,32 @@ describe("caret on mount", () => {
     expect(editor.state.selection.$from.parent.textContent).toBe("body");
     expect(editor.state.selection.$from.parentOffset).toBe(2);
     expect(document.activeElement).toBe(editor.view.dom);
+  });
+
+  it("should center a restored caret that lands off screen", async () => {
+    // Fakes layout at the DOM boundary before mounting, since the caret is
+    // centered while the editor mounts.
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 0, 600));
+
+    const caret = vi
+      .spyOn(Range.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 990, 0, 20));
+
+    onTestFinished(() => {
+      rect.mockRestore();
+      caret.mockRestore();
+    });
+
+    const { scroller } = await mount({
+      initialCaret: "# title\n\nbo".length,
+      initialContent: "# title\n\nbody",
+    });
+
+    expect(
+      scroller.querySelector('[data-slot="scroll-area-viewport"]')?.scrollTop
+    ).toBe(700);
   });
 
   it("should keep the note as written when the caret from the file splits a mark", async () => {

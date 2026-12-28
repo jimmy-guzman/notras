@@ -10,6 +10,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "c"
         },
         {
@@ -18,6 +19,7 @@
           "kind": "wikilink",
           "line": 2,
           "path": "a.md",
+          "shown_at": 4,
           "target": "b"
         },
         {
@@ -26,6 +28,7 @@
           "kind": "wikilink",
           "line": 3,
           "path": "a.md",
+          "shown_at": 4,
           "target": "c"
         }
       ],
@@ -65,7 +68,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [],
       "outgoing": [
         {
@@ -125,6 +127,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "c"
         },
         {
@@ -133,6 +136,7 @@
           "kind": "wikilink",
           "line": 3,
           "path": "a.md",
+          "shown_at": 4,
           "target": "c"
         }
       ],
@@ -162,7 +166,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [],
       "outgoing": [
         {
@@ -203,6 +206,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "Missing"
         },
         {
@@ -211,6 +215,7 @@
           "kind": "wikilink",
           "line": 2,
           "path": "a.md",
+          "shown_at": 4,
           "target": "Missing"
         },
         {
@@ -219,6 +224,7 @@
           "kind": "wikilink",
           "line": 3,
           "path": "a.md",
+          "shown_at": 4,
           "target": "also gone"
         }
       ],
@@ -238,7 +244,6 @@
     ],
     "expected": {
       "dangling": ["Missing", "also gone"],
-      "hubs": [],
       "incoming": [],
       "outgoing": []
     }
@@ -254,6 +259,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "missing"
         }
       ],
@@ -273,7 +279,6 @@
     ],
     "expected": {
       "dangling": ["missing"],
-      "hubs": [],
       "incoming": [],
       "outgoing": []
     }
@@ -289,6 +294,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "missing"
         }
       ],
@@ -318,7 +324,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [],
       "outgoing": [
         {
@@ -354,6 +359,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "a"
         }
       ],
@@ -373,7 +379,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [],
       "outgoing": []
     }
@@ -389,6 +394,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "b.md",
+          "shown_at": 4,
           "target": "a"
         }
       ],
@@ -435,7 +441,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [
         {
           "lines": [
@@ -490,6 +495,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "b"
         },
         {
@@ -498,6 +504,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "b.md",
+          "shown_at": 4,
           "target": "a"
         }
       ],
@@ -527,7 +534,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [],
       "incoming": [
         {
           "lines": [
@@ -576,128 +582,6 @@
     "operation": "graphOf",
     "args": [
       "work/a.md",
-      [],
-      [
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["q3", "work"],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/b.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["work"],
-          "title": "b",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "c.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["q3"],
-          "title": "c",
-          "updatedAt": 0
-        }
-      ],
-      []
-    ],
-    "expected": {
-      "dangling": [],
-      "hubs": [
-        {
-          "count": 2,
-          "hub": {
-            "folder": "work",
-            "kind": "folder"
-          }
-        },
-        {
-          "count": 2,
-          "hub": {
-            "kind": "tag",
-            "tag": "q3"
-          }
-        },
-        {
-          "count": 2,
-          "hub": {
-            "kind": "tag",
-            "tag": "work"
-          }
-        }
-      ],
-      "incoming": [],
-      "outgoing": []
-    }
-  },
-  {
-    "operation": "graphOf",
-    "args": [
-      "c.md",
-      [],
-      [
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["q3", "work"],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/b.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["work"],
-          "title": "b",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "c.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["q3"],
-          "title": "c",
-          "updatedAt": 0
-        }
-      ],
-      []
-    ],
-    "expected": {
-      "dangling": [],
-      "hubs": [
-        {
-          "count": 2,
-          "hub": {
-            "kind": "tag",
-            "tag": "q3"
-          }
-        }
-      ],
-      "incoming": [],
-      "outgoing": []
-    }
-  },
-  {
-    "operation": "graphOf",
-    "args": [
-      "work/a.md",
       [
         {
           "at": 4,
@@ -705,6 +589,7 @@
           "kind": "link",
           "line": 1,
           "path": "work/a.md",
+          "shown_at": 4,
           "target": "b.md"
         }
       ],
@@ -734,15 +619,6 @@
     ],
     "expected": {
       "dangling": [],
-      "hubs": [
-        {
-          "count": 2,
-          "hub": {
-            "folder": "work",
-            "kind": "folder"
-          }
-        }
-      ],
       "incoming": [],
       "outgoing": [
         {
@@ -765,308 +641,6 @@
           }
         }
       ]
-    }
-  },
-  {
-    "operation": "hubRing",
-    "args": [
-      {
-        "kind": "tag",
-        "tag": "t"
-      },
-      [
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "z.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["t"],
-          "title": "z",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["t"],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "m.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "m",
-          "updatedAt": 0
-        }
-      ]
-    ],
-    "expected": [
-      {
-        "kind": "note",
-        "note": {
-          "createdAt": 0,
-          "folder": "",
-          "path": "a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["t"],
-          "title": "a",
-          "updatedAt": 0
-        }
-      },
-      {
-        "kind": "note",
-        "note": {
-          "createdAt": 0,
-          "folder": "",
-          "path": "z.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": ["t"],
-          "title": "z",
-          "updatedAt": 0
-        }
-      }
-    ]
-  },
-  {
-    "operation": "hubRing",
-    "args": [
-      {
-        "folder": "work/sub",
-        "kind": "folder"
-      },
-      [
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/z.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "z",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work/sub",
-          "path": "work/sub/deep.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "deep",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work/other",
-          "path": "work/other/x.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "x",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "root.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "root",
-          "updatedAt": 0
-        }
-      ]
-    ],
-    "expected": [
-      {
-        "kind": "hub",
-        "pill": {
-          "count": 4,
-          "hub": {
-            "folder": "work",
-            "kind": "folder"
-          }
-        }
-      },
-      {
-        "kind": "note",
-        "note": {
-          "createdAt": 0,
-          "folder": "work/sub",
-          "path": "work/sub/deep.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "deep",
-          "updatedAt": 0
-        }
-      }
-    ]
-  },
-  {
-    "operation": "hubRing",
-    "args": [
-      {
-        "folder": "work",
-        "kind": "folder"
-      },
-      [
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/z.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "z",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work/sub",
-          "path": "work/sub/deep.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "deep",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work/other",
-          "path": "work/other/x.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "x",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "root.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "root",
-          "updatedAt": 0
-        }
-      ]
-    ],
-    "expected": [
-      {
-        "kind": "hub",
-        "pill": {
-          "count": 1,
-          "hub": {
-            "folder": "work/other",
-            "kind": "folder"
-          }
-        }
-      },
-      {
-        "kind": "hub",
-        "pill": {
-          "count": 1,
-          "hub": {
-            "folder": "work/sub",
-            "kind": "folder"
-          }
-        }
-      },
-      {
-        "kind": "note",
-        "note": {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "a",
-          "updatedAt": 0
-        }
-      },
-      {
-        "kind": "note",
-        "note": {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/z.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "z",
-          "updatedAt": 0
-        }
-      }
-    ]
-  },
-  {
-    "operation": "hubPill",
-    "args": [
-      {
-        "folder": "work",
-        "kind": "folder"
-      },
-      [
-        {
-          "createdAt": 0,
-          "folder": "work",
-          "path": "work/a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "a",
-          "updatedAt": 0
-        },
-        {
-          "createdAt": 0,
-          "folder": "work/sub",
-          "path": "work/sub/b.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "b",
-          "updatedAt": 0
-        }
-      ]
-    ],
-    "expected": {
-      "count": 2,
-      "hub": {
-        "folder": "work",
-        "kind": "folder"
-      }
     }
   }
 ]

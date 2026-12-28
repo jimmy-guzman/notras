@@ -10,6 +10,7 @@
           "kind": "link",
           "line": 4,
           "path": "a.md",
+          "shown_at": 4,
           "target": "b.md"
         }
       ],
@@ -70,6 +71,7 @@
           "kind": "wikilink",
           "line": 3,
           "path": "a.md",
+          "shown_at": 4,
           "target": "b"
         },
         {
@@ -78,6 +80,7 @@
           "kind": "wikilink",
           "line": 9,
           "path": "a.md",
+          "shown_at": 4,
           "target": "b"
         }
       ],
@@ -143,6 +146,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "a"
         }
       ],
@@ -173,6 +177,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "c"
         }
       ],
@@ -223,6 +228,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "missing"
         }
       ],
@@ -263,6 +269,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "x/index.md",
+          "shown_at": 4,
           "target": "todo"
         },
         {
@@ -271,6 +278,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "y/index.md",
+          "shown_at": 4,
           "target": "todo"
         }
       ],
@@ -351,6 +359,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "c.md",
+          "shown_at": 4,
           "target": "a"
         },
         {
@@ -359,6 +368,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "b.md",
+          "shown_at": 4,
           "target": "a"
         }
       ],
@@ -440,36 +450,6 @@
   {
     "operation": "mentionsOf",
     "args": [
-      "a.md",
-      [
-        {
-          "at": 4,
-          "context": "see a",
-          "kind": "wikilink",
-          "line": 1,
-          "path": "gone.md",
-          "target": "a"
-        }
-      ],
-      [
-        {
-          "createdAt": 0,
-          "folder": "",
-          "path": "a.md",
-          "pinned": false,
-          "snippet": null,
-          "tags": [],
-          "title": "a",
-          "updatedAt": 0
-        }
-      ],
-      []
-    ],
-    "expected": []
-  },
-  {
-    "operation": "mentionsOf",
-    "args": [
       "b.md",
       [],
       [
@@ -536,6 +516,7 @@
           "kind": "wikilink",
           "line": 5,
           "path": "a.md",
+          "shown_at": 4,
           "target": "graph view"
         }
       ],

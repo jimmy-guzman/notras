@@ -56,6 +56,7 @@ import { openCsv } from "@/data/open-csv";
 import { appearanceQuery, themeQuery } from "@/data/queries";
 import { reindexAll } from "@/data/reindex";
 import { setTheme } from "@/data/theme";
+import { openNoteAtLine } from "@/lib/open-note-at-line";
 import { readRecentActions } from "@/lib/recent-actions";
 import { forgetNote } from "@/lib/recent-notes";
 import { copyTabPath } from "@/lib/tabs/copy-path";
@@ -851,10 +852,9 @@ export function CommandPalette({
         ) : null}
         {view === "links" ? (
           <LinksToView
-            onOpen={(path) => {
+            onOpen={(path, line) => {
               close();
-              // Beside the note being read, so that note stays open.
-              openInTab(path, true);
+              void openNoteAtLine(path, line);
             }}
             path={currentNote.path}
             query={query}

@@ -100,7 +100,17 @@ impl From<io::Error> for CommandError {
 
 impl From<rusqlite::Error> for CommandError {
     fn from(error: rusqlite::Error) -> Self {
-        Self::with_source(format!("Index: {error}"), error)
+        let reason = match error.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DiskFull) => "The disk is full",
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
+                "The index is busy"
+            }
+            _ => {
+                log::error!("unexpected index failure: {error}");
+                "The index could not be used"
+            }
+        };
+        Self::with_source(reason, error)
     }
 }
 
@@ -109,6 +119,9 @@ impl From<index::IndexError> for CommandError {
         match error {
             index::IndexError::Io(error) => error.into(),
             index::IndexError::Db(error) => error.into(),
+            index::IndexError::Prose(error) => {
+                Self::with_source("The index holds a line that cannot be read", error)
+            }
         }
     }
 }
@@ -1907,7 +1920,7 @@ mod tests {
     }
 
     #[test]
-    fn should_preserve_sqlite_causes_without_changing_the_wire_error() {
+    fn should_keep_the_sqlite_cause_behind_a_sentence() {
         use std::error::Error as _;
         let directory = tempfile::tempdir().unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
@@ -1920,9 +1933,22 @@ mod tests {
 
         assert_eq!(
             serde_json::to_value(&error).unwrap(),
-            serde_json::json!({"kind": "failed", "message": "Index: no such table: note"})
+            serde_json::json!({"kind": "failed", "message": "The index could not be used"})
         );
         assert!(error.source().unwrap().is::<rusqlite::Error>());
+    }
+
+    #[test]
+    fn should_name_a_full_disk_and_a_busy_index() {
+        for (code, reason) in [
+            (rusqlite::ffi::SQLITE_FULL, "The disk is full"),
+            (rusqlite::ffi::SQLITE_BUSY, "The index is busy"),
+            (rusqlite::ffi::SQLITE_LOCKED, "The index is busy"),
+        ] {
+            let error = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None);
+
+            assert_eq!(CommandError::from(error).message, reason);
+        }
     }
 
     #[test]

@@ -3,15 +3,17 @@ import { decode } from "mdurl";
 import type { NoteMeta } from "./notes";
 import { noteFolder, noteTitle } from "./notes";
 
-export interface MentionLine {
+export interface ConnectionLine {
   /** Where the link or mention starts in `context`, in UTF-16 code units. */
   at: number;
   context: string;
+  /** Counted from 1 in the file, frontmatter included. */
   line: number;
 }
 
-export interface Mention {
-  lines: [MentionLine, ...MentionLine[]];
+/** A note connected to the one being read, and the lines that connect them. */
+export interface ConnectedNote {
+  lines: [ConnectionLine, ...ConnectionLine[]];
   note: NoteMeta;
 }
 
@@ -21,7 +23,7 @@ const CONTEXT_LEAD = 32;
 const graphemes = new Intl.Segmenter();
 
 /** The mention's line from a word boundary a little before where it starts, with no character cut in two. */
-export function contextFrom(line: Pick<MentionLine, "at" | "context">) {
+export function contextFrom(line: Pick<ConnectionLine, "at" | "context">) {
   const lead = line.context.slice(0, line.at).trimEnd();
   const rough = Math.max(0, lead.length - CONTEXT_LEAD);
 

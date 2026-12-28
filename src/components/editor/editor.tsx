@@ -687,6 +687,22 @@ function caretSelection(
     : TextSelection.create(doc, position);
 }
 
+/** Moves an off-screen caret to the middle of the view. ProseMirror's own scroll stops at the nearest edge, with the text around the caret still hidden. */
+function centerCaret(view: EditorView) {
+  const viewport = view.dom.closest('[data-slot="scroll-area-viewport"]');
+
+  if (viewport === null) {
+    return;
+  }
+
+  const caret = view.coordsAtPos(view.state.selection.head);
+  const { bottom, top } = viewport.getBoundingClientRect();
+
+  if (caret.top < top || caret.bottom > bottom) {
+    viewport.scrollTop += (caret.top + caret.bottom - top - bottom) / 2;
+  }
+}
+
 export interface EditorHandle {
   find: FindHandle;
   /** Takes the caret without moving the viewport. */
@@ -1425,9 +1441,8 @@ export function Editor(mountProps: EditorProps) {
             offset
           );
 
-          instance.view.dispatch(
-            instance.state.tr.setSelection(selection).scrollIntoView()
-          );
+          instance.view.dispatch(instance.state.tr.setSelection(selection));
+          centerCaret(instance.view);
         },
         surface: () => instance.view.dom,
       });
@@ -1504,8 +1519,8 @@ export function Editor(mountProps: EditorProps) {
 
         return true;
       })
-      .scrollIntoView()
       .run();
+    centerCaret(editor.view);
 
     // Find binds after Tiptap's deferred create event, a paint too late.
     if (config.initialFind !== undefined) {

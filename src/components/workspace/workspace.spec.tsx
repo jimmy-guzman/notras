@@ -611,8 +611,8 @@ describe("workspace", () => {
         return [];
       }
 
-      if (command === "read_graph") {
-        return { mentionsError: null, picture: null };
+      if (command === "read_connections") {
+        return { connections: [], missing: [], notes: [] };
       }
 
       if (command.startsWith("plugin:")) {

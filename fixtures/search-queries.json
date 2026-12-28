@@ -1968,6 +1968,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "B"
         },
         {
@@ -1976,6 +1977,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "Atlas"
         },
         {
@@ -1984,6 +1986,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "missing"
         }
       ],
@@ -2037,6 +2040,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "B"
         },
         {
@@ -2045,6 +2049,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "Atlas"
         },
         {
@@ -2053,6 +2058,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "projects/atlas.md",
+          "shown_at": 4,
           "target": "missing"
         }
       ],
@@ -2106,6 +2112,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "a.md",
+          "shown_at": 4,
           "target": "Atlas"
         },
         {
@@ -2114,6 +2121,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "atlas.md",
+          "shown_at": 0,
           "target": "Atlas"
         }
       ],
@@ -2146,6 +2154,7 @@
           "kind": "destination",
           "line": 1,
           "path": "a.md",
+          "shown_at": 0,
           "target": "https://GitHub.com/a"
         },
         {
@@ -2154,6 +2163,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "b.md",
+          "shown_at": 0,
           "target": "missing"
         }
       ],
@@ -2176,6 +2186,7 @@
           "kind": "destination",
           "line": 1,
           "path": "a.md",
+          "shown_at": 0,
           "target": "https://GitHub.com/a"
         },
         {
@@ -2184,6 +2195,7 @@
           "kind": "wikilink",
           "line": 1,
           "path": "b.md",
+          "shown_at": 0,
           "target": "missing"
         }
       ],
