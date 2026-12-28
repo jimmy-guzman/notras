@@ -8,7 +8,6 @@ import { usePanelRef } from "react-resizable-panels";
 
 import { BarButton } from "@/components/bar-button";
 import { FindBar } from "@/components/find-bar";
-import { TabGraph } from "@/components/graph/note-graph";
 import { NoteBrowser, NoteBrowserModes } from "@/components/notes/note-browser";
 import { TabStrip } from "@/components/tabs/tab-strip";
 import { Titlebar } from "@/components/titlebar";
@@ -29,6 +28,7 @@ import {
   closeOtherTabs,
   closeTab,
   getTabHandles,
+  getTabSnapshot,
   getTabState,
   hasTabSnapshot,
   moveTab,
@@ -60,7 +60,6 @@ import {
   useNotePanel,
 } from "@/lib/ui/note-panel";
 import { TAB_CYCLES, TAB_JUMPS } from "@/lib/ui/shortcuts";
-import { pressView, useGraphMode } from "@/lib/ui/view";
 import { attachmentLink } from "@/lib/utils/attachments";
 
 import { CodeSession } from "./code-session";
@@ -78,11 +77,11 @@ function closeOthers() {
 }
 
 function pressSource() {
-  pressView(getTabState().activeId, "source");
-}
+  const { activeId } = getTabState();
 
-function pressGraph() {
-  pressView(getTabState().activeId, "graph");
+  getTabHandles(activeId)?.setSource(
+    getTabSnapshot(activeId)?.sourceMode !== true
+  );
 }
 
 async function togglePinned() {
@@ -348,7 +347,6 @@ export function Workspace({
   const { activeId, tabs } = useTabState();
 
   const activeTab = tabs.find((tab) => tab.id === activeId);
-  const graphMode = useGraphMode(activeId);
   const notePanelOpen = useNotePanel().open;
 
   // Drag a file in -> copy to attachments/, insert a markdown link into
@@ -413,7 +411,6 @@ export function Workspace({
   useHotkey(shortcuts["close other tabs"], closeOthers);
   useHotkey(shortcuts["reopen last closed tab"], reopenTab);
   useHotkey(shortcuts["markdown source"], pressSource);
-  useHotkey(shortcuts["graph view"], pressGraph);
   useHotkey(shortcuts["find in note"], openNoteFind);
   useHotkey(shortcuts["browse notes"], toggleNoteBrowser);
   useHotkey(shortcuts["browse folders"], () => {
@@ -558,10 +555,6 @@ export function Workspace({
                     />
                   ) : null;
                 })}
-                {/* Unkeyed on purpose: a hop swaps the tab under it, and one instance is what lets the pills glide. */}
-                {activeTab?.kind === "note" && graphMode ? (
-                  <TabGraph tab={activeTab} />
-                ) : null}
                 <FindBar controller={noteFind} />
               </>
             )}

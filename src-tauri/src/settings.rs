@@ -44,15 +44,24 @@ fn theme(values: &Map<String, Value>) -> Result<Theme, CommandError> {
     })
 }
 
+/// The saved chords of the actions notras has. A name it does not know, such as
+/// an action a later version dropped, is skipped with whatever it holds.
+fn known_shortcuts(saved: &Value) -> serde_json::Result<CustomShortcuts> {
+    let saved: Map<String, Value> = serde_json::from_value(saved.clone())?;
+    saved
+        .into_iter()
+        .filter_map(|(name, chord)| {
+            let action = serde_json::from_value(Value::String(name)).ok()?;
+            Some(serde_json::from_value(chord).map(|chord| (action, chord)))
+        })
+        .collect()
+}
+
 fn shortcuts(values: &Map<String, Value>) -> Result<CustomShortcuts, CommandError> {
-    let shortcuts: CustomShortcuts =
-        values
-            .get("shortcuts")
-            .map_or(Ok(CustomShortcuts::new()), |value| {
-                serde_json::from_value(value.clone()).map_err(|error| {
-                    CommandError::with_source("The saved shortcuts are invalid", error)
-                })
-            })?;
+    let shortcuts = values
+        .get("shortcuts")
+        .map_or(Ok(CustomShortcuts::new()), known_shortcuts)
+        .map_err(|error| CommandError::with_source("The saved shortcuts are invalid", error))?;
     check_modifiers(&shortcuts)?;
     check_unique(&shortcuts)?;
     Ok(shortcuts)
@@ -377,6 +386,20 @@ mod tests {
             assert_eq!(error.kind, ErrorKind::Failed);
             assert!(error.source().is_some());
             assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn should_skip_a_saved_chord_for_an_action_notras_does_not_have() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let known = json!({"close tab": "Mod+Shift+K"});
+        for skipped in [json!("Mod+K"), json!("Mod+Shift+K"), json!("K"), json!(1)] {
+            let mut saved = known.clone();
+            saved["close everything"] = skipped;
+            fs::write(&path, json!({ "shortcuts": saved }).to_string()).unwrap();
+            let settings = Settings::load(path.clone()).unwrap();
+            assert_eq!(json!(settings.shortcuts().unwrap()), known, "{saved}");
         }
     }
 

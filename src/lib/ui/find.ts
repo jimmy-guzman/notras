@@ -6,7 +6,6 @@ import { getTabHandles, getTabState, openNote } from "@/lib/tabs/store";
 import { getSnippetParts } from "@/lib/utils/fts-snippet";
 
 import { noteBrowserHasFocus } from "./note-browser";
-import { hideGraph } from "./view";
 
 const SINGLE_LINE = /[\r\n]/u;
 
@@ -296,7 +295,6 @@ export function openNoteFind(): void {
     return;
   }
 
-  hideGraph(activeId);
   noteFind.open();
 }
 
@@ -325,6 +323,5 @@ export function openSearchResult(
   }
 
   const { activeId } = getTabState();
-  hideGraph(activeId);
   noteFind.search(hit, activeId);
 }

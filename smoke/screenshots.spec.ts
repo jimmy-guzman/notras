@@ -176,7 +176,7 @@ async function capture(browser: Browser, window: number, name: string) {
 }
 
 describe("README screenshots", () => {
-  it("should capture home, the editor, the browser, the graph, the note panel, the palette, the review and quick capture", async () => {
+  it("should capture home, the editor, the browser, the note panel, the palette, the review and quick capture", async () => {
     const { artifacts, binary, note } = inject("smoke");
     const library = path.dirname(note);
 
@@ -236,13 +236,6 @@ describe("README screenshots", () => {
       });
       await capture(browser, window, "browser");
       await press(browser, "\\", "Backslash", { meta: true });
-
-      await press(browser, "g", "KeyG", { alt: true, meta: true });
-      await browser
-        .$('[aria-current="true"][aria-label="Pour-over"]')
-        .waitForDisplayed({ timeout: 10_000 });
-      await capture(browser, window, "graph");
-      await press(browser, "g", "KeyG", { alt: true, meta: true });
 
       await press(browser, "L", "KeyL", { meta: true, shift: true });
       await browser
@@ -397,7 +390,6 @@ describe("README screenshots", () => {
         "home",
         "editor",
         "browser",
-        "graph",
         "panel",
         "palette",
         "review",

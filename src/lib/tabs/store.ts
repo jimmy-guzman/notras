@@ -308,10 +308,6 @@ export function getTabSnapshot(id: string) {
   return snapshots.state[id]?.state;
 }
 
-export function subscribeTabState(listener: () => void) {
-  return tabs.subscribe(listener);
-}
-
 export function useTabSnapshot(id: string) {
   const source = useSelector(snapshots, (all) => all[id]);
 

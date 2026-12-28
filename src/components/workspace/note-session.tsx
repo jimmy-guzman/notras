@@ -89,7 +89,6 @@ import {
   useNotePanel,
   useOutlineHost,
 } from "@/lib/ui/note-panel";
-import { focusGraph, hideGraph, useGraphMode } from "@/lib/ui/view";
 import { decodeAttachmentPath } from "@/lib/utils/attachments";
 import type { LinkTarget, OpenKind } from "@/server/adapters/bindings";
 
@@ -318,7 +317,6 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
   const { id } = tab;
   const notePanelOpen = useNotePanel().open;
   const outlineHost = useOutlineHost(active, tab.kind === "note");
-  const graphMode = useGraphMode(id);
   const findState = useNoteFind();
   const browserOpen = useNoteBrowser();
 
@@ -329,10 +327,10 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
 
   useEffect(
     () =>
-      active && !graphMode && findHandle?.alive() === true
+      active && findHandle?.alive() === true
         ? noteFind.bind(findHandle, id)
         : undefined,
-    [active, findHandle, graphMode, id]
+    [active, findHandle, id]
   );
 
   const editorRef = useRef<EditorHandle | null>(null);
@@ -957,9 +955,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
     // ⌘E decides which surface owns the caret; the other one's handle belongs
     // to an editor that has already been destroyed.
     const focus = () => {
-      if (graphMode) {
-        focusGraph();
-      } else if (isFindBarShown(noteFind.store.state)) {
+      if (isFindBarShown(noteFind.store.state)) {
         noteFind.focus();
       } else if (persistence.store.state.sourceMode) {
         sourceRef.current?.focus();
@@ -1040,11 +1036,10 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       setCaret,
       setSource,
     });
-  }, [changePath, graphMode, id, persistence, tab.kind]);
+  }, [changePath, id, persistence, tab.kind]);
 
   // A tab mounted in the background never took focus, so it takes it on the
-  // way in. Closing a side panel over the graph removes the element that
-  // held focus, so the graph takes it back.
+  // way in.
   useEffect(() => {
     if (
       !active ||
@@ -1056,12 +1051,8 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       return;
     }
 
-    if (graphMode) {
-      focusGraph();
-    } else {
-      getTabHandles(id)?.focus();
-    }
-  }, [active, browserOpen, graphMode, id, notePanelOpen]);
+    getTabHandles(id)?.focus();
+  }, [active, browserOpen, id, notePanelOpen]);
 
   return (
     <div
@@ -1072,11 +1063,11 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
         // `content-visibility: hidden` collapses the scroll height;
         // `visibility: hidden` drops composited scrolling for every scroller
         // beneath, and WebKit faults on the commit that drops hundreds at
-        // once (#250). The graph hides the editor the same way.
-        (!active || graphMode) && "opacity-0"
+        // once (#250).
+        !active && "opacity-0"
       )}
       id={tabPanelId(id)}
-      inert={!active || graphMode}
+      inert={!active}
       role="tabpanel"
     >
       <div
@@ -1102,9 +1093,6 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
             focusOnMount={focusOnMount}
             initialCursor={sourceCursor}
             labelledBy={tabButtonId(id)}
-            onOutlineJump={() => {
-              hideGraph(id);
-            }}
             onReady={attachSourceEditor}
             outlineHost={outlineHost}
           />
@@ -1120,9 +1108,6 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
             onChange={handleBodyChange}
             onHistory={onHistory}
             onReady={attachEditor}
-            onOutlineJump={() => {
-              hideGraph(id);
-            }}
             onSelect={deferBodySelection}
             outlineHost={outlineHost}
             resolveImageSrc={resolveImageSrc}

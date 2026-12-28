@@ -61,10 +61,6 @@ export const shortcuts = defineAppHotkeys({
     hotkey: "Mod+F",
     meta: { group: "note", name: "find in note" },
   },
-  "graph view": {
-    hotkey: "Mod+Alt+G",
-    meta: { group: "note", name: "graph view" },
-  },
   // Named for the panel's toggle, the place it opens; the palette's "show
   // links to this note…" row stays in the palette, so it carries no chord.
   links: {
