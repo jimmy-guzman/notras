@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -96,12 +98,14 @@ pub(crate) fn title_of(rel_path: &str) -> String {
         .to_string()
 }
 
-/// `line` is 1-based, `target` is the link before any `|alias`, and `at`
-/// is the byte in `context` where the link's shown text starts.
+/// `line` is 1-based, `target` is the link before any `|alias`, `at` is the
+/// byte in `context` where the link's shown text starts, and `shown_at` the
+/// byte in the whole line as shown.
 pub(crate) struct Wikilink<'a> {
     pub(crate) at: usize,
     pub(crate) context: String,
     pub(crate) line: usize,
+    pub(crate) shown_at: usize,
     pub(crate) target: &'a str,
 }
 
@@ -278,17 +282,17 @@ struct FoundLink {
 /// A stretch of source a context reads as `text`.
 struct Shown<'a> {
     span: Range<usize>,
-    text: &'a str,
+    text: Cow<'a, str>,
 }
 
 struct Scan<'a> {
     link_spans: Vec<Range<usize>>,
     links: Vec<FoundLink>,
     prose: Vec<bool>,
-    /// Each wikilink as its target, and as nothing each image, each link's
-    /// brackets and destination, each emphasis delimiter, each code span's
-    /// backticks and each escaping backslash, since the editor draws no text
-    /// for them. In order.
+    /// Each wikilink as its target, each entity as its character, and as
+    /// nothing each image, each link's brackets and destination, each emphasis
+    /// delimiter, each code span's backticks and each escaping backslash, since
+    /// the editor draws no text for them. In order.
     shown: Vec<Shown<'a>>,
     wikilinks: Vec<DrawnWikilink<'a>>,
 }
@@ -318,6 +322,7 @@ fn scan(body: &str) -> Scan<'_> {
     // Each emphasis span, code span and escape, with the stretch the editor
     // draws as text.
     let mut marks: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    let mut entities: Vec<(Range<usize>, String)> = Vec::new();
     let mut text_end = 0;
 
     for (event, range) in Parser::new_ext(&masked, OPTIONS).into_offset_iter() {
@@ -334,8 +339,11 @@ fn scan(body: &str) -> Scan<'_> {
             }
         }
         match event {
-            Event::Text(_) => {
+            Event::Text(text) => {
                 prose[range.clone()].fill(true);
+                if masked[range.clone()].starts_with('&') && *text != masked[range.clone()] {
+                    entities.push((range.clone(), text.into_string()));
+                }
                 // An escaped character arrives as its own text event with the
                 // backslash left out of its range. The backslash is prose to
                 // the editor's tokenizer, which counts them to decide whether
@@ -443,6 +451,7 @@ fn scan(body: &str) -> Scan<'_> {
     links.retain(|link| stands_alone(&link.span));
     marks.retain(|(span, _)| stands_alone(span));
     images.retain(|image| stands_alone(image));
+    entities.retain(|(span, _)| stands_alone(span));
     for (at, target, end) in bare {
         links.push(FoundLink {
             label: at..end,
@@ -461,8 +470,12 @@ fn scan(body: &str) -> Scan<'_> {
         .iter()
         .map(|link| Shown {
             span: link.span.clone(),
-            text: link.shown,
+            text: link.shown.into(),
         })
+        .chain(entities.into_iter().map(|(span, text)| Shown {
+            span,
+            text: text.into(),
+        }))
         .chain(
             links
                 .iter()
@@ -471,7 +484,10 @@ fn scan(body: &str) -> Scan<'_> {
                 .flat_map(|(span, content)| [span.start..content.start, content.end..span.end])
                 .filter(|span| !span.is_empty())
                 .chain(images)
-                .map(|span| Shown { span, text: "" }),
+                .map(|span| Shown {
+                    span,
+                    text: "".into(),
+                }),
         )
         .collect();
     shown.sort_by_key(|piece| piece.span.start);
@@ -835,31 +851,66 @@ fn line_starts(body: &str) -> Vec<usize> {
 const CONTEXT_BEFORE: usize = 160;
 const CONTEXT_AFTER: usize = 400;
 
-/// `body[range]` with each of `shown` read as its text, and the byte in that
-/// text where `at`, or the piece holding it, now starts. `shown` are the
-/// pieces inside `range`, in order.
-fn read_as_shown(
-    body: &str,
-    range: Range<usize>,
-    shown: &[Shown<'_>],
-    at: usize,
-) -> (String, usize) {
+/// `body[range]` with each of `shown`, the pieces inside it in order, read as
+/// its text.
+fn read_as_shown(body: &str, range: Range<usize>, shown: &[Shown<'_>]) -> String {
     let mut text = String::new();
     let mut cursor = range.start;
-    let mut subject = None;
 
     for piece in shown {
-        if subject.is_none() && at < piece.span.end {
-            subject = Some(text.len() + (at - cursor).min(piece.span.start - cursor));
-        }
         text.push_str(&body[cursor..piece.span.start]);
-        text.push_str(piece.text);
+        text.push_str(&piece.text);
         cursor = piece.span.end;
     }
-    let subject = subject.unwrap_or_else(|| text.len() + at - cursor);
     text.push_str(&body[cursor..range.end]);
 
-    (text, subject)
+    text
+}
+
+/// Where each piece starts once the whole body is read as shown, so a line with
+/// thousands of links is measured once rather than once per link.
+struct Columns<'a> {
+    pieces: &'a [Shown<'a>],
+    starts: Vec<usize>,
+}
+
+impl<'a> Columns<'a> {
+    fn new(pieces: &'a [Shown<'a>]) -> Self {
+        let mut read = 0;
+        let mut cursor = 0;
+        let starts = pieces
+            .iter()
+            .map(|piece| {
+                let start = read + piece.span.start - cursor;
+                read = start + piece.text.len();
+                cursor = piece.span.end;
+                start
+            })
+            .collect();
+        Self { pieces, starts }
+    }
+
+    /// The byte source byte `at`, or the piece holding it, is shown at.
+    fn shown(&self, at: usize) -> usize {
+        let Some(last) = self
+            .pieces
+            .partition_point(|piece| piece.span.start <= at)
+            .checked_sub(1)
+        else {
+            return at;
+        };
+        let piece = &self.pieces[last];
+        if at < piece.span.end {
+            self.starts[last]
+        } else {
+            self.starts[last] + piece.text.len() + at - piece.span.end
+        }
+    }
+
+    /// How many bytes are shown from source byte `from` to source byte `to`.
+    fn between(&self, from: usize, to: usize) -> usize {
+        self.shown(to) - self.shown(from)
+    }
 }
 
 /// Where a window before `at` starts so that it shows `CONTEXT_BEFORE` bytes,
@@ -876,7 +927,7 @@ fn lead_start(before: &[Shown<'_>], at: usize, line_start: usize) -> usize {
         if piece.span.end <= from {
             break;
         }
-        from = from.saturating_sub(piece.span.len() - piece.text.len());
+        from = from.saturating_sub(piece.span.len().saturating_sub(piece.text.len()));
     }
     from.max(line_start)
 }
@@ -886,7 +937,13 @@ fn lead_start(before: &[Shown<'_>], at: usize, line_start: usize) -> usize {
 /// holding it, now starts. A long line is cut to a window around `at`, keeping
 /// whole any piece the window cuts. Unlike the note browser's preview, an
 /// embed keeps its target, since the row may be the embed's own.
-fn line_at(body: &str, starts: &[usize], shown: &[Shown<'_>], at: usize) -> (usize, String, usize) {
+fn line_at(
+    body: &str,
+    starts: &[usize],
+    columns: &Columns<'_>,
+    at: usize,
+) -> (usize, String, usize) {
+    let shown = columns.pieces;
     let line = starts.partition_point(|&start| start <= at);
     let line_end = starts.get(line).map_or(body.len(), |next| next - 1);
     let before = &shown[..shown.partition_point(|piece| piece.span.end <= at)];
@@ -898,30 +955,13 @@ fn line_at(body: &str, starts: &[usize], shown: &[Shown<'_>], at: usize) -> (usi
         .first()
         .map_or(from, |piece| piece.span.start.min(from));
     let to = inside.last().map_or(to, |piece| piece.span.end.max(to));
-    let (text, subject) = read_as_shown(body, from..to, inside, at);
+    let text = read_as_shown(body, from..to, inside);
 
-    (line, text.trim_end_matches('\r').to_owned(), subject)
-}
-
-fn prose_ranges(mask: &[bool]) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut start = None;
-
-    for (at, &is_prose) in mask.iter().enumerate() {
-        match (start, is_prose) {
-            (None, true) => start = Some(at),
-            (Some(from), false) => {
-                ranges.push(from..at);
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(from) = start {
-        ranges.push(from..mask.len());
-    }
-
-    ranges
+    (
+        line,
+        text.trim_end_matches('\r').to_owned(),
+        columns.between(from, at),
+    )
 }
 
 /// Every `[[target]]` in `body`, read the way the editor's tokenizer reads it:
@@ -1410,29 +1450,33 @@ pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink<'_>> {
     let Scan {
         shown, wikilinks, ..
     } = scan(body);
+    let columns = Columns::new(&shown);
 
     wikilinks
         .iter()
         .filter(|link| !link.target.is_empty())
         .map(|link| {
             let open = link.span.start + usize::from(link.embed);
-            let (line, context, at) = line_at(body, &starts, &shown, open);
+            let (line, context, at) = line_at(body, &starts, &columns, open);
 
             Wikilink {
                 at,
                 context,
                 line,
+                shown_at: columns.between(starts[line - 1], open),
                 target: link.target,
             }
         })
         .collect()
 }
 
-/// `at` is the byte in `context` where the link starts.
+/// `at` is the byte in `context` where the link starts, and `shown_at` the
+/// byte in the whole line as shown.
 pub(crate) struct MarkdownLink {
     pub(crate) at: usize,
     pub(crate) context: String,
     pub(crate) line: usize,
+    pub(crate) shown_at: usize,
     pub(crate) target: String,
 }
 
@@ -1442,16 +1486,18 @@ pub(crate) struct MarkdownLink {
 pub(crate) fn destinations(body: &str) -> Vec<MarkdownLink> {
     let starts = line_starts(body);
     let Scan { links, shown, .. } = scan(body);
+    let columns = Columns::new(&shown);
 
     links
         .into_iter()
         .map(|link| {
-            let (line, context, at) = line_at(body, &starts, &shown, link.span.start);
+            let (line, context, at) = line_at(body, &starts, &columns, link.span.start);
 
             MarkdownLink {
                 at,
                 context,
                 line,
+                shown_at: columns.between(starts[line - 1], link.span.start),
                 target: link.target,
             }
         })
@@ -1488,64 +1534,264 @@ fn case_insensitive_prefix(text: &str, needle: &[char]) -> Option<usize> {
     (wanted.len() == 0 && consumed > 0).then_some(consumed)
 }
 
-/// Each line, its context, and the byte in that context where the title
-/// starts. Inside `[[...]]` or a markdown link the title is a link and counted
-/// already. The readable line naming the note is excluded from mentions.
-pub(crate) fn bare_mentions(
-    body: &str,
-    title: &str,
-    exclude_title_line: bool,
-) -> Vec<(usize, String, usize)> {
-    let needle: Vec<char> = title.chars().flat_map(char::to_lowercase).collect();
+/// A line of a note as the editor shows it.
+#[derive(Default)]
+pub(crate) struct ShownLine {
+    pub(crate) line: usize,
+    /// Whether this is the readable line that names the note.
+    pub(crate) names_note: bool,
+    /// The bytes of `text` that are prose, so outside code, HTML and links.
+    /// Emphasis inside a word leaves the word whole.
+    pub(crate) prose: Vec<Range<usize>>,
+    pub(crate) text: String,
+    /// Whether the text so far ends in prose that the next prose continues.
+    open: bool,
+}
+
+impl ShownLine {
+    fn push(&mut self, text: &str, is_prose: bool) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        if !is_prose {
+            self.open = false;
+        } else if !text.is_empty() {
+            match self.prose.last_mut() {
+                Some(last) if self.open => last.end = self.text.len(),
+                _ => self.prose.push(start..self.text.len()),
+            }
+            self.open = true;
+        }
+    }
+}
+
+/// Each line of `body` that shows prose, which is where a title can be
+/// mentioned. A title inside `[[...]]` or a markdown link is a link already.
+pub(crate) fn shown_lines(body: &str) -> Vec<ShownLine> {
     let Scan {
-        link_spans: links,
-        prose,
+        link_spans,
+        mut prose,
         shown,
         ..
     } = scan(body);
-    let title_line = exclude_title_line
-        .then(|| body_title(body))
-        .flatten()
-        .map(|heading| heading.line);
-    let is_word = |ch: char| ch.is_alphanumeric() || ch == '_';
+    for span in link_spans {
+        prose[span].fill(false);
+    }
+    let title = body_title(body).map(|title| title.line);
     let starts = line_starts(body);
-    let mut found = Vec::new();
+    let mut pieces = shown.iter().peekable();
+    let mut lines = Vec::new();
 
-    for range in prose_ranges(&prose) {
-        let run = &body[range.clone()];
-        let mut skip_until = 0;
+    for (at, &start) in starts.iter().enumerate() {
+        let end = starts.get(at + 1).map_or(body.len(), |next| next - 1);
+        let mut line = ShownLine {
+            line: at + 1,
+            names_note: title == Some(at),
+            ..ShownLine::default()
+        };
+        let mut cursor = start;
 
-        for (at, _) in run.char_indices() {
-            if at < skip_until {
-                continue;
+        while cursor < end {
+            while pieces.next_if(|piece| piece.span.end <= cursor).is_some() {}
+            let piece = pieces.peek().filter(|piece| piece.span.start < end);
+            let stop = piece.map_or(end, |piece| piece.span.start.max(cursor));
+            while cursor < stop {
+                let is_prose = prose[cursor];
+                let to = (cursor..stop)
+                    .find(|&byte| prose[byte] != is_prose)
+                    .unwrap_or(stop);
+                line.push(&body[cursor..to], is_prose);
+                cursor = to;
             }
-            let Some(len) = case_insensitive_prefix(&run[at..], &needle) else {
-                continue;
-            };
-            let start = range.start + at;
-            let end = start + len;
-            let bounded = !run[..at].chars().next_back().is_some_and(is_word)
-                && !run[at + len..].chars().next().is_some_and(is_word);
-            let linked = links
-                .iter()
-                .any(|span| start < span.end && end > span.start);
-            let (line, context, offset) = line_at(body, &starts, &shown, start);
-
-            if !bounded || linked || title_line == Some(line - 1) {
-                continue;
+            if let Some(piece) = piece {
+                line.push(&piece.text, prose[piece.span.start]);
+                cursor = piece.span.end;
             }
-
-            found.push((line, context, offset));
-            skip_until = at + len;
+        }
+        if !line.prose.is_empty() {
+            lines.push(line);
         }
     }
 
-    found
+    lines
+}
+
+/// `text` cut to a window around `at`, and where `at` falls in it.
+pub(crate) fn around(text: &str, at: usize) -> (&str, usize) {
+    let from = text.floor_char_boundary(at.saturating_sub(CONTEXT_BEFORE));
+    let to = text.ceil_char_boundary(at + CONTEXT_AFTER);
+
+    (&text[from..to], at - from)
+}
+
+fn is_word(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+/// The first character of `text`, and the rest of the word it starts, folded.
+fn first_word(text: &str) -> String {
+    let mut folded = text.chars().flat_map(char::to_lowercase);
+    folded
+        .next()
+        .into_iter()
+        .chain(folded.take_while(|&ch| is_word(ch)))
+        .collect()
+}
+
+/// Titles to look for together, folded and grouped by first word, so a place
+/// in a line is tried against only the titles that could start there.
+pub(crate) struct TitleSearch<'a> {
+    by_first_word: HashMap<String, Vec<(Vec<char>, &'a str)>>,
+}
+
+impl<'a> TitleSearch<'a> {
+    pub(crate) fn new(titles: &[&'a str]) -> Self {
+        let mut by_first_word: HashMap<String, Vec<(Vec<char>, &str)>> = HashMap::new();
+        for title in titles {
+            let folded: Vec<char> = title.chars().flat_map(char::to_lowercase).collect();
+            if !folded.is_empty() {
+                let entry = by_first_word.entry(first_word(title)).or_default();
+                entry.push((folded, title));
+            }
+        }
+        Self { by_first_word }
+    }
+
+    /// Each title named as whole words in the `prose` of `text`, with the byte
+    /// it starts at, in the order they appear. A title that repeats itself is
+    /// not found inside its own mention, and never hides another that overlaps
+    /// it.
+    pub(crate) fn find(&self, text: &str, prose: &[Range<usize>]) -> Vec<(&'a str, usize)> {
+        let mut ends: HashMap<&str, usize> = HashMap::new();
+        let mut found = Vec::new();
+
+        for range in prose {
+            let run = &text[range.clone()];
+            let mut inside_word = false;
+
+            for (at, ch) in run.char_indices() {
+                let starts_word = !inside_word;
+                inside_word = is_word(ch);
+                let candidates = starts_word
+                    .then(|| self.by_first_word.get(&first_word(&run[at..])))
+                    .flatten();
+                let start = range.start + at;
+
+                for (folded, title) in candidates.into_iter().flatten() {
+                    let Some(len) = case_insensitive_prefix(&run[at..], folded) else {
+                        continue;
+                    };
+                    let ends_word = !run[at + len..].chars().next().is_some_and(is_word);
+                    if !ends_word || ends.get(title).is_some_and(|&end| start < end) {
+                        continue;
+                    }
+                    ends.insert(title, start + len);
+                    found.push((*title, start));
+                }
+            }
+        }
+
+        found
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    /// Each of `titles` in `body`: the title, its line, the context, and where
+    /// the title starts in it.
+    fn title_mentions<'a>(
+        body: &str,
+        titles: &[&'a str],
+        exclude_title_line: bool,
+    ) -> Vec<(&'a str, usize, String, usize)> {
+        let search = TitleSearch::new(titles);
+        shown_lines(body)
+            .iter()
+            .filter(|line| !(exclude_title_line && line.names_note))
+            .flat_map(|line| {
+                search
+                    .find(&line.text, &line.prose)
+                    .into_iter()
+                    .map(|(title, at)| {
+                        let (context, at) = around(&line.text, at);
+                        (title, line.line, context.to_owned(), at)
+                    })
+            })
+            .collect()
+    }
+
+    fn bare_mentions(
+        body: &str,
+        title: &str,
+        exclude_title_line: bool,
+    ) -> Vec<(usize, String, usize)> {
+        title_mentions(body, &[title], exclude_title_line)
+            .into_iter()
+            .map(|(_, line, context, at)| (line, context, at))
+            .collect()
+    }
+
+    proptest! {
+        #[test]
+        fn should_find_many_titles_as_each_is_found_alone(
+            pieces in prop::collection::vec(
+                prop::sample::select(vec![
+                    "atlas", "Atlas", "ATLAS map", "map", "map map", "café", "CAFÉ", "a", "b_a",
+                    "İ", "ς", "ß", "&amp;", "[[atlas]]", "[map](a.md)", "[[", "]]", "`atlas`",
+                    "**", "*", "_", "\\", "# ", "- ", "> ", "|", "<b>", "</b>", "```\n",
+                    " ", " ", " ", "\n", "\n\n", ".", "c++", "https://a.co/map",
+                ]),
+                0..40,
+            ),
+            exclude_title_line: bool,
+        ) {
+            let titles = [
+                "atlas", "Atlas map", "map", "map map", "Café", "a", "amp", "İ", "Σ", "ß",
+                "c++", "+", "", "b_a",
+            ];
+            let body = pieces.concat();
+            let together = title_mentions(&body, &titles, exclude_title_line);
+            for title in titles {
+                let among: Vec<_> = together
+                    .iter()
+                    .filter(|(found, ..)| *found == title)
+                    .map(|(_, line, context, at)| (*line, context.clone(), *at))
+                    .collect();
+                prop_assert_eq!(&among, &bare_mentions(&body, title, exclude_title_line));
+            }
+        }
+    }
+
+    #[test]
+    fn should_mention_a_title_only_where_the_note_shows_it() {
+        for (body, title, shows) in [
+            ("AT&amp;T called", "amp", false),
+            ("AT&amp;T called", "AT&T", true),
+            ("foo*bar* baz", "bar", false),
+            ("At*las* here", "Atlas", true),
+            ("the **graph** view", "graph view", true),
+            ("snake\\_case", "snake_case", true),
+            ("snake\\_case", "snake", false),
+            ("Atlas![x](y.png)s", "Atlas", true),
+            ("`Atlas` <b title=\"Atlas\">", "Atlas", false),
+        ] {
+            assert_eq!(
+                !bare_mentions(body, title, false).is_empty(),
+                shows,
+                "{title} in {body}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_count_a_repeating_title_once_and_keep_titles_that_overlap_it() {
+        let found = title_mentions("map map map", &["map map", "map"], false);
+        let places: Vec<_> = found.iter().map(|(title, .., at)| (*title, *at)).collect();
+
+        assert_eq!(places, [("map map", 0), ("map", 0), ("map", 4), ("map", 8)]);
+    }
 
     #[test]
     fn should_resolve_the_shared_readable_title_cases() {
@@ -1757,6 +2003,16 @@ mod tests {
             cut_link.context
         );
         assert_eq!(&cut_link.context[cut_link.at..], "a");
+    }
+
+    #[test]
+    fn should_window_a_line_whose_entity_shows_longer_than_it_is_written() {
+        let lead = "x ".repeat(200);
+        let body = format!("{lead}&nGt; [[Atlas]]");
+        let links = wikilinks(&body);
+
+        assert!(links[0].context.ends_with("≫⃒ Atlas"));
+        assert!(links[0].context.len() < lead.len());
     }
 
     #[test]

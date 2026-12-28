@@ -41,6 +41,8 @@ export interface TabHandles {
   /** Save the rich view as a PDF and answer its path, null when cancelled, or refuse with the reason the toast shows. */
   exportPdf: () => Promise<string | null>;
   focus: () => void;
+  /** The markdown body `setCaret` counts its offset in, unsaved edits included. */
+  getBody?: () => string | undefined;
   /** The caret's offset in this buffer's markdown, or -1. Read only when the set is persisted. */
   getCaret: () => number;
   /** Into whichever surface is live, since ⌘E swaps which one owns the caret. */

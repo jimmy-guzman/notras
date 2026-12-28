@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::CommandError;
 use crate::index;
-use crate::relationships::{self, Graph, Hub, HubPill, NoteLink, RingMember};
+use crate::relationships::{self, NoteGraph, NoteLink};
 use crate::Library;
 
 /// A read-only transaction containing one complete indexed library version.
@@ -90,36 +90,6 @@ pub struct NoteSearch {
 pub struct CountedTag {
     pub count: u32,
     pub tag: String,
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum GraphTarget {
-    Note { path: String },
-    Hub { hub: Hub },
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum Picture {
-    Note {
-        note: NoteMeta,
-        graph: Graph,
-    },
-    Hub {
-        hub: HubPill,
-        members: Vec<RingMember>,
-    },
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GraphResult {
-    pub picture: Option<Picture>,
-    pub mentions_error: Option<CommandError>,
 }
 
 fn fts_match(query: &str) -> Option<String> {
@@ -255,8 +225,8 @@ fn select_notes(
 
 fn select_links(conn: &Connection, destinations: bool) -> Result<Vec<NoteLink>, CommandError> {
     let mut statement = conn.prepare(
-        "SELECT at, context, kind, line, path, target FROM note_link
-         WHERE ?1 OR kind IN ('link', 'wikilink') ORDER BY path, line, rowid",
+        "SELECT at, context, kind, line, path, shown_at, target FROM note_link
+         WHERE ?1 OR kind IN ('link', 'wikilink') ORDER BY path, line, shown_at, rowid",
     )?;
     let rows = statement.query_map([destinations], |row| {
         Ok(NoteLink {
@@ -265,18 +235,38 @@ fn select_links(conn: &Connection, destinations: bool) -> Result<Vec<NoteLink>, 
             kind: row.get(2)?,
             line: row.get(3)?,
             path: row.get(4)?,
-            target: row.get(5)?,
+            shown_at: row.get(5)?,
+            target: row.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn bare_mentions(
-    core: &ReadView,
-    target: &NoteMeta,
-) -> Result<Vec<index::BareMention>, CommandError> {
-    let candidates = index::mention_candidates(&core.conn, &target.path, &target.title)?;
-    Ok(index::scan_mentions(&core.conn, candidates, &target.title)?)
+/// Every place a note's prose names a note by its title.
+fn select_mentions<'a>(
+    conn: &Connection,
+    notes: &'a [NoteMeta],
+) -> Result<Vec<index::Mention<'a>>, CommandError> {
+    let mut seen = HashSet::new();
+    let titles: Vec<&str> = notes
+        .iter()
+        .map(|note| note.title.as_str())
+        // A title with no letter or digit has no word boundary to respect.
+        .filter(|title| title.chars().any(char::is_alphanumeric))
+        .filter(|title| seen.insert(*title))
+        .collect();
+    Ok(index::scan_mentions(conn, &titles, false)?)
+}
+
+/// Each path with the first context found for it.
+fn first_contexts(
+    found: impl IntoIterator<Item = (String, String)>,
+) -> HashMap<String, Option<String>> {
+    let mut contexts = HashMap::new();
+    for (path, context) in found {
+        contexts.entry(path).or_insert(Some(context));
+    }
+    contexts
 }
 
 fn filter_matches(
@@ -296,57 +286,42 @@ fn filter_matches(
             .filter(|note| note.tags.contains(value))
             .map(|note| (note.path.clone(), None))
             .collect()),
-        SearchFilter::Mention(value) => {
-            let candidates = index::phrase_candidates(&core.conn, value)?;
-            Ok(index::scan_prose(&core.conn, candidates, value, true)?
+        SearchFilter::Mention(value) => Ok(first_contexts(
+            index::scan_mentions(&core.conn, &[value], true)?
                 .into_iter()
-                .map(|row| (row.path, Some(row.context)))
-                .collect())
-        }
-        SearchFilter::Link(value) => Ok(links
-            .iter()
-            .filter(|link| link.target.to_lowercase().contains(&value.to_lowercase()))
-            .map(|link| (link.path.clone(), Some(link.context.clone())))
-            .collect()),
+                .map(|mention| (mention.path, mention.context)),
+        )),
+        SearchFilter::Link(value) => Ok(first_contexts(
+            links
+                .iter()
+                .filter(|link| link.target.to_lowercase().contains(&value.to_lowercase()))
+                .map(|link| (link.path.clone(), link.context.clone())),
+        )),
         SearchFilter::To(value) => {
-            let Some(target) = notes.iter().find(|note| note.path == *value) else {
-                return Ok(HashMap::new());
-            };
-            let bare = bare_mentions(core, target)?;
-            Ok(relationships::mentions(value, links, notes, &bare)
-                .into_iter()
-                .map(|mention| {
-                    let context = mention
-                        .lines
-                        .first()
-                        .expect("mention has at least one line")
-                        .context
-                        .clone();
-                    (mention.note.path, Some(context))
-                })
-                .collect())
+            let mentions = select_mentions(&core.conn, notes)?;
+            let mut connections = relationships::graph(notes, links, &mentions).connections;
+            connections.retain(|connection| connection.to == *value);
+            connections
+                .sort_by_key(|connection| (connection.lines[0].line, connection.lines[0].shown_at));
+            Ok(first_contexts(connections.into_iter().map(|connection| {
+                (connection.from, connection.lines[0].context.clone())
+            })))
         }
         SearchFilter::From(value) => {
-            let Some(target) = notes.iter().find(|note| note.path == *value) else {
+            let Some(source) = notes.iter().find(|note| note.path == *value) else {
                 return Ok(HashMap::new());
             };
-            let resolver = relationships::Resolver::new(notes);
-            Ok(links
-                .iter()
-                .filter(|link| link.path == *value)
-                .filter_map(|link| {
-                    let note = resolver.resolve(link)?;
-                    (note.path != *value).then(|| {
-                        (
-                            note.path.clone(),
-                            Some(format!(
-                                "{} ({}): {}",
-                                target.title, target.path, link.context
-                            )),
-                        )
-                    })
-                })
-                .collect())
+            let connections = relationships::graph(notes, links, &[]).connections;
+            Ok(first_contexts(
+                connections
+                    .into_iter()
+                    .filter(|connection| connection.from == *value)
+                    .map(|connection| {
+                        let context = &connection.lines[0].context;
+                        let from = format!("{} ({}): {context}", source.title, source.path);
+                        (connection.to, from)
+                    }),
+            ))
         }
     }
 }
@@ -376,37 +351,12 @@ impl ReadView {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn read_graph(&self, target: &GraphTarget) -> Result<GraphResult, CommandError> {
+    /// How the whole library connects.
+    pub fn graph(&self) -> Result<NoteGraph, CommandError> {
         let notes = select_notes(&self.conn, &NoteFilters::default(), &[])?;
-        match target {
-            GraphTarget::Hub { hub } => Ok(GraphResult {
-                picture: Some(Picture::Hub {
-                    hub: relationships::hub_pill(hub, &notes),
-                    members: relationships::hub_ring(hub, &notes),
-                }),
-                mentions_error: None,
-            }),
-            GraphTarget::Note { path } => {
-                let Some(note) = notes.iter().find(|note| note.path == *path) else {
-                    return Ok(GraphResult {
-                        picture: None,
-                        mentions_error: None,
-                    });
-                };
-                let links = select_links(&self.conn, false)?;
-                let (bare, mentions_error) = match bare_mentions(self, note) {
-                    Ok(bare) => (bare, None),
-                    Err(error) => (Vec::new(), Some(error)),
-                };
-                Ok(GraphResult {
-                    picture: Some(Picture::Note {
-                        note: note.clone(),
-                        graph: relationships::graph(path, &links, &notes, &bare),
-                    }),
-                    mentions_error,
-                })
-            }
-        }
+        let links = select_links(&self.conn, false)?;
+        let mentions = select_mentions(&self.conn, &notes)?;
+        Ok(relationships::graph(&notes, &links, &mentions))
     }
 
     pub fn search_notes(&self, search: NoteSearch) -> Result<Vec<NoteMeta>, CommandError> {
@@ -453,17 +403,33 @@ mod tests {
         (directory, core)
     }
 
-    /// The notes that link to or name `path`, as the graph reads them.
-    fn incoming(view: &ReadView, path: &str) -> Vec<relationships::Mention> {
-        let result = view
-            .read_graph(&GraphTarget::Note { path: path.into() })
-            .unwrap();
-        assert!(result.mentions_error.is_none());
-        match result.picture {
-            Some(Picture::Note { graph, .. }) => graph.incoming,
-            Some(Picture::Hub { .. }) => panic!("expected a note graph"),
-            None => Vec::new(),
-        }
+    /// The connections `end` picks: the path it picks, how they connect, and
+    /// each line's number, where it starts and its context.
+    fn rows(
+        graph: &NoteGraph,
+        end: impl Fn(&relationships::Connection) -> Option<&String>,
+    ) -> Value {
+        let picked = graph.connections.iter().filter_map(|connection| {
+            let lines: Vec<_> = connection
+                .lines
+                .iter()
+                .map(|line| json!([line.line, line.at, line.context]))
+                .collect();
+            Some(json!([end(connection)?, connection.kind, lines]))
+        });
+        json!(picked.collect::<Vec<_>>())
+    }
+
+    fn incoming(view: &ReadView, path: &str) -> Value {
+        rows(&view.graph().unwrap(), |connection| {
+            (connection.to == path).then_some(&connection.from)
+        })
+    }
+
+    fn outgoing(view: &ReadView, path: &str) -> Value {
+        rows(&view.graph().unwrap(), |connection| {
+            (connection.from == path).then_some(&connection.to)
+        })
     }
 
     fn save(core: &Library, path: &str, content: &str, updated_at: i64) {
@@ -542,25 +508,26 @@ mod tests {
         .unwrap();
 
         assert!(view.conn.execute("DELETE FROM note", []).is_err());
-        let mentions = incoming(&view, "ada.md");
-        assert_eq!(mentions.len(), 1);
-        assert_eq!(mentions[0].note.title, "Source");
-        assert_eq!(mentions[0].note.tags, ["old"]);
+        let graph = view.graph().unwrap();
+        let source = graph.notes.iter().find(|note| note.path == "source.md");
+        assert_eq!(source.unwrap().title, "Source");
+        assert_eq!(source.unwrap().tags, ["old"]);
         assert_eq!(
-            mentions[0]
-                .lines
-                .iter()
-                .map(|line| line.line)
-                .collect::<Vec<_>>(),
-            [5, 6]
+            incoming(&view, "ada.md"),
+            json!([
+                ["source.md", "link", [[5, 0, "Ada"]]],
+                ["source.md", "mention", [[6, 0, "Ada wrote this."]]]
+            ])
         );
         assert_eq!(view.list_tags().unwrap()[0].tag, "old");
-        assert!(incoming(&core.read_view().unwrap(), "ada.md").is_empty());
+        let changed = core.read_view().unwrap();
+        assert_eq!(incoming(&changed, "ada.md"), json!([]));
         assert_eq!(
-            incoming(&core.read_view().unwrap(), "grace.md")[0]
-                .note
-                .title,
-            "Changed"
+            incoming(&changed, "grace.md"),
+            json!([
+                ["source.md", "link", [[2, 0, "Grace"]]],
+                ["source.md", "mention", [[3, 0, "Grace wrote this."]]]
+            ])
         );
         assert!(core.read_view().unwrap().list_tags().unwrap().is_empty());
     }
@@ -577,11 +544,14 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(incoming(&core.read_view().unwrap(), "ada.md").len(), 1);
+        assert_eq!(
+            incoming(&core.read_view().unwrap(), "ada.md"),
+            json!([["source.md", "mention", [[2, 0, "Ada wrote this."]]]])
+        );
         let mut scan = core.begin_scan(true);
         while !core.advance_scan(&mut scan).unwrap() {}
         core.finish_scan(scan).unwrap();
-        assert!(incoming(&core.read_view().unwrap(), "ada.md").is_empty());
+        assert_eq!(incoming(&core.read_view().unwrap(), "ada.md"), json!([]));
     }
 
     #[test]
@@ -598,7 +568,7 @@ mod tests {
             for offset in 1..=5 {
                 core.conn
                     .execute(
-                        "INSERT INTO note_link VALUES (?1, ?2, 'wikilink', ?3, 'context', 0)",
+                        "INSERT INTO note_link VALUES (?1, ?2, 'wikilink', ?3, 'context', 0, 0)",
                         (
                             format!("note-{i}.md"),
                             offset,
@@ -609,18 +579,9 @@ mod tests {
             }
         }
         core.conn.execute_batch("COMMIT").unwrap();
-        let result = core
-            .read_view()
-            .unwrap()
-            .read_graph(&GraphTarget::Note {
-                path: "note-0.md".into(),
-            })
-            .unwrap();
-        let Some(Picture::Note { graph, .. }) = result.picture else {
-            panic!()
-        };
-        assert_eq!(graph.incoming.len(), 5);
-        assert_eq!(graph.outgoing.len(), 5);
+        let view = core.read_view().unwrap();
+        assert_eq!(incoming(&view, "note-0.md").as_array().unwrap().len(), 5);
+        assert_eq!(outgoing(&view, "note-0.md").as_array().unwrap().len(), 5);
     }
 
     #[test]
@@ -1107,35 +1068,25 @@ mod tests {
             "---\ntags: [x]\n---\n# Source\nAtlas in prose\n[[Atlas]] and [map](atlas.md)\n`Atlas`",
             2,
         );
-        let mentions = incoming(&core.read_view().unwrap(), "atlas.md");
-        assert_eq!(mentions.len(), 1);
-        assert_eq!(mentions[0].note.path, "source.md");
         assert_eq!(
-            mentions[0]
-                .lines
-                .iter()
-                .map(|line| line.line)
-                .collect::<Vec<_>>(),
-            [5, 6, 6]
-        );
-        assert_eq!(
-            mentions[0]
-                .lines
-                .iter()
-                .map(|line| (line.context.as_str(), line.at))
-                .collect::<Vec<_>>(),
-            [
-                ("Atlas in prose", 0),
-                ("Atlas and map", 0),
-                ("Atlas and map", 10)
-            ]
+            incoming(&core.read_view().unwrap(), "atlas.md"),
+            json!([
+                [
+                    "source.md",
+                    "link",
+                    [[6, 0, "Atlas and map"], [6, 10, "Atlas and map"]]
+                ],
+                ["source.md", "mention", [[5, 0, "Atlas in prose"]]]
+            ])
         );
         save(&core, "atlas.md", "# Earth", 3);
         assert_eq!(
-            incoming(&core.read_view().unwrap(), "atlas.md")[0]
-                .lines
-                .len(),
-            2
+            incoming(&core.read_view().unwrap(), "atlas.md"),
+            json!([[
+                "source.md",
+                "link",
+                [[6, 0, "Atlas and map"], [6, 10, "Atlas and map"]]
+            ]])
         );
     }
 
@@ -1149,16 +1100,118 @@ mod tests {
             "# Source\ncafé [[Atlas]]\ncafé Atlas",
             2,
         );
-        let mentions = incoming(&core.read_view().unwrap(), "atlas.md");
 
         assert_eq!(
-            mentions[0]
-                .lines
-                .iter()
-                .map(|line| (line.context.as_str(), line.at))
-                .collect::<Vec<_>>(),
-            [("café Atlas", 5), ("café Atlas", 5)]
+            incoming(&core.read_view().unwrap(), "atlas.md"),
+            json!([
+                ["source.md", "link", [[2, 5, "café Atlas"]]],
+                ["source.md", "mention", [[3, 5, "café Atlas"]]]
+            ])
         );
+    }
+
+    #[test]
+    fn should_list_links_and_mentions_with_their_lines_in_order() {
+        let (_directory, core) = library();
+        save(
+            &core,
+            "atlas.md",
+            "# Atlas\nSee [[Café]] and [[Nowhere]].\nThen [café](cafe.md) again, plus [[Atlas]].",
+            5,
+        );
+        save(&core, "cafe.md", "# Café", 4);
+        save(
+            &core,
+            "log.md",
+            "# Log\nAtlas before [[Atlas]] here\ncafé twice, Café",
+            3,
+        );
+        save(&core, "plan.md", "# Plan\nthe atlas is old", 2);
+        save(&core, "trip.md", "# Trip\n[[atlas]]", 1);
+        let view = core.read_view().unwrap();
+        let from_atlas = json!([
+            [2, 4, "See Café and Nowhere."],
+            [3, 5, "Then café again, plus Atlas."]
+        ]);
+
+        assert_eq!(
+            incoming(&view, "atlas.md"),
+            json!([
+                ["log.md", "link", [[2, 13, "Atlas before Atlas here"]]],
+                ["log.md", "mention", [[2, 0, "Atlas before Atlas here"]]],
+                ["plan.md", "mention", [[2, 4, "the atlas is old"]]],
+                ["trip.md", "link", [[2, 0, "atlas"]]]
+            ])
+        );
+        assert_eq!(
+            incoming(&view, "cafe.md"),
+            json!([
+                ["atlas.md", "link", from_atlas],
+                [
+                    "log.md",
+                    "mention",
+                    [[3, 0, "café twice, Café"], [3, 12, "café twice, Café"]]
+                ]
+            ])
+        );
+        assert_eq!(
+            outgoing(&view, "atlas.md"),
+            json!([["cafe.md", "link", from_atlas]])
+        );
+        assert_eq!(
+            outgoing(&view, "plan.md"),
+            json!([["atlas.md", "mention", [[2, 4, "the atlas is old"]]]])
+        );
+        assert_eq!(
+            json!(view.graph().unwrap().missing),
+            json!([{
+                "from": "atlas.md",
+                "lines": [{
+                    "at": 13,
+                    "context": "See Café and Nowhere.",
+                    "line": 2
+                }],
+                "name": "Nowhere"
+            }])
+        );
+
+        for (filter, expected) in [
+            (
+                SearchFilter::To("atlas.md".into()),
+                json!([
+                    ["log.md", "Atlas before Atlas here"],
+                    ["plan.md", "the atlas is old"],
+                    ["trip.md", "atlas"]
+                ]),
+            ),
+            (
+                SearchFilter::To("cafe.md".into()),
+                json!([
+                    ["atlas.md", "See Café and Nowhere."],
+                    ["log.md", "café twice, Café"]
+                ]),
+            ),
+            (
+                SearchFilter::From("atlas.md".into()),
+                json!([["cafe.md", "Atlas (atlas.md): See Café and Nowhere."]]),
+            ),
+            (SearchFilter::From("plan.md".into()), json!([])),
+        ] {
+            let found = view
+                .search_notes(NoteSearch {
+                    filters: vec![filter],
+                    incomplete: false,
+                    query: String::new(),
+                })
+                .unwrap();
+            assert_eq!(
+                json!(found
+                    .iter()
+                    .map(|note| json!([note.path, note.snippet]))
+                    .collect::<Vec<_>>()),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -1182,10 +1235,7 @@ mod tests {
                 ],
             })
             .unwrap();
-        assert_eq!(
-            mention_first[0].snippet.as_deref(),
-            Some("First phrase later")
-        );
+        assert_eq!(mention_first[0].snippet.as_deref(), Some("First phrase"));
         let link_first = core
             .read_view()
             .unwrap()
@@ -1199,6 +1249,36 @@ mod tests {
             })
             .unwrap();
         assert_eq!(link_first[0].snippet.as_deref(), Some("site"));
+    }
+
+    #[test]
+    fn should_show_the_first_line_that_matches_a_link_or_mention_filter() {
+        let (_directory, core) = library();
+        let gap = "word ".repeat(60);
+        save(
+            &core,
+            "source.md",
+            &format!(
+                "# Source\n\nplain\n\nfirst phrase, [[phrase one]] {gap} [two](https://phrase.test)\n\nlater phrase, [[phrase three]]"
+            ),
+            1,
+        );
+        for filter in [
+            SearchFilter::Link("phrase".into()),
+            SearchFilter::Mention("phrase".into()),
+        ] {
+            let found = core
+                .read_view()
+                .unwrap()
+                .search_notes(NoteSearch {
+                    query: "".into(),
+                    incomplete: false,
+                    filters: vec![filter],
+                })
+                .unwrap();
+            let snippet = found[0].snippet.as_deref().unwrap();
+            assert!(snippet.starts_with("first phrase, phrase one"), "{snippet}");
+        }
     }
 
     #[test]
@@ -1238,38 +1318,215 @@ mod tests {
     }
 
     #[test]
-    fn should_preserve_explicit_graph_links_when_prose_cannot_be_read() {
+    fn should_fail_the_graph_when_saved_lines_cannot_be_read() {
         let (_directory, core) = library();
         save(&core, "atlas.md", "# Atlas\n[[Source]]", 1);
         save(&core, "source.md", "# Source\nAtlas", 2);
         core.conn
             .execute(
-                "UPDATE note SET body_line_offset = -1 WHERE path = 'source.md'",
+                "UPDATE note_line SET prose = 'unreadable' WHERE path = 'source.md'",
                 [],
             )
             .unwrap();
+
+        assert_eq!(
+            core.read_view().unwrap().graph().unwrap_err().message,
+            "The index holds a line that cannot be read"
+        );
+    }
+
+    #[test]
+    fn should_give_one_note_its_part_of_the_whole_graph() {
+        let (_directory, core) = library();
+        save(&core, "a.md", "# A\n[[B]] and [[Gone]]", 1);
+        save(&core, "b.md", "# B\n[[C]] near D", 2);
+        save(&core, "c.md", "# C\n[[D]] and [[Lost]]", 3);
+        save(&core, "d.md", "# D", 4);
+
+        let part = core.read_view().unwrap().graph().unwrap().around("b.md");
+
+        assert_eq!(
+            rows(&part, |connection| Some(&connection.from)),
+            json!([
+                ["a.md", "link", [[2, 0, "B and Gone"]]],
+                ["b.md", "link", [[2, 0, "C near D"]]],
+                ["b.md", "mention", [[2, 7, "C near D"]]]
+            ])
+        );
+        assert!(part.missing.is_empty());
+        let mut near: Vec<_> = part.notes.iter().map(|note| note.path.as_str()).collect();
+        near.sort_unstable();
+        assert_eq!(near, ["a.md", "b.md", "c.md", "d.md"]);
+    }
+
+    #[test]
+    fn should_list_both_kinds_of_link_on_a_line_in_reading_order() {
+        let (_directory, core) = library();
+        save(&core, "atlas.md", "# Atlas", 1);
+        save(&core, "log.md", "# Log\n[one](atlas.md) [[Atlas|two]]", 2);
+
+        assert_eq!(
+            incoming(&core.read_view().unwrap(), "atlas.md"),
+            json!([["log.md", "link", [[2, 0, "one two"], [2, 4, "one two"]]]])
+        );
+    }
+
+    #[test]
+    fn should_list_the_notes_a_line_links_to_in_reading_order() {
+        let (_directory, core) = library();
+        save(&core, "a.md", "# A", 1);
+        save(&core, "b.md", "# B", 1);
+        save(&core, "log.md", "# Log\n[one](a.md) then [[B]]", 2);
+
+        assert_eq!(
+            outgoing(&core.read_view().unwrap(), "log.md"),
+            json!([
+                ["a.md", "link", [[2, 0, "one then B"]]],
+                ["b.md", "link", [[2, 9, "one then B"]]]
+            ])
+        );
+    }
+
+    #[test]
+    fn should_keep_reading_order_when_a_long_line_cuts_each_context() {
+        let (_directory, core) = library();
+        let gap = "é ".repeat(200);
+        save(&core, "atlas.md", "# Atlas", 1);
+        save(
+            &core,
+            "log.md",
+            &format!("# Log\n{gap}ONE [[Atlas]] {gap}TWO [[Atlas]]"),
+            2,
+        );
+
+        let graph = core.read_view().unwrap().graph().unwrap();
+        let lines = &graph.connections[0].lines;
+
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].context.contains("ONE Atlas"));
+        assert!(!lines[1].context.contains("ONE Atlas"));
+    }
+
+    #[test]
+    fn should_show_the_first_match_on_a_long_line() {
+        let (_directory, core) = library();
+        let gap = "word ".repeat(200);
+        save(&core, "atlas.md", "# Atlas", 1);
+        save(
+            &core,
+            "named.md",
+            &format!("# Named\nFIRST Atlas {gap}[[Atlas]]"),
+            2,
+        );
+        save(
+            &core,
+            "linked.md",
+            &format!("# Linked\nFIRST [one](phrase.md) {gap}[[phrase two]]"),
+            3,
+        );
+        let snippet = |filter: SearchFilter| {
+            let view = core.read_view().unwrap();
+            let notes = view.list_notes(&Default::default()).unwrap();
+            let links = select_links(&core.conn, true).unwrap();
+            filter_matches(&view, &filter, &notes, &links)
+                .unwrap()
+                .into_values()
+                .next()
+                .flatten()
+                .unwrap()
+        };
+
+        assert!(snippet(SearchFilter::To("atlas.md".into())).starts_with("FIRST"));
+        assert!(snippet(SearchFilter::Link("phrase".into())).starts_with("FIRST"));
+    }
+
+    #[test]
+    fn should_show_a_link_before_a_later_mention_whatever_its_line_hides() {
+        let hidden = "a".repeat(2000);
+        let gap = "word ".repeat(200);
+        for link in ["[[Atlas]]", "[one](atlas.md)"] {
+            let (_directory, core) = library();
+            save(&core, "atlas.md", "# Atlas", 1);
+            save(
+                &core,
+                "log.md",
+                &format!("# Log\n[x](https://example.com/{hidden}) FIRST {link} {gap}Atlas"),
+                2,
+            );
+            let view = core.read_view().unwrap();
+            let notes = view.list_notes(&Default::default()).unwrap();
+            let links = select_links(&core.conn, true).unwrap();
+            let filter = SearchFilter::To("atlas.md".into());
+            let found = filter_matches(&view, &filter, &notes, &links).unwrap();
+
+            assert!(
+                found["log.md"].as_ref().unwrap().contains("FIRST"),
+                "{link}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_not_connect_a_note_to_itself() {
+        let (_directory, core) = library();
+        save(&core, "atlas.md", "# Atlas\nAtlas again, and [[Atlas]]", 1);
+
         assert!(core
             .read_view()
             .unwrap()
-            .search_notes(NoteSearch {
-                query: "".into(),
-                filters: vec![SearchFilter::To("atlas.md".into())],
-                incomplete: false
-            })
-            .is_err());
-        let result = core
-            .read_view()
+            .graph()
             .unwrap()
-            .read_graph(&GraphTarget::Note {
-                path: "atlas.md".into(),
-            })
-            .unwrap();
-        assert!(result.mentions_error.is_some());
-        let Some(Picture::Note { graph, .. }) = result.picture else {
-            panic!("expected note graph")
-        };
-        assert_eq!(graph.outgoing[0].note.path, "source.md");
-        assert!(graph.incoming.is_empty());
+            .connections
+            .is_empty());
+    }
+
+    #[test]
+    fn should_connect_a_mention_to_every_other_note_with_its_title() {
+        let (_directory, core) = library();
+        save(&core, "home/map.md", "# Map", 1);
+        save(&core, "work/map.md", "# map\nthis map", 2);
+        save(&core, "old/map.md", "# Atlas", 3);
+        save(&core, "trip.md", "# Trip\nthe map", 4);
+        save(&core, "play/map.md", "# Map", 5);
+        let view = core.read_view().unwrap();
+
+        assert_eq!(
+            incoming(&view, "home/map.md"),
+            json!([
+                ["trip.md", "mention", [[2, 4, "the map"]]],
+                ["work/map.md", "mention", [[2, 5, "this map"]]]
+            ])
+        );
+        assert_eq!(
+            incoming(&view, "work/map.md"),
+            json!([["trip.md", "mention", [[2, 4, "the map"]]]])
+        );
+        assert_eq!(
+            incoming(&view, "play/map.md"),
+            incoming(&view, "home/map.md")
+        );
+        assert_eq!(incoming(&view, "old/map.md"), json!([]));
+    }
+
+    #[test]
+    fn should_keep_a_mention_of_each_title_that_differs_in_its_final_sigma() {
+        for (upper, lower) in [(1, 2), (2, 1)] {
+            let (_directory, core) = library();
+            save(&core, "a.md", "# ΟΔΟΣ", upper);
+            save(&core, "b.md", "# οδος", lower);
+            save(&core, "low.md", "# Low\nthe οδος here", 3);
+            save(&core, "up.md", "# Up\nthe ΟΔΟΣ here", 4);
+            let view = core.read_view().unwrap();
+
+            assert_eq!(
+                incoming(&view, "a.md"),
+                json!([["up.md", "mention", [[2, 4, "the ΟΔΟΣ here"]]]])
+            );
+            assert_eq!(
+                incoming(&view, "b.md"),
+                json!([["low.md", "mention", [[2, 4, "the οδος here"]]]])
+            );
+        }
     }
 
     #[test]

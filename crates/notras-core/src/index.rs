@@ -1,24 +1,29 @@
+use std::ops::Range;
 use std::path::Path;
 use std::{fs, io};
 
 use cap_std::fs::Dir;
 use rusqlite::{Connection, OptionalExtension};
-use serde::Serialize;
 
 use crate::{
     frontmatter,
-    markdown::{bare_mentions, destinations, is_note_path, resolve_title, wikilinks},
+    markdown::{
+        around, destinations, is_note_path, resolve_title, shown_lines, wikilinks, TitleSearch,
+    },
     note_file::{in_line_feeds, timestamp_millis},
     relative_path::RelativePath,
 };
 
-/// What an index operation can fail on: the note's file, or the database.
+/// What an index operation can fail on: the note's file, the database, or the
+/// saved ranges of a line.
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {
     #[error(transparent)]
     Io(#[from] io::Error),
     #[error(transparent)]
     Db(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Prose(#[from] serde_json::Error),
 }
 
 /// Every build shares the cache directory, and two can run at once. A file per
@@ -58,7 +63,7 @@ pub fn open(index_dir: &Path) -> Result<Connection, IndexError> {
 
 /// Bump when a row's derivation changes. The mtime skip would otherwise leave
 /// every unedited note on the old derivation until someone ran "reindex".
-pub(crate) const SCHEMA_VERSION: i64 = 23;
+pub(crate) const SCHEMA_VERSION: i64 = 27;
 
 /// The derived, disposable search index. Files are the source of truth; this
 /// database can be deleted at any time and rebuilt from the notes directory.
@@ -83,7 +88,7 @@ pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
              DROP TABLE IF EXISTS folder;
              DROP TABLE IF EXISTS note_link;
              DROP TABLE IF EXISTS note_tag;
-             DROP TABLE IF EXISTS note_prose_fallback;
+             DROP TABLE IF EXISTS note_line;
              DROP TABLE IF EXISTS note;",
         )?;
     }
@@ -95,14 +100,20 @@ pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
            folder TEXT NOT NULL DEFAULT '',
            pinned INTEGER NOT NULL DEFAULT 0,
            created_at INTEGER NOT NULL,
-           updated_at INTEGER NOT NULL,
-           body_line_offset INTEGER NOT NULL DEFAULT 0
+           updated_at INTEGER NOT NULL
          );
          CREATE TABLE IF NOT EXISTS folder (
            path TEXT PRIMARY KEY
          );
-         CREATE TABLE IF NOT EXISTS note_prose_fallback (
-           path TEXT PRIMARY KEY
+         -- Each line as the editor shows it, where a title can be mentioned.
+         -- `prose` is the JSON byte ranges of `text` outside code and links.
+         CREATE TABLE IF NOT EXISTS note_line (
+           path TEXT NOT NULL,
+           line INTEGER NOT NULL,
+           names_note INTEGER NOT NULL,
+           prose TEXT NOT NULL,
+           text TEXT NOT NULL,
+           PRIMARY KEY (path, line)
          );
          CREATE TABLE IF NOT EXISTS note_tag (
            path TEXT NOT NULL,
@@ -115,14 +126,14 @@ pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
            kind TEXT NOT NULL,
            target TEXT NOT NULL,
            context TEXT NOT NULL,
-           at INTEGER NOT NULL
+           at INTEGER NOT NULL,
+           shown_at INTEGER NOT NULL
          );
          -- A rebuild deletes by path once per note as the table grows:
          -- measured at 4.3s for 10k notes of 5 links unindexed, 0.04s indexed.
          CREATE INDEX IF NOT EXISTS note_link_path ON note_link (path);
          -- `text` is what a reader sees less the title line, and is searched;
-         -- `content` is the raw body that previews and mention scans parse as
-         -- markdown. `name` is the path less its extension.
+         -- `content` is the raw body that previews parse as markdown. `name` is the path less its extension.
          CREATE VIRTUAL TABLE IF NOT EXISTS note_fts USING fts5(
            path UNINDEXED,
            title,
@@ -196,105 +207,52 @@ pub fn remove_folder(conn: &Connection, rel_path: &str) -> rusqlite::Result<bool
     Ok(conn.execute("DELETE FROM folder WHERE path = ?1", [rel_path])? == 1)
 }
 
-/// A title written without brackets in another note's prose.
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-pub struct BareMention {
+/// A title written without brackets in a note's prose.
+#[derive(Debug)]
+pub struct Mention<'a> {
     /// The byte in `context` where the title starts.
     pub at: usize,
     pub context: String,
     pub line: usize,
     pub path: String,
+    /// The byte in the whole line as shown where the title starts.
+    pub shown_at: usize,
+    pub title: &'a str,
 }
 
-/// Candidate files for a literal phrase, including the note's own heading.
-pub fn phrase_candidates(conn: &Connection, phrase: &str) -> Result<Vec<String>, IndexError> {
-    // unicode61 and Rust differ on Unicode case folding and word boundaries.
-    // Keep Unicode bodies even for ASCII phrases to avoid losing matches.
-    if phrase.is_ascii() && phrase.chars().any(|ch| ch.is_ascii_alphanumeric()) {
-        let query = format!("{{title text}} : \"{}\"", phrase.replace('"', "\"\""));
-        let mut stmt = conn.prepare(
-            "SELECT path FROM note_fts WHERE note_fts MATCH ?1
-             UNION SELECT path FROM note_prose_fallback
-             ORDER BY path",
-        )?;
-        let paths = stmt
-            .query_map([query], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(paths);
-    }
-    let mut stmt = conn.prepare("SELECT path FROM note ORDER BY path")?;
-    let paths = stmt
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(paths)
-}
-
-pub fn mention_candidates(
-    conn: &Connection,
-    path: &str,
-    title: &str,
-) -> Result<Vec<String>, IndexError> {
-    // A title with no letter or digit has no word for FTS to find and no
-    // boundary for the scan to respect.
-    if !title.chars().any(char::is_alphanumeric) {
-        return Ok(Vec::new());
-    }
-
-    let phrase = format!("{{title text}} : \"{}\"", title.replace('"', "\"\""));
-    let mut stmt = conn.prepare(
-        "SELECT path FROM note_fts WHERE note_fts MATCH ?1 AND path != ?2
-         UNION SELECT path FROM note_prose_fallback WHERE path != ?2
-         ORDER BY path",
-    )?;
-    let candidates = stmt
-        .query_map([&phrase, path], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-
-    Ok(candidates)
-}
-
+/// Every place the notes name one of `titles` in prose, by path and line.
+///
 /// Found on read rather than kept as rows: a row would depend on another
 /// note's title and go stale the moment that note was created or retitled,
-/// which the mtime skip never revisits. Candidate bodies come from the same index snapshot as their metadata.
-pub fn scan_mentions(
+/// which the mtime skip never revisits.
+// ponytail: reads every line for any search; a word index can narrow it if a
+// library grows past what one pass reads in time.
+pub fn scan_mentions<'a>(
     conn: &Connection,
-    candidates: Vec<String>,
-    title: &str,
-) -> Result<Vec<BareMention>, IndexError> {
-    scan_prose(conn, candidates, title, false)
-}
-
-pub fn scan_prose(
-    conn: &Connection,
-    candidates: Vec<String>,
-    title: &str,
-    include_title_line: bool,
-) -> Result<Vec<BareMention>, IndexError> {
-    let mut found = Vec::new();
+    titles: &[&'a str],
+    include_naming_line: bool,
+) -> Result<Vec<Mention<'a>>, IndexError> {
+    let search = TitleSearch::new(titles);
     let mut statement = conn.prepare(
-        "SELECT note_fts.content, note.body_line_offset FROM note
-         LEFT JOIN note_fts ON note_fts.rowid = note.id WHERE note.path = ?1",
+        "SELECT line, path, prose, text FROM note_line
+         WHERE ?1 OR NOT names_note ORDER BY path, line",
     )?;
-    for candidate in candidates {
-        let row = statement
-            .query_row([&candidate], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, usize>(1)?))
-            })
-            .optional()?;
-        let Some((body, body_line_offset)) = row else {
-            continue;
-        };
-        found.extend(
-            bare_mentions(&body, title, !include_title_line)
-                .into_iter()
-                .map(|(line, context, at)| BareMention {
-                    at,
-                    context,
-                    line: line + body_line_offset,
-                    path: candidate.clone(),
-                }),
-        );
+    let mut rows = statement.query([include_naming_line])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let text: String = row.get(3)?;
+        let prose: Vec<Range<usize>> = serde_json::from_str(&row.get::<_, String>(2)?)?;
+        for (title, shown_at) in search.find(&text, &prose) {
+            let (context, at) = around(&text, shown_at);
+            found.push(Mention {
+                at,
+                context: context.to_owned(),
+                line: row.get(0)?,
+                path: row.get(1)?,
+                shown_at,
+                title,
+            });
+        }
     }
     Ok(found)
 }
@@ -306,10 +264,7 @@ pub fn remove(conn: &Connection, rel_path: &str) -> rusqlite::Result<()> {
         [rel_path],
     )?;
     tx.execute("DELETE FROM note WHERE path = ?1", [rel_path])?;
-    tx.execute(
-        "DELETE FROM note_prose_fallback WHERE path = ?1",
-        [rel_path],
-    )?;
+    tx.execute("DELETE FROM note_line WHERE path = ?1", [rel_path])?;
     tx.execute("DELETE FROM note_tag WHERE path = ?1", [rel_path])?;
     tx.execute("DELETE FROM note_link WHERE path = ?1", [rel_path])?;
     tx.commit()
@@ -404,14 +359,13 @@ pub(crate) fn index_note(
     let tx = conn.unchecked_transaction()?;
 
     tx.execute(
-        "INSERT INTO note (path, title, folder, pinned, created_at, updated_at, body_line_offset)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO note (path, title, folder, pinned, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(path) DO UPDATE SET
            title = excluded.title,
            folder = excluded.folder,
            pinned = excluded.pinned,
-           updated_at = excluded.updated_at,
-           body_line_offset = excluded.body_line_offset",
+           updated_at = excluded.updated_at",
         rusqlite::params![
             rel_path,
             title,
@@ -419,21 +373,23 @@ pub(crate) fn index_note(
             parsed.frontmatter.pinned,
             created_at,
             updated_at,
-            body_line_offset,
         ],
     )?;
 
-    tx.execute(
-        "DELETE FROM note_prose_fallback WHERE path = ?1",
-        [rel_path],
+    tx.execute("DELETE FROM note_line WHERE path = ?1", [rel_path])?;
+    let mut insert_line = tx.prepare(
+        "INSERT INTO note_line (path, line, names_note, prose, text) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
-    // SQLite length(TEXT) stops at NUL; preserve those former candidates too.
-    if !parsed.body.is_ascii() || parsed.body.contains('\0') {
-        tx.execute(
-            "INSERT INTO note_prose_fallback (path) VALUES (?1)",
-            [rel_path],
-        )?;
+    for shown in shown_lines(parsed.body) {
+        insert_line.execute(rusqlite::params![
+            rel_path,
+            shown.line + body_line_offset,
+            shown.names_note,
+            serde_json::to_string(&shown.prose)?,
+            shown.text,
+        ])?;
     }
+    drop(insert_line);
     tx.execute("DELETE FROM note_tag WHERE path = ?1", [rel_path])?;
     for tag in &parsed.frontmatter.tags {
         tx.execute(
@@ -445,14 +401,15 @@ pub(crate) fn index_note(
     tx.execute("DELETE FROM note_link WHERE path = ?1", [rel_path])?;
     for link in wikilinks(parsed.body) {
         tx.execute(
-            "INSERT INTO note_link (path, line, kind, target, context, at)
-             VALUES (?1, ?2, 'wikilink', ?3, ?4, ?5)",
+            "INSERT INTO note_link (path, line, kind, target, context, at, shown_at)
+             VALUES (?1, ?2, 'wikilink', ?3, ?4, ?5, ?6)",
             rusqlite::params![
                 rel_path,
                 link.line + body_line_offset,
                 link.target,
                 link.context,
-                link.at
+                link.at,
+                link.shown_at
             ],
         )?;
     }
@@ -463,15 +420,16 @@ pub(crate) fn index_note(
             "destination"
         };
         tx.execute(
-            "INSERT INTO note_link (path, line, kind, target, context, at)
-             VALUES (?1, ?2, ?5, ?3, ?4, ?6)",
+            "INSERT INTO note_link (path, line, kind, target, context, at, shown_at)
+             VALUES (?1, ?2, ?5, ?3, ?4, ?6, ?7)",
             rusqlite::params![
                 rel_path,
                 link.line + body_line_offset,
                 link.target,
                 link.context,
                 kind,
-                link.at
+                link.at,
+                link.shown_at
             ],
         )?;
     }
@@ -551,58 +509,37 @@ mod tests {
         rows.collect()
     }
 
-    #[test]
-    fn should_preserve_the_content_scan_candidate_set() {
-        let directory = tempfile::tempdir().unwrap();
-        let dir = directory.path();
-        let conn = Connection::open_in_memory().unwrap();
-        ensure_schema(&conn).unwrap();
-        for (path, body) in [
-            ("ascii.md", "ordinary prose"),
-            ("match.md", "needle"),
-            ("unicode.md", "café"),
-            ("nul.md", "before\0after"),
-            ("metadata.md", "---\ntitle: café\n---\nbody"),
-        ] {
-            fs::write(dir.join(path), body).unwrap();
-            index_note(&conn, &root(dir), path, false).unwrap();
-        }
-        let mut previous = conn.prepare(
-            "SELECT path FROM note_fts WHERE note_fts MATCH ?1
-             UNION SELECT path FROM note_fts WHERE length(content) != length(CAST(content AS BLOB)) ORDER BY path"
-        ).unwrap();
-        for phrase in ["needle", "missing"] {
-            let expected = previous
-                .query_map([phrase], |row| row.get::<_, String>(0))
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            assert_eq!(phrase_candidates(&conn, phrase).unwrap(), expected);
-        }
+    /// The notes naming `phrase`, once per mention, headings included.
+    fn naming(conn: &Connection, phrase: &str) -> Vec<String> {
+        scan_mentions(conn, &[phrase], true)
+            .unwrap()
+            .into_iter()
+            .map(|mention| mention.path)
+            .collect()
     }
 
     #[test]
-    fn should_keep_unicode_candidates_current_after_edits_deletion_and_rebuild() {
+    fn should_keep_mentions_current_after_edits_deletion_and_rebuild() {
         let directory = tempfile::tempdir().unwrap();
         let dir = directory.path();
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         fs::write(dir.join("note.md"), "café").unwrap();
         reindex_file(&conn, &root(dir), "note.md").unwrap();
-        assert_eq!(phrase_candidates(&conn, "needle").unwrap(), ["note.md"]);
+        assert_eq!(naming(&conn, "café"), ["note.md"]);
         fs::write(dir.join("note.md"), "ordinary prose").unwrap();
         reindex_file(&conn, &root(dir), "note.md").unwrap();
-        assert!(phrase_candidates(&conn, "needle").unwrap().is_empty());
+        assert!(naming(&conn, "café").is_empty());
         fs::write(dir.join("note.md"), "café").unwrap();
         reindex_file(&conn, &root(dir), "note.md").unwrap();
         conn.pragma_update(None, "user_version", 5).unwrap();
         ensure_schema(&conn).unwrap();
-        assert!(phrase_candidates(&conn, "needle").unwrap().is_empty());
+        assert!(naming(&conn, "café").is_empty());
         scan_all(&conn, &root(dir), dir).unwrap();
-        assert_eq!(phrase_candidates(&conn, "needle").unwrap(), ["note.md"]);
+        assert_eq!(naming(&conn, "café"), ["note.md"]);
         fs::remove_file(dir.join("note.md")).unwrap();
         scan_all(&conn, &root(dir), dir).unwrap();
-        assert!(phrase_candidates(&conn, "needle").unwrap().is_empty());
+        assert!(naming(&conn, "café").is_empty());
     }
 
     #[cfg(unix)]
@@ -1054,13 +991,12 @@ mod tests {
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
 
-        let find = |path: &str, title: &str| {
-            scan_mentions(
-                &conn,
-                mention_candidates(&conn, path, title).unwrap(),
-                title,
-            )
-            .unwrap()
+        let find = |path: &str, title: &'static str| {
+            scan_mentions(&conn, &[title], false)
+                .unwrap()
+                .into_iter()
+                .filter(|mention| mention.path != path)
+                .collect::<Vec<_>>()
         };
 
         let rows = find("graph view.md", "graph view");
@@ -1085,7 +1021,6 @@ mod tests {
             "snake_case is a symbol, but the snake is an animal"
         );
 
-        // A quote in the title reaches FTS escaped.
         let quoted_rows = find("q.md", "say \"hi\"");
         assert_eq!(quoted_rows.len(), 1);
         assert_eq!(quoted_rows[0].path, "r.md");
@@ -1104,7 +1039,7 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn should_skip_a_candidate_swapped_for_a_symlink() {
+    fn should_forget_the_mentions_of_a_note_swapped_for_a_symlink() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         let outside_directory = tempfile::tempdir().unwrap();
@@ -1120,12 +1055,9 @@ mod tests {
         fs::remove_file(dir.join("s.md")).unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("s.md")).unwrap();
 
-        let candidates = mention_candidates(&conn, "graph view.md", "graph view").unwrap();
-        assert_eq!(candidates, vec!["s.md".to_string()]);
+        assert_eq!(naming(&conn, "graph view"), ["graph view.md", "s.md"]);
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        assert!(scan_mentions(&conn, candidates, "graph view")
-            .unwrap()
-            .is_empty());
+        assert_eq!(naming(&conn, "graph view"), ["graph view.md"]);
     }
 
     #[test]
@@ -1268,24 +1200,19 @@ mod tests {
     }
 
     #[test]
-    fn should_search_literal_prose_including_headings_without_fts() {
+    fn should_find_a_phrase_in_literal_prose_including_headings() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         fs::write(dir.join("a.md"), "---\ntitle: Ada Lovelace\n---\n# Ada Lovelace\n\nada lovelace wrote this.\n\n`Ada Lovelace` [Ada Lovelace](a.md) <span>Ada Lovelace</span>\n\nLovelaces and xAda Lovelace are different.\n\nA +++ phrase.\n").unwrap();
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let mentions = scan_prose(&conn, vec!["a.md".into()], "Ada Lovelace", true).unwrap();
+        let mentions = scan_mentions(&conn, &["Ada Lovelace"], true).unwrap();
         assert_eq!(
             mentions.iter().map(|row| row.line).collect::<Vec<_>>(),
             vec![4, 6]
         );
-        assert_eq!(
-            scan_prose(&conn, vec!["a.md".into()], "+++", true)
-                .unwrap()
-                .len(),
-            1
-        );
+        assert_eq!(naming(&conn, "+++"), ["a.md"]);
     }
 
     #[test]
@@ -1316,7 +1243,7 @@ mod tests {
     }
 
     #[test]
-    fn should_narrow_ascii_phrase_candidates_before_matching_literal_prose() {
+    fn should_match_a_phrase_only_as_prose_writes_it() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         fs::write(
@@ -1329,20 +1256,11 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let candidates = phrase_candidates(&conn, "Ada Lovelace").unwrap();
-        assert_eq!(candidates, vec!["a.md", "b.md"]);
-        let found = scan_prose(&conn, candidates, "Ada Lovelace", true).unwrap();
-        assert_eq!(
-            found
-                .iter()
-                .map(|row| (row.path.as_str(), row.line))
-                .collect::<Vec<_>>(),
-            vec![("a.md", 1)]
-        );
+        assert_eq!(naming(&conn, "Ada Lovelace"), ["a.md"]);
     }
 
     #[test]
-    fn should_keep_punctuation_only_phrase_candidates() {
+    fn should_find_a_phrase_of_only_punctuation() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         fs::write(dir.join("a.md"), "prose !!! here\n").unwrap();
@@ -1350,44 +1268,11 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let candidates = phrase_candidates(&conn, "!!!").unwrap();
-        assert_eq!(candidates, vec!["a.md", "b.md"]);
-        let found = scan_prose(&conn, candidates, "!!!", true).unwrap();
-        assert_eq!(
-            found
-                .iter()
-                .map(|row| row.path.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a.md"]
-        );
+        assert_eq!(naming(&conn, "!!!"), ["a.md"]);
     }
 
     #[test]
-    fn should_keep_unicode_mention_candidates_and_exclude_the_current_note() {
-        let directory = tempfile::tempdir().unwrap();
-        let dir = directory.path();
-        fs::write(dir.join("ada.md"), "# Ada\n\nAda\u{e000}").unwrap();
-        fs::write(dir.join("fallback.md"), "# Fallback\n\nAda\u{e000}\n").unwrap();
-        fs::write(dir.join("fts.md"), "# FTS\n\nAda\n").unwrap();
-        fs::write(dir.join("unrelated.md"), "ordinary prose").unwrap();
-        let conn = Connection::open_in_memory().unwrap();
-        ensure_schema(&conn).unwrap();
-        scan_all(&conn, &root(dir), dir).unwrap();
-
-        let candidates = mention_candidates(&conn, "ada.md", "Ada").unwrap();
-        assert_eq!(candidates, ["fallback.md", "fts.md"]);
-        let found = scan_mentions(&conn, candidates, "Ada").unwrap();
-        assert_eq!(
-            found
-                .iter()
-                .map(|mention| mention.path.as_str())
-                .collect::<Vec<_>>(),
-            ["fallback.md", "fts.md"]
-        );
-    }
-
-    #[test]
-    fn should_keep_ascii_phrases_beside_unicode_token_boundaries() {
+    fn should_find_a_phrase_beside_a_private_use_character() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         fs::write(dir.join("a.md"), "Ada\u{e000}\n").unwrap();
@@ -1396,19 +1281,11 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let found =
-            scan_prose(&conn, phrase_candidates(&conn, "Ada").unwrap(), "Ada", true).unwrap();
-        assert_eq!(
-            found
-                .iter()
-                .map(|row| row.path.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a.md", "b.md"]
-        );
+        assert_eq!(naming(&conn, "Ada"), ["a.md", "b.md"]);
     }
 
     #[test]
-    fn should_keep_unicode_case_variants_that_fts_does_not_fold() {
+    fn should_find_a_phrase_in_either_georgian_case() {
         let dir_directory = tempfile::tempdir().unwrap();
         let dir = dir_directory.path().to_owned();
         fs::write(dir.join("a.md"), "foo ა bar\n").unwrap();
@@ -1416,20 +1293,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let found = scan_prose(
-            &conn,
-            phrase_candidates(&conn, "foo Ა bar").unwrap(),
-            "foo Ა bar",
-            true,
-        )
-        .unwrap();
-        assert_eq!(
-            found
-                .iter()
-                .map(|row| row.path.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a.md", "b.md"]
-        );
+        assert_eq!(naming(&conn, "foo Ა bar"), ["a.md", "b.md"]);
     }
 
     #[test]
@@ -1454,11 +1318,12 @@ mod tests {
                 "SELECT (SELECT count(*) FROM note),
                         (SELECT count(*) FROM note_tag),
                         (SELECT count(*) FROM note_link),
+                        (SELECT count(*) FROM note_line),
                         (SELECT count(*) FROM note_fts)",
                 &[]
             )
             .unwrap(),
-            vec![vec![json!(1), json!(1), json!(1), json!(1)]]
+            vec![vec![json!(1), json!(1), json!(1), json!(1), json!(1)]]
         );
 
         conn.execute_batch("DROP TRIGGER refuse_delete").unwrap();
@@ -1469,11 +1334,12 @@ mod tests {
                 "SELECT (SELECT count(*) FROM note),
                         (SELECT count(*) FROM note_tag),
                         (SELECT count(*) FROM note_link),
+                        (SELECT count(*) FROM note_line),
                         (SELECT count(*) FROM note_fts)",
                 &[]
             )
             .unwrap(),
-            vec![vec![json!(0), json!(0), json!(0), json!(0)]]
+            vec![vec![json!(0), json!(0), json!(0), json!(0), json!(0)]]
         );
     }
 
@@ -1552,7 +1418,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn should_skip_prose_candidates_beneath_a_symlinked_parent() {
+    fn should_find_no_mention_beneath_a_symlinked_parent() {
         let directory = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("note.md"), "a phrase in prose").unwrap();
@@ -1561,11 +1427,7 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(directory.path()), directory.path()).unwrap();
-        assert!(
-            scan_prose(&conn, vec!["folder/note.md".into()], "phrase", true)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(naming(&conn, "phrase").is_empty());
     }
 
     #[test]

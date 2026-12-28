@@ -32,6 +32,7 @@ import {
   openTab,
   registerTabHandles,
   registerTabSnapshot,
+  restoredCaret,
 } from "@/lib/tabs/store";
 import { noteFind } from "@/lib/ui/find";
 import { closeNoteBrowser } from "@/lib/ui/note-browser";
@@ -2032,7 +2033,7 @@ describe("recent note results", () => {
 });
 
 describe("links to this note", () => {
-  it("should keep the links listed when the search for unlinked mentions fails", async () => {
+  it("should list a note that only mentions this one", async () => {
     openNote("atlas.md");
     const tab = getTabState().activeId;
     registerTabSnapshot(
@@ -2062,29 +2063,105 @@ describe("links to this note", () => {
     };
 
     const palette = mount("actions", []);
-    palette.client.setQueryData(
-      noteQueries.graph({ kind: "note", path: "atlas.md" }).queryKey,
-      {
-        mentionsError: { kind: "failed", message: "the disk is busy" },
-        picture: {
-          dangling: [],
-          hubs: [],
-          incoming: [
-            { lines: [{ at: 4, context: "see Atlas", line: 1 }], note: bee },
-          ],
-          kind: "note",
-          note: { ...bee, path: "atlas.md", title: "Atlas" },
-          outgoing: [],
+    palette.client.setQueryData(noteQueries.related("atlas.md").queryKey, {
+      inbound: [],
+      outbound: [],
+      mentions: [
+        {
+          lines: [{ at: 4, context: "see Atlas", line: 1 }],
+          note: bee,
         },
-      }
-    );
+      ],
+    });
 
     await palette.user.click(
       screen.getByRole("option", { name: "show links to this note…" })
     );
 
-    expect(screen.getByRole("option", { name: /Bee/u })).toBeInTheDocument();
-    expect(screen.getByText("the disk is busy")).toBeInTheDocument();
+    const mentions = screen.getByRole("group", { name: 'mentions of "Atlas"' });
+
+    expect(
+      within(mentions).getByRole("option", { name: "Bee see Atlas" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: 'links to "Atlas"' })
+    ).not.toBeInTheDocument();
+  });
+
+  it("should show the line that matches the search and open the note there", async () => {
+    openNote("atlas.md");
+    const tab = getTabState().activeId;
+    registerTabSnapshot(
+      tab,
+      createStore<TabSnapshot>(() => ({
+        pinned: false,
+        reason: undefined,
+        sourceMode: false,
+        status: "saved",
+        tags: [],
+        title: "Atlas",
+      }))
+    );
+    mockIPC((command) => {
+      if (command === "read_note") {
+        return {
+          content: "see Atlas\nthe big map",
+          revision: "r",
+          updatedAt: 0,
+        };
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+    onTestFinished(() => {
+      for (const { id } of getTabState().tabs) {
+        closeTab(id);
+      }
+
+      clearMocks();
+    });
+
+    const palette = mount("actions", []);
+    palette.client.setQueryData(noteQueries.related("atlas.md").queryKey, {
+      inbound: [
+        {
+          lines: [
+            { at: 4, context: "see Atlas", line: 1 },
+            { at: 0, context: "the big map", line: 2 },
+          ],
+          note: {
+            createdAt: new Date(0),
+            folder: "",
+            path: "bee.md",
+            pinned: false,
+            snippet: null,
+            tags: [],
+            title: "Bee",
+            updatedAt: new Date(0),
+          },
+        },
+      ],
+      mentions: [],
+      outbound: [],
+    });
+
+    await palette.user.click(
+      screen.getByRole("option", { name: "show links to this note…" })
+    );
+    await palette.user.keyboard("big");
+    await palette.user.click(
+      screen.getByRole("option", { name: "Bee the big map" })
+    );
+
+    await waitFor(() => {
+      expect(getTabState().tabs.map(({ path }) => path)).toStrictEqual([
+        "atlas.md",
+        "bee.md",
+      ]);
+    });
+    expect(restoredCaret(getTabState().activeId)).toBe(
+      "see Atlas\nthe big map".length
+    );
   });
 
   it("should say no notes link here for a note the index does not hold", async () => {
@@ -2106,10 +2183,11 @@ describe("links to this note", () => {
     });
 
     const palette = mount("actions", []);
-    palette.client.setQueryData(
-      noteQueries.graph({ kind: "note", path: "atlas.md" }).queryKey,
-      { mentionsError: null, picture: undefined }
-    );
+    palette.client.setQueryData(noteQueries.related("atlas.md").queryKey, {
+      inbound: [],
+      mentions: [],
+      outbound: [],
+    });
 
     await palette.user.click(
       screen.getByRole("option", { name: "show links to this note…" })
@@ -2134,7 +2212,7 @@ describe("links to this note", () => {
     );
     let reads = 0;
     mockIPC((command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         reads += 1;
 
         if (reads === 1) {
@@ -2144,40 +2222,27 @@ describe("links to this note", () => {
         }
 
         return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [
-                {
-                  lines: [{ at: 4, context: "see Atlas", line: 1 }],
-                  note: {
-                    createdAt: 0,
-                    folder: "",
-                    path: "bee.md",
-                    pinned: false,
-                    snippet: null,
-                    tags: [],
-                    title: "Bee",
-                    updatedAt: 0,
-                  },
-                },
-              ],
-              outgoing: [],
+          connections: [
+            {
+              from: "bee.md",
+              kind: "link",
+              lines: [{ at: 4, context: "see Atlas", line: 1 }],
+              to: "atlas.md",
             },
-            kind: "note",
-            note: {
+          ],
+          missing: [],
+          notes: [
+            {
               createdAt: 0,
               folder: "",
-              path: "atlas.md",
+              path: "bee.md",
               pinned: false,
               snippet: null,
               tags: [],
-              title: "Atlas",
+              title: "Bee",
               updatedAt: 0,
             },
-          },
+          ],
         };
       }
 
@@ -2205,107 +2270,6 @@ describe("links to this note", () => {
     expect(screen.queryByText("could not load links")).not.toBeInTheDocument();
   });
 
-  it("should clear the unlinked mention failure on retry and keep the links", async () => {
-    openNote("atlas.md");
-    const tab = getTabState().activeId;
-    registerTabSnapshot(
-      tab,
-      createStore<TabSnapshot>(() => ({
-        pinned: false,
-        reason: undefined,
-        sourceMode: false,
-        status: "saved",
-        tags: [],
-        title: "Atlas",
-      }))
-    );
-    mockIPC((command) => {
-      if (command === "read_graph") {
-        return {
-          mentionsError: null,
-          picture: {
-            graph: {
-              dangling: [],
-              hubs: [],
-              incoming: [
-                {
-                  lines: [{ at: 4, context: "see Atlas", line: 1 }],
-                  note: {
-                    createdAt: 0,
-                    folder: "",
-                    path: "bee.md",
-                    pinned: false,
-                    snippet: null,
-                    tags: [],
-                    title: "Bee",
-                    updatedAt: 0,
-                  },
-                },
-              ],
-              outgoing: [],
-            },
-            kind: "note",
-            note: {
-              createdAt: 0,
-              folder: "",
-              path: "atlas.md",
-              pinned: false,
-              snippet: null,
-              tags: [],
-              title: "Atlas",
-              updatedAt: 0,
-            },
-          },
-        };
-      }
-
-      throw new Error(`unexpected command: ${command}`);
-    });
-    onTestFinished(() => {
-      closeTab(tab);
-      clearMocks();
-    });
-
-    const bee: NoteMeta = {
-      createdAt: new Date(0),
-      folder: "",
-      path: "bee.md",
-      pinned: false,
-      snippet: null,
-      tags: [],
-      title: "Bee",
-      updatedAt: new Date(0),
-    };
-
-    const palette = mount("actions", []);
-    palette.client.setQueryData(
-      noteQueries.graph({ kind: "note", path: "atlas.md" }).queryKey,
-      {
-        mentionsError: { kind: "failed", message: "the disk is busy" },
-        picture: {
-          dangling: [],
-          hubs: [],
-          incoming: [
-            { lines: [{ at: 4, context: "see Atlas", line: 1 }], note: bee },
-          ],
-          kind: "note",
-          note: { ...bee, path: "atlas.md", title: "Atlas" },
-          outgoing: [],
-        },
-      }
-    );
-
-    await palette.user.click(
-      screen.getByRole("option", { name: "show links to this note…" })
-    );
-    await palette.user.click(screen.getByRole("button", { name: "retry" }));
-
-    await waitFor(() => {
-      expect(screen.queryByText("the disk is busy")).not.toBeInTheDocument();
-    });
-    expect(screen.getByRole("option", { name: /Bee/u })).toBeInTheDocument();
-  });
-
   it("should keep the links and toast the reason when a refresh fails", async () => {
     render(<Toaster />);
     openNote("atlas.md");
@@ -2323,7 +2287,7 @@ describe("links to this note", () => {
     );
     let reads = 0;
     mockIPC((command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         reads += 1;
 
         throw Object.assign(new Error("the disk is busy"), { kind: "failed" });
@@ -2348,30 +2312,23 @@ describe("links to this note", () => {
     };
 
     const palette = mount("actions", []);
-    palette.client.setQueryData(
-      noteQueries.graph({ kind: "note", path: "atlas.md" }).queryKey,
-      {
-        mentionsError: null,
-        picture: {
-          dangling: [],
-          hubs: [],
-          incoming: [
-            { lines: [{ at: 4, context: "see Atlas", line: 1 }], note: bee },
-          ],
-          kind: "note",
-          note: { ...bee, path: "atlas.md", title: "Atlas" },
-          outgoing: [],
+    palette.client.setQueryData(noteQueries.related("atlas.md").queryKey, {
+      mentions: [],
+      outbound: [],
+      inbound: [
+        {
+          lines: [{ at: 4, context: "see Atlas", line: 1 }],
+          note: bee,
         },
-      }
-    );
+      ],
+    });
 
     await palette.user.click(
       screen.getByRole("option", { name: "show links to this note…" })
     );
     await act(async () => {
       await palette.client.invalidateQueries({
-        queryKey: noteQueries.graph({ kind: "note", path: "atlas.md" })
-          .queryKey,
+        queryKey: noteQueries.related("atlas.md").queryKey,
       });
       // TanStack Query tells its observers on a zero timer, so the failed
       // refresh reaches the view a tick after the refetch settles.

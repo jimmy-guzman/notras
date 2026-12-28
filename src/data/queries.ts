@@ -4,17 +4,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { NoteFilters } from "@/core/notes";
 import type { NoteSearch } from "@/core/search";
 import { commands } from "@/server/adapters/bindings";
-import type {
-  CodeFile,
-  CsvFile,
-  GraphTarget,
-  OpenKind,
-} from "@/server/adapters/bindings";
+import type { CodeFile, CsvFile, OpenKind } from "@/server/adapters/bindings";
 
 import { getAppearance } from "./appearance";
 import { readConflictStash } from "./conflict-stash";
-import { getGraph } from "./get-graph";
 import { getNotes } from "./get-notes";
+import { getRelatedNotes } from "./get-related-notes";
 import { nativeCommand } from "./native-command";
 import { getNotesDir } from "./notes-dir";
 import { readCodeIfMoved } from "./read-code";
@@ -98,19 +93,14 @@ export const noteQueries = {
         await nativeCommand(async () => await commands.listFolders()),
       queryKey: [...index, "folders"] as const,
     }),
-  graph: (target: GraphTarget) =>
-    queryOptions({
-      meta: {
-        what:
-          target.kind === "note"
-            ? "could not refresh the links"
-            : "could not refresh the graph",
-      },
-      queryFn: async () => await getGraph(target),
-      queryKey: [...index, "graph", target] as const,
-    }),
   index,
   list,
+  related: (path: string) =>
+    queryOptions({
+      meta: { what: "could not refresh the links" },
+      queryFn: async () => await getRelatedNotes(path),
+      queryKey: [...index, "related", path] as const,
+    }),
   search: (search: NoteSearch) =>
     queryOptions({
       meta: { what: "could not search notes" },

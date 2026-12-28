@@ -119,7 +119,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             notes::list_images::<tauri::Wry>,
             notes::list_notes::<tauri::Wry>,
             notes::list_tags::<tauri::Wry>,
-            notes::read_graph::<tauri::Wry>,
+            notes::read_connections::<tauri::Wry>,
             notes::search_notes::<tauri::Wry>,
             notes::pending_open_files::<tauri::Wry>,
             notes::quit_app::<tauri::Wry>,
@@ -1495,32 +1495,26 @@ mod tests {
         );
         let result = invoke(&window, "search_notes", json!({"search":{"query":"", "incomplete":false,"filters":[{"kind":"to","value":"atlas.md"}]}})).unwrap();
         assert_eq!(result[0]["path"], "source.md");
-        let graph = invoke(
-            &window,
-            "read_graph",
-            json!({"target":{"kind":"note","path":"atlas.md"}}),
-        )
-        .unwrap();
-        assert_eq!(graph["picture"]["kind"], "note");
-        let incoming = &graph["picture"]["graph"]["incoming"];
-        assert_eq!(incoming[0]["note"]["title"], "Source");
+        let graph = invoke(&window, "read_connections", json!({"path":"atlas.md"})).unwrap();
         assert_eq!(
-            incoming[0]["lines"],
-            json!([{"at":0,"context":"Atlas in prose","line":5}])
+            graph["connections"],
+            json!([
+                {
+                    "from": "atlas.md",
+                    "kind": "link",
+                    "lines": [{"at":0,"context":"Source","line":2}],
+                    "to": "source.md"
+                },
+                {
+                    "from": "source.md",
+                    "kind": "mention",
+                    "lines": [{"at":0,"context":"Atlas in prose","line":5}],
+                    "to": "atlas.md"
+                }
+            ])
         );
-        assert_eq!(
-            graph["picture"]["graph"]["outgoing"][0]["note"]["path"],
-            "source.md"
-        );
-        assert!(graph["mentionsError"].is_null());
-        let hub = invoke(
-            &window,
-            "read_graph",
-            json!({"target":{"kind":"hub","hub":{"kind":"tag","tag":"work"}}}),
-        )
-        .unwrap();
-        assert_eq!(hub["picture"]["hub"]["count"], 1);
-        assert_eq!(hub["picture"]["members"][0]["note"]["path"], "source.md");
+        assert_eq!(graph["notes"].as_array().unwrap().len(), 2);
+        assert_eq!(graph["missing"], json!([]));
         assert!(invoke(&window, "list_notes", json!({"filters":{"limit":-1}})).is_err());
         assert_eq!(
             fs::read_to_string(directory.path().join("atlas.md")).unwrap(),

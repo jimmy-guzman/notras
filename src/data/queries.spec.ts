@@ -177,20 +177,19 @@ describe("queries", () => {
           };
         }
 
-        if (command === "read_graph") {
-          return { mentionsError: null, picture: null };
+        if (command === "read_connections") {
+          return { connections: [], missing: [], notes: [] };
         }
 
         return command === "read_conflict" ? null : [];
       });
       await client.query(tabOpeningQuery("tab-1", "note", "atlas.md"));
-      await client.query(noteQueries.graph({ kind: "note", path: "atlas.md" }));
+      await client.query(noteQueries.related("atlas.md"));
       await client.query(noteQueries.tags());
       await client.invalidateQueries({ queryKey: noteQueries.index });
       expect(
-        client.getQueryState(
-          noteQueries.graph({ kind: "note", path: "atlas.md" }).queryKey
-        )?.isInvalidated
+        client.getQueryState(noteQueries.related("atlas.md").queryKey)
+          ?.isInvalidated
       ).toBeTruthy();
       expect(
         client.getQueryState(noteQueries.tags().queryKey)?.isInvalidated

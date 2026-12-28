@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/command";
 import { toast } from "@/components/ui/toast";
 import { contextFrom } from "@/core/links";
+import type { ConnectedNote } from "@/core/links";
 import { filenameFromTitle } from "@/core/notes";
 import { searchFolders } from "@/core/search";
 import { noteQueries } from "@/data/queries";
@@ -337,52 +338,79 @@ export function TagsView({
   );
 }
 
+interface PointingItemProps extends ConnectedNote {
+  onOpen: (path: string, line: number) => void;
+}
+
+function PointingItem({ lines, note, onOpen }: PointingItemProps) {
+  const [first] = lines;
+
+  return (
+    <CommandItem
+      className="items-start"
+      onSelect={() => {
+        onOpen(note.path, first.line);
+      }}
+      value={`link-${note.path}`}
+    >
+      <FileTextIcon className="mt-0.5" />
+      <span className="flex min-w-0 flex-col">
+        <NoteLabel note={note} />
+        <CommandDetail>{contextFrom(first)}</CommandDetail>
+      </span>
+    </CommandItem>
+  );
+}
+
 interface LinksToViewProps {
-  onOpen: (path: string) => void;
+  onOpen: (path: string, line: number) => void;
   path: string;
   query: string;
   title: string;
 }
 
-/** The notes that link to this one; choosing one opens it. */
+/** The notes that link to this one, then those that only name it; choosing one opens it at the line that does. */
 export function LinksToView({ onOpen, path, query, title }: LinksToViewProps) {
-  const graph = useQuery({
-    ...noteQueries.graph({ kind: "note", path }),
-    select: ({ mentionsError, picture }) => {
-      if (picture?.kind === "hub") {
-        throw new Error("The host answered a note's graph with a hub");
-      }
-
-      // No picture is a note the index does not hold, which nothing links to.
-      return { incoming: picture?.incoming ?? [], mentionsError };
-    },
-  });
-
+  const links = useQuery(noteQueries.related(path));
   const needle = query.trim().toLowerCase();
 
-  const shown = (graph.data?.incoming ?? []).filter(
-    ({ lines, note }) =>
-      note.title.toLowerCase().includes(needle) ||
-      lines.some((line) => line.context.toLowerCase().includes(needle))
-  );
+  // Leads with the line that matched, so the row shows it and opens at it.
+  const matching = (notes: ConnectedNote[] = []): ConnectedNote[] =>
+    notes.flatMap(({ lines, note }) => {
+      const [first, ...rest] = lines.filter((line) =>
+        line.context.toLowerCase().includes(needle)
+      );
+
+      if (first !== undefined) {
+        return [{ lines: [first, ...rest], note }];
+      }
+
+      return note.title.toLowerCase().includes(needle) ? [{ lines, note }] : [];
+    });
+
+  const inbound = matching(links.data?.inbound);
+  const mentions = matching(links.data?.mentions);
+
+  const none =
+    links.data?.inbound.length === 0 && links.data.mentions.length === 0;
 
   const retry = async () => {
-    await graph.refetch();
+    await links.refetch();
   };
 
   return (
     <>
-      {graph.isPending ? (
+      {links.isPending ? (
         <output className="text-muted-foreground block p-4 text-sm">
           loading links…
         </output>
       ) : null}
       {/* Rows already loaded stay through a failed refresh, which the query
           cache reports on its own. */}
-      {graph.isLoadingError ? (
+      {links.isLoadingError ? (
         <output className="block p-4 text-sm">
           <span className="block">could not load links</span>
-          <span className="block">{reasonOf(graph.error)}</span>
+          <span className="block">{reasonOf(links.error)}</span>
           <Button
             onClick={() => {
               void retry();
@@ -394,51 +422,38 @@ export function LinksToView({ onOpen, path, query, title }: LinksToViewProps) {
           </Button>
         </output>
       ) : null}
-      {graph.data?.incoming.length === 0 ? (
+      {none ? (
         <p className="text-muted-foreground p-4 text-sm">no notes link here</p>
       ) : null}
-      {graph.data !== undefined &&
-      graph.data.incoming.length > 0 &&
-      shown.length === 0 ? (
+      {links.data !== undefined &&
+      !none &&
+      inbound.length + mentions.length === 0 ? (
         <p className="text-muted-foreground p-4 text-sm">no links match</p>
       ) : null}
-      {graph.data === undefined || graph.data.mentionsError === null ? null : (
-        <output className="block p-4 text-sm">
-          <span className="block">could not look for unlinked mentions</span>
-          <span className="block">{reasonOf(graph.data.mentionsError)}</span>
-          <Button
-            onClick={() => {
-              void retry();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </output>
-      )}
-      <CommandGroup heading={`links to "${title}"`} variant="title">
-        {shown.map(({ lines, note }) => {
-          const [first] = lines;
-
-          return (
-            <CommandItem
-              className="items-start"
+      {inbound.length === 0 ? null : (
+        <CommandGroup heading={`links to "${title}"`} variant="title">
+          {inbound.map(({ lines, note }) => (
+            <PointingItem
               key={note.path}
-              onSelect={() => {
-                onOpen(note.path);
-              }}
-              value={`link-${note.path}`}
-            >
-              <FileTextIcon className="mt-0.5" />
-              <span className="flex min-w-0 flex-col">
-                <NoteLabel note={note} />
-                <CommandDetail>{contextFrom(first)}</CommandDetail>
-              </span>
-            </CommandItem>
-          );
-        })}
-      </CommandGroup>
+              lines={lines}
+              note={note}
+              onOpen={onOpen}
+            />
+          ))}
+        </CommandGroup>
+      )}
+      {mentions.length === 0 ? null : (
+        <CommandGroup heading={`mentions of "${title}"`} variant="title">
+          {mentions.map(({ lines, note }) => (
+            <PointingItem
+              key={note.path}
+              lines={lines}
+              note={note}
+              onOpen={onOpen}
+            />
+          ))}
+        </CommandGroup>
+      )}
     </>
   );
 }

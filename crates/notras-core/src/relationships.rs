@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -12,56 +12,85 @@ pub struct NoteLink {
     pub kind: String,
     pub line: usize,
     pub path: String,
+    /// The byte in the whole line as shown where the link starts, which orders
+    /// it on its line. `at` cannot, since each context is cut on its own.
+    pub shown_at: usize,
     pub target: String,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct MentionLine {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectionKind {
+    /// Written as a link.
+    Link,
+    /// A note's title in another note's prose.
+    Mention,
+}
+
+/// A line of a note that connects it to another.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Serialize)]
+pub struct ConnectionLine {
     /// Where the link or mention starts in `context`, in UTF-16 code units,
     /// which is how the webview indexes a string.
     pub at: usize,
     pub context: String,
     pub line: usize,
+    /// The byte in the whole line as shown, for ordering.
+    #[serde(skip)]
+    pub(crate) shown_at: usize,
 }
 
+/// Every line on which one note connects to another in one way.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Serialize)]
-pub struct Mention {
-    pub lines: Vec<MentionLine>,
-    pub note: NoteMeta,
+pub struct Connection {
+    pub from: String,
+    pub kind: ConnectionKind,
+    /// In reading order, and never empty.
+    pub lines: Vec<ConnectionLine>,
+    pub to: String,
 }
 
+/// A link to a note nobody has written.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum Hub {
-    Folder { folder: String },
-    Tag { tag: String },
+#[derive(Clone, Debug, Serialize)]
+pub struct MissingNote {
+    pub from: String,
+    /// In reading order, and never empty.
+    pub lines: Vec<ConnectionLine>,
+    /// The target as written, before any alias.
+    pub name: String,
 }
 
+/// Notes and how they connect. Everything that shows links reads this.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-pub struct HubPill {
-    pub count: usize,
-    pub hub: Hub,
+#[derive(Clone, Debug, Serialize)]
+pub struct NoteGraph {
+    /// By the path of `from`, its links before its mentions, each in the order
+    /// the note first makes them. One per pair, direction and kind.
+    pub connections: Vec<Connection>,
+    pub missing: Vec<MissingNote>,
+    pub notes: Vec<NoteMeta>,
 }
 
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum RingMember {
-    Hub { pill: HubPill },
-    Note { note: NoteMeta },
-}
-
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-pub struct Graph {
-    pub dangling: Vec<String>,
-    pub hubs: Vec<HubPill>,
-    pub incoming: Vec<Mention>,
-    pub outgoing: Vec<Mention>,
+impl NoteGraph {
+    /// The part of the graph that touches the note at `path`: the note, the
+    /// notes it connects with, and the links it leaves unanswered.
+    pub fn around(mut self, path: &str) -> Self {
+        self.connections
+            .retain(|connection| connection.from == path || connection.to == path);
+        self.missing.retain(|missing| missing.from == path);
+        let near: HashSet<&str> = self
+            .connections
+            .iter()
+            .flat_map(|connection| [connection.from.as_str(), connection.to.as_str()])
+            .chain([path])
+            .collect();
+        self.notes.retain(|note| near.contains(note.path.as_str()));
+        self
+    }
 }
 
 fn folder(path: &str) -> &str {
@@ -231,6 +260,16 @@ impl<'a> Resolver<'a> {
             })
     }
 
+    /// Every note titled exactly `title`.
+    fn titled<'s>(&'s self, title: &'s str) -> impl Iterator<Item = &'a NoteMeta> + 's {
+        self.by_name
+            .get(&title.to_lowercase())
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(move |note| note.title == title)
+    }
+
     pub fn resolve(&self, link: &NoteLink) -> Option<&'a NoteMeta> {
         match link.kind.as_str() {
             // The whole name first, so a title holding `#` keeps its links,
@@ -257,167 +296,106 @@ impl<'a> Resolver<'a> {
     }
 }
 
-fn line_of(link: &NoteLink) -> MentionLine {
-    MentionLine {
-        at: link.context[..link.at].encode_utf16().count(),
-        context: link.context.clone(),
-        line: link.line,
+fn connection_line(line: usize, context: &str, at: usize, shown_at: usize) -> ConnectionLine {
+    ConnectionLine {
+        at: context[..at].encode_utf16().count(),
+        context: context.to_owned(),
+        line,
+        shown_at,
     }
 }
 
-pub fn mentions(
-    path: &str,
-    links: &[NoteLink],
-    notes: &[NoteMeta],
-    bare: &[index::BareMention],
-) -> Vec<Mention> {
+/// Lines gathered under what they share, in the order each key first appears.
+struct Gathered<K> {
+    at: HashMap<K, usize>,
+    groups: Vec<(K, Vec<ConnectionLine>)>,
+}
+
+impl<K: Clone + Eq + std::hash::Hash> Gathered<K> {
+    fn new() -> Self {
+        Self {
+            at: HashMap::new(),
+            groups: Vec::new(),
+        }
+    }
+
+    fn add(&mut self, key: K, line: ConnectionLine) {
+        let group = *self.at.entry(key.clone()).or_insert_with(|| {
+            self.groups.push((key, Vec::new()));
+            self.groups.len() - 1
+        });
+        self.groups[group].1.push(line);
+    }
+}
+
+/// How `notes` connect, from their links and mentions, each by path and in
+/// reading order. A mention connects to every other note with its title.
+pub fn graph(notes: &[NoteMeta], links: &[NoteLink], mentions: &[index::Mention]) -> NoteGraph {
     let resolver = Resolver::new(notes);
-    let mut groups: BTreeMap<&str, Vec<MentionLine>> = BTreeMap::new();
-    for link in links.iter().filter(|link| link.path != path) {
-        if resolver.resolve(link).is_some_and(|note| note.path == path) {
-            groups.entry(&link.path).or_default().push(line_of(link));
-        }
-    }
-    if notes.iter().any(|note| note.path == path) {
-        for row in bare.iter().filter(|row| row.path != path) {
-            groups.entry(&row.path).or_default().push(MentionLine {
-                at: row.context[..row.at].encode_utf16().count(),
-                context: row.context.clone(),
-                line: row.line,
-            });
-        }
-    }
-    groups
-        .into_iter()
-        .filter_map(|(source, mut lines)| {
-            let note = notes.iter().find(|note| note.path == source)?.clone();
-            lines.sort_by_key(|line| line.line);
-            Some(Mention { lines, note })
-        })
-        .collect()
-}
+    let mut connected = Gathered::new();
+    let mut missing = Gathered::new();
+    let line_of =
+        |link: &NoteLink| connection_line(link.line, &link.context, link.at, link.shown_at);
 
-fn children<'a>(parent: &str, notes: &'a [NoteMeta]) -> BTreeSet<&'a str> {
-    notes
-        .iter()
-        .flat_map(|note| {
-            note.folder
-                .match_indices('/')
-                .map(|(end, _)| &note.folder[..end])
-                .chain(std::iter::once(note.folder.as_str()))
-        })
-        .filter(|candidate| !candidate.is_empty() && folder(candidate) == parent)
-        .collect()
-}
-
-fn belongs(note: &NoteMeta, hub: &Hub) -> bool {
-    match hub {
-        Hub::Folder { folder } => note.folder == *folder,
-        Hub::Tag { tag } => note.tags.contains(tag),
-    }
-}
-
-pub fn hub_pill(hub: &Hub, notes: &[NoteMeta]) -> HubPill {
-    let subfolders = match hub {
-        Hub::Folder { folder } => children(folder, notes).len(),
-        Hub::Tag { .. } => 0,
-    };
-    HubPill {
-        count: subfolders + notes.iter().filter(|note| belongs(note, hub)).count(),
-        hub: hub.clone(),
-    }
-}
-
-pub fn hub_ring(hub: &Hub, notes: &[NoteMeta]) -> Vec<RingMember> {
-    let mut members = Vec::new();
-    if let Hub::Folder { folder: current } = hub {
-        let parent = folder(current);
-        if !parent.is_empty() {
-            members.push(RingMember::Hub {
-                pill: hub_pill(
-                    &Hub::Folder {
-                        folder: parent.to_owned(),
-                    },
-                    notes,
-                ),
-            });
-        }
-        let mut subfolders: Vec<_> = children(current, notes).into_iter().collect();
-        // Folder display used JavaScript's default string sort before queries moved.
-        subfolders.sort_by(|left, right| left.encode_utf16().cmp(right.encode_utf16()));
-        members.extend(subfolders.into_iter().map(|folder| RingMember::Hub {
-            pill: hub_pill(
-                &Hub::Folder {
-                    folder: folder.to_owned(),
-                },
-                notes,
-            ),
-        }));
-    }
-    let mut matching: Vec<_> = notes.iter().filter(|note| belongs(note, hub)).collect();
-    matching.sort_by(|left, right| left.path.cmp(&right.path));
-    members.extend(
-        matching
-            .into_iter()
-            .map(|note| RingMember::Note { note: note.clone() }),
-    );
-    members
-}
-
-pub fn graph(
-    path: &str,
-    links: &[NoteLink],
-    notes: &[NoteMeta],
-    bare: &[index::BareMention],
-) -> Graph {
-    let resolver = Resolver::new(notes);
-    let mut outgoing: Vec<Mention> = Vec::new();
-    let mut dangling = Vec::new();
-    for link in links.iter().filter(|link| link.path == path) {
-        let Some(note) = resolver.resolve(link) else {
-            // An image is a file the link shows, and `[[#heading]]` points into
-            // this note: neither is a note waiting to be written.
-            let image = is_image_path(link.target.trim_matches(frontmatter::is_space));
-            let heading = link.target.starts_with('#');
-            if !image && !heading && !dangling.contains(&link.target) {
-                dangling.push(link.target.clone());
+    for link in links {
+        if let Some(note) = resolver.resolve(link) {
+            if note.path != link.path {
+                let key = (link.path.as_str(), note.path.as_str(), ConnectionKind::Link);
+                connected.add(key, line_of(link));
             }
             continue;
-        };
-        if note.path == path {
-            continue;
         }
-        if let Some(known) = outgoing
-            .iter_mut()
-            .find(|group| group.note.path == note.path)
-        {
-            known.lines.push(line_of(link));
-        } else {
-            outgoing.push(Mention {
-                lines: vec![line_of(link)],
-                note: note.clone(),
-            });
+        // An image is a file the link shows, `[[#heading]]` points into the
+        // note itself, and a destination leads out of the library: none is a
+        // note waiting to be written.
+        let image = is_image_path(link.target.trim_matches(frontmatter::is_space));
+        let heading = link.target.starts_with('#');
+        if !image && !heading && link.kind != "destination" {
+            let key = (link.path.as_str(), link.target.as_str());
+            missing.add(key, line_of(link));
         }
     }
-    let hubs = notes
-        .iter()
-        .find(|note| note.path == path)
-        .map(|note| {
-            let folder = (!note.folder.is_empty()).then(|| Hub::Folder {
-                folder: note.folder.clone(),
-            });
-            folder
-                .into_iter()
-                .chain(note.tags.iter().map(|tag| Hub::Tag { tag: tag.clone() }))
-                .map(|hub| hub_pill(&hub, notes))
-                .collect()
+    for mention in mentions {
+        for note in resolver
+            .titled(mention.title)
+            .filter(|note| note.path != mention.path)
+        {
+            let key = (
+                mention.path.as_str(),
+                note.path.as_str(),
+                ConnectionKind::Mention,
+            );
+            let line =
+                connection_line(mention.line, &mention.context, mention.at, mention.shown_at);
+            connected.add(key, line);
+        }
+    }
+
+    let mut connections: Vec<_> = connected
+        .groups
+        .into_iter()
+        .map(|((from, to, kind), lines)| Connection {
+            from: from.to_owned(),
+            kind,
+            lines,
+            to: to.to_owned(),
         })
-        .unwrap_or_default();
-    Graph {
-        dangling,
-        hubs,
-        incoming: mentions(path, links, notes, bare),
-        outgoing,
+        .collect();
+    connections.sort_by(|left, right| left.from.cmp(&right.from));
+    let missing = missing
+        .groups
+        .into_iter()
+        .map(|((from, name), lines)| MissingNote {
+            from: from.to_owned(),
+            lines,
+            name: name.to_owned(),
+        })
+        .collect();
+
+    NoteGraph {
+        connections,
+        missing,
+        notes: notes.to_vec(),
     }
 }
 
@@ -426,22 +404,31 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
-    fn bare_rows(value: &Value) -> Vec<index::BareMention> {
-        value
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| index::BareMention {
-                at: row["at"].as_u64().unwrap() as usize,
-                context: row["context"].as_str().unwrap().to_owned(),
-                line: row["line"].as_u64().unwrap() as usize,
-                path: row["path"].as_str().unwrap().to_owned(),
+    /// The notes connected with one another way, as the recorded cases list
+    /// them: each once, with the lines of its links and mentions together.
+    fn related(graph: &NoteGraph, near: impl Fn(&Connection) -> Option<&str>) -> Value {
+        let mut rows: Vec<(&str, Vec<&ConnectionLine>)> = Vec::new();
+        for connection in &graph.connections {
+            let Some(path) = near(connection) else {
+                continue;
+            };
+            match rows.iter_mut().find(|(known, _)| *known == path) {
+                Some((_, lines)) => lines.extend(&connection.lines),
+                None => rows.push((path, connection.lines.iter().collect())),
+            }
+        }
+        json!(rows
+            .into_iter()
+            .map(|(path, mut lines)| {
+                lines.sort_by_key(|line| line.line);
+                let note = graph.notes.iter().find(|note| note.path == path);
+                json!({ "lines": lines, "note": note })
             })
-            .collect()
+            .collect::<Vec<_>>())
     }
 
     #[test]
-    fn should_preserve_the_existing_graph_and_mention_contracts() {
+    fn should_preserve_the_recorded_links_and_mentions() {
         for source in [
             include_str!("../../../fixtures/graph-queries.json"),
             include_str!("../../../fixtures/links-queries.json"),
@@ -449,27 +436,39 @@ mod tests {
             let cases: Vec<Value> = serde_json::from_str(source).unwrap();
             for case in cases {
                 let args = &case["args"];
+                let path = args[0].as_str().unwrap();
+                let links: Vec<NoteLink> = serde_json::from_value(args[1].clone()).unwrap();
+                let notes: Vec<NoteMeta> = serde_json::from_value(args[2].clone()).unwrap();
+                let title = notes
+                    .iter()
+                    .find(|note| note.path == path)
+                    .map_or(String::new(), |note| note.title.clone());
+                let mentions: Vec<index::Mention> = args[3]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| index::Mention {
+                        at: row["at"].as_u64().unwrap() as usize,
+                        context: row["context"].as_str().unwrap().to_owned(),
+                        line: row["line"].as_u64().unwrap() as usize,
+                        path: row["path"].as_str().unwrap().to_owned(),
+                        shown_at: row["at"].as_u64().unwrap() as usize,
+                        title: &title,
+                    })
+                    .collect();
+                let part = graph(&notes, &links, &mentions).around(path);
+                let incoming = related(&part, |connection| {
+                    (connection.to == path).then_some(&connection.from)
+                });
                 let actual = match case["operation"].as_str().unwrap() {
-                    "graphOf" => json!(graph(
-                        args[0].as_str().unwrap(),
-                        &serde_json::from_value::<Vec<NoteLink>>(args[1].clone()).unwrap(),
-                        &serde_json::from_value::<Vec<NoteMeta>>(args[2].clone()).unwrap(),
-                        &bare_rows(&args[3])
-                    )),
-                    "mentionsOf" => json!(mentions(
-                        args[0].as_str().unwrap(),
-                        &serde_json::from_value::<Vec<NoteLink>>(args[1].clone()).unwrap(),
-                        &serde_json::from_value::<Vec<NoteMeta>>(args[2].clone()).unwrap(),
-                        &bare_rows(&args[3])
-                    )),
-                    "hubPill" => json!(hub_pill(
-                        &serde_json::from_value(args[0].clone()).unwrap(),
-                        &serde_json::from_value::<Vec<NoteMeta>>(args[1].clone()).unwrap()
-                    )),
-                    "hubRing" => json!(hub_ring(
-                        &serde_json::from_value(args[0].clone()).unwrap(),
-                        &serde_json::from_value::<Vec<NoteMeta>>(args[1].clone()).unwrap()
-                    )),
+                    "graphOf" => json!({
+                        "dangling": part.missing.iter().map(|missing| &missing.name).collect::<Vec<_>>(),
+                        "incoming": incoming,
+                        "outgoing": related(&part, |connection| {
+                            (connection.from == path).then_some(&connection.to)
+                        }),
+                    }),
+                    "mentionsOf" => incoming,
                     operation => panic!("unknown fixture operation: {operation}"),
                 };
                 assert_eq!(actual, case["expected"], "{case}");
@@ -503,6 +502,7 @@ mod tests {
                 kind: "wikilink".into(),
                 line: 1,
                 path: case["from"].as_str().unwrap().into(),
+                shown_at: 0,
                 target: case["target"].as_str().unwrap().into(),
             };
             assert_eq!(
@@ -525,11 +525,12 @@ mod tests {
             kind: "wikilink".into(),
             line: 1,
             path: "a.md".into(),
+            shown_at: 0,
             target: target.into(),
         };
 
-        let picture = graph(
-            "a.md",
+        let found = graph(
+            &[],
             &[
                 link("photo.png"),
                 link(" Cover.JPG "),
@@ -537,10 +538,16 @@ mod tests {
                 link("Nowhere"),
             ],
             &[],
-            &[],
         );
 
-        assert_eq!(picture.dangling, ["Nowhere"]);
+        assert_eq!(
+            found
+                .missing
+                .iter()
+                .map(|missing| missing.name.as_str())
+                .collect::<Vec<_>>(),
+            ["Nowhere"]
+        );
     }
 
     #[test]

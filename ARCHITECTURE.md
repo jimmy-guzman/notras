@@ -48,6 +48,8 @@ Save guarantees are platform-dependent. On macOS and Linux, supported filesystem
 
 Indexing failure cannot undo a committed file operation or hide its warning. Indexed reads cannot expose a partial scan or an unrecovered dirty index. Direct file reads must remain independent of index health. The shell's library owner coordinates foreground operations, scans, and event publication; the engine owns index state.
 
+The core answers how notes connect with one graph, and every surface that shows connections reads it. A link is written by a person, and a mention is a note's title found in another note's text, so the two stay separate connections. The index saves links as written and the text that mentions are found in. It cannot save a connection, since renaming another note would make it stale.
+
 Poisoned mutexes cannot expose potentially interrupted state. Blocking-task panics must retain their original payload when propagated; non-panic task failures belong to the command error boundary.
 
 The shell owns settings validation, the settings path, and the cached values in one application state. Loading settings never writes; only an absent file permits defaults. Unknown JSON keys survive updates.

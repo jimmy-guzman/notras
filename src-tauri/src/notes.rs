@@ -13,7 +13,7 @@ use notras_core::{
     Library, LinkTarget, MutationReceipt, MutationWarning, NoteFile, OpenKind, PathMutationReceipt,
     PendingOpen, SaveName, SaveOutcome,
 };
-use notras_core::{CountedTag, GraphResult, GraphTarget, NoteFilters, NoteMeta, NoteSearch};
+use notras_core::{CountedTag, NoteFilters, NoteGraph, NoteMeta, NoteSearch};
 
 pub(crate) async fn run_blocking<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
@@ -230,13 +230,14 @@ pub async fn search_notes<R: Runtime>(
 
 #[tauri::command]
 #[specta::specta]
-pub async fn read_graph<R: Runtime>(
+/// How one note connects: itself, its neighbors, and what joins them.
+pub async fn read_connections<R: Runtime>(
     app: AppHandle<R>,
-    target: GraphTarget,
-) -> Result<GraphResult, CommandError> {
+    path: String,
+) -> Result<NoteGraph, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        state.library.query(|view| view.read_graph(&target))
+        state.library.query(|view| Ok(view.graph()?.around(&path)))
     })
     .await
 }

@@ -19,6 +19,7 @@ import {
   registerTabHandles,
   registerTabSnapshot,
   restoreTabs,
+  restoredCaret,
 } from "@/lib/tabs/store";
 import type { TabSnapshot } from "@/lib/tabs/store";
 import {
@@ -176,40 +177,43 @@ describe("note panel tags", () => {
   });
 });
 
-/** One note linking here, as the native index reports it. */
-const BEE = {
-  lines: [{ at: 4, context: "see a", line: 1 }],
-  note: {
+/** A note's row in the native graph. */
+function noteAt(path: string, title: string) {
+  return {
     createdAt: 0,
-    folder: "",
-    path: "bee.md",
+    folder: path.includes("/") ? path.slice(0, path.indexOf("/")) : "",
+    path,
     pinned: false,
     snippet: null,
     tags: [],
-    title: "Bee",
+    title,
     updatedAt: 0,
-  },
-};
-
-interface GraphOfA {
-  incoming?: (typeof BEE)[];
-  mentionsError?: { kind: string; message: string } | null;
-  outgoing?: (typeof BEE)[];
+  };
 }
 
-/** The native graph of a.md, linked from and to the notes given. */
-function graphOfA({
-  incoming = [],
-  mentionsError = null,
-  outgoing = [],
-}: GraphOfA) {
+/** The native graph around a.md, connected as given with bee.md in it. */
+function graphOfA(
+  ...connections: [
+    from: string,
+    kind: "link" | "mention",
+    to: string,
+    context: string,
+  ][]
+) {
   return {
-    mentionsError,
-    picture: {
-      graph: { dangling: [], hubs: [], incoming, outgoing },
-      kind: "note",
-      note: { ...BEE.note, path: "a.md", title: "A" },
-    },
+    connections: connections.map(([from, kind, to, context]) => ({
+      from,
+      kind,
+      lines: [{ at: 0, context, line: 1 }],
+      to,
+    })),
+    missing: [],
+    notes: [
+      noteAt("a.md", "A"),
+      noteAt("ant.md", "Ant"),
+      noteAt("bee.md", "Bee"),
+      noteAt("work/bee.md", "Bee"),
+    ],
   };
 }
 
@@ -219,7 +223,7 @@ describe("note panel links", () => {
     showNotePanelTab("links");
     let reads = 0;
     mockIPC((command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         reads += 1;
 
         if (reads > 1) {
@@ -228,7 +232,7 @@ describe("note panel links", () => {
           });
         }
 
-        return graphOfA({ incoming: [BEE] });
+        return graphOfA(["bee.md", "link", "a.md", "see a"]);
       }
 
       throw new Error(`unexpected command: ${command}`);
@@ -250,7 +254,7 @@ describe("note panel links", () => {
     showNotePanelTab("links");
     let reads = 0;
     mockIPC((command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         reads += 1;
 
         if (reads === 1) {
@@ -259,7 +263,7 @@ describe("note panel links", () => {
           });
         }
 
-        return graphOfA({ incoming: [BEE] });
+        return graphOfA(["bee.md", "link", "a.md", "see a"]);
       }
 
       throw new Error(`unexpected command: ${command}`);
@@ -275,28 +279,42 @@ describe("note panel links", () => {
 
   it.each([
     {
-      incoming: [BEE],
-      label: "references this note",
-      outgoing: [],
+      connections: [["bee.md", "link", "a.md", "see a"]],
+      name: "Bee see a links to this note",
     },
     {
-      incoming: [],
-      label: "referenced by this note",
-      outgoing: [BEE],
+      connections: [["a.md", "link", "bee.md", "see bee"]],
+      name: "Bee see bee linked from this note",
     },
     {
-      incoming: [BEE],
-      label: "references both ways",
-      outgoing: [BEE],
+      connections: [
+        ["a.md", "link", "bee.md", "see bee"],
+        ["bee.md", "link", "a.md", "see a"],
+      ],
+      name: "Bee see a linked both ways",
     },
-  ])(
-    "should describe the direction as $label",
-    async ({ incoming, label, outgoing }) => {
+    {
+      connections: [
+        ["a.md", "link", "bee.md", "see bee"],
+        ["bee.md", "mention", "a.md", "a in passing"],
+      ],
+      name: "Bee see bee linked from this note",
+    },
+    {
+      connections: [["bee.md", "mention", "a.md", "a in passing"]],
+      name: "Bee a in passing mentions this note",
+    },
+  ] satisfies {
+    connections: Parameters<typeof graphOfA>;
+    name: string;
+  }[])(
+    "should give a note one row, as $name",
+    async ({ connections, name }) => {
       openNoteTab();
       showNotePanelTab("links");
       mockIPC((command) => {
-        if (command === "read_graph") {
-          return graphOfA({ incoming, outgoing });
+        if (command === "read_connections") {
+          return graphOfA(...connections);
         }
 
         throw new Error(`unexpected command: ${command}`);
@@ -307,42 +325,28 @@ describe("note panel links", () => {
         name: "links and mentions",
       });
 
-      const rows = await within(list).findAllByRole("button");
+      const row = within(list).getByRole("button");
 
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toHaveAccessibleName(`Bee see a ${label}`);
-      await user.hover(
-        screen.getByRole("button", { name: `Bee see a ${label}` })
-      );
+      expect(row).toHaveAccessibleName(name);
+      await user.hover(row);
       expect(
-        await screen.findByText(label, {
+        await screen.findByText(/^(?:link|mention)/u, {
           selector: '[data-slot="tooltip-content"]',
         })
       ).toBeVisible();
     }
   );
 
-  it("should keep incoming order and context before outgoing-only notes", async () => {
+  it("should list notes that only mention this one after every linked note", async () => {
     openNoteTab();
     showNotePanelTab("links");
     mockIPC((command) => {
-      if (command === "read_graph") {
-        return graphOfA({
-          incoming: [
-            BEE,
-            {
-              ...BEE,
-              note: { ...BEE.note, folder: "work", path: "work/bee.md" },
-            },
-          ],
-          outgoing: [
-            { ...BEE, note: { ...BEE.note, path: "ant.md", title: "Ant" } },
-            {
-              ...BEE,
-              lines: [{ at: 4, context: "see Bee from here", line: 2 }],
-            },
-          ],
-        });
+      if (command === "read_connections") {
+        return graphOfA(
+          ["a.md", "link", "ant.md", "see ant"],
+          ["bee.md", "mention", "a.md", "a in passing"],
+          ["work/bee.md", "link", "a.md", "see a"]
+        );
       }
 
       throw new Error(`unexpected command: ${command}`);
@@ -353,30 +357,27 @@ describe("note panel links", () => {
       name: "links and mentions",
     });
 
-    const rows = await within(list).findAllByRole("button");
+    const [first, second, third, ...rest] = within(list).getAllByRole("button");
 
-    expect(rows).toHaveLength(3);
-    expect(rows[0]).toHaveAccessibleName("Bee see a references both ways");
-    expect(rows[1]).toHaveAccessibleName("Bee work see a references this note");
-    expect(rows[2]).toHaveAccessibleName("Ant see a referenced by this note");
-    expect(screen.queryByText("see Bee from here")).not.toBeInTheDocument();
+    expect(first).toHaveAccessibleName("Bee work see a links to this note");
+    expect(second).toHaveAccessibleName("Ant see ant linked from this note");
+    expect(third).toHaveAccessibleName("Bee a in passing mentions this note");
+    expect(rest).toStrictEqual([]);
   });
 
-  it("should explain a focused row and open its note beside the current note", async () => {
+  it("should open a linked note beside the current one", async () => {
     openNoteTab();
     showNotePanelTab("links");
     mockIPC((command) => {
-      if (command === "read_graph") {
-        return graphOfA({ incoming: [BEE] });
+      if (command === "read_connections") {
+        return graphOfA(["a.md", "link", "bee.md", "see bee"]);
       }
 
       throw new Error(`unexpected command: ${command}`);
     });
     const { user } = mountPanel();
 
-    const row = await screen.findByRole("button", {
-      name: "Bee see a references this note",
-    });
+    const row = await screen.findByRole("button", { name: /^Bee/u });
 
     onTestFinished(() => {
       for (const tab of getTabState().tabs.filter(
@@ -387,11 +388,6 @@ describe("note panel links", () => {
     });
     await user.tab();
     expect(row).toHaveFocus();
-    expect(
-      await screen.findByText("references this note", {
-        selector: '[data-slot="tooltip-content"]',
-      })
-    ).toBeVisible();
     await user.keyboard("{Enter}");
 
     expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual([
@@ -400,12 +396,54 @@ describe("note panel links", () => {
     ]);
   });
 
+  it("should open a note at its line about this one", async () => {
+    openNoteTab();
+    showNotePanelTab("links");
+    mockIPC((command) => {
+      if (command === "read_connections") {
+        const graph = graphOfA(["bee.md", "link", "a.md", "two"]);
+
+        return {
+          ...graph,
+          connections: graph.connections.map((connection) => ({
+            ...connection,
+            lines: connection.lines.map((line) => ({ ...line, line: 2 })),
+          })),
+        };
+      }
+
+      if (command === "read_note") {
+        return { content: "one\ntwo\nthree", revision: "r", updatedAt: 0 };
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+    const { user } = mountPanel();
+
+    await user.click(await screen.findByRole("button", { name: /^Bee/u }));
+
+    onTestFinished(() => {
+      for (const tab of getTabState().tabs.filter(
+        (candidate) => candidate.id !== "a"
+      )) {
+        closeTab(tab.id);
+      }
+    });
+    await waitFor(() => {
+      expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual([
+        "a.md",
+        "bee.md",
+      ]);
+    });
+    expect(restoredCaret(getTabState().activeId)).toBe("one\ntwo".length);
+  });
+
   it("should wait for links without showing an empty result", () => {
     openNoteTab();
     showNotePanelTab("links");
     const graph = Promise.withResolvers<ReturnType<typeof graphOfA>>();
     mockIPC(async (command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         return await graph.promise;
       }
 
@@ -415,47 +453,6 @@ describe("note panel links", () => {
 
     expect(screen.getByText("loading links…")).toBeInTheDocument();
     expect(screen.queryByText("no links or mentions")).not.toBeInTheDocument();
-    expect(screen.queryByText("to this note")).not.toBeInTheDocument();
-    expect(screen.queryByText("from this note")).not.toBeInTheDocument();
-  });
-
-  it("should keep the references this note when the search for unlinked mentions fails", async () => {
-    openNoteTab();
-    showNotePanelTab("links");
-    let reads = 0;
-    mockIPC((command) => {
-      if (command === "read_graph") {
-        reads += 1;
-
-        return graphOfA({
-          incoming: [BEE],
-          mentionsError:
-            reads === 1
-              ? { kind: "failed", message: "the disk is busy" }
-              : null,
-        });
-      }
-
-      throw new Error(`unexpected command: ${command}`);
-    });
-    const { user } = mountPanel();
-    const to = screen.getByRole("complementary");
-
-    expect(
-      await within(to).findByRole("button", { name: /Bee/u })
-    ).toBeInTheDocument();
-    expect(await within(to).findByText("the disk is busy")).toBeInTheDocument();
-
-    await user.click(within(to).getByRole("button", { name: "retry" }));
-
-    await waitFor(() => {
-      expect(
-        within(to).queryByText("the disk is busy")
-      ).not.toBeInTheDocument();
-    });
-    expect(
-      within(to).getByRole("button", { name: /Bee/u })
-    ).toBeInTheDocument();
   });
 });
 
@@ -499,8 +496,8 @@ describe("note panel footer", () => {
     openNoteTab();
     showNotePanelTab("links");
     mockIPC((command) => {
-      if (command === "read_graph") {
-        return { mentionsError: null, picture: null };
+      if (command === "read_connections") {
+        return graphOfA();
       }
 
       throw new Error(`unexpected command: ${command}`);
@@ -538,7 +535,7 @@ describe("note panel footer", () => {
     const graph = Promise.withResolvers<ReturnType<typeof graphOfA>>();
 
     mockIPC(async (command) => {
-      if (command === "read_graph") {
+      if (command === "read_connections") {
         return await graph.promise;
       }
 
@@ -554,7 +551,7 @@ describe("note panel footer", () => {
       expect(screen.getByRole("complementary")).toHaveFocus();
     });
     act(() => {
-      graph.resolve(graphOfA({ incoming: [BEE] }));
+      graph.resolve(graphOfA(["bee.md", "link", "a.md", "see a"]));
     });
 
     await waitFor(() => {

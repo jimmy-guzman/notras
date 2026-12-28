@@ -7,6 +7,7 @@ import {
   FileTextIcon,
   Link2Icon,
   ListTreeIcon,
+  QuoteIcon,
   TagIcon,
   XIcon,
 } from "lucide-react";
@@ -25,8 +26,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { contextFrom } from "@/core/links";
-import type { Mention } from "@/core/links";
+import type { ConnectedNote } from "@/core/links";
 import { noteQueries } from "@/data/queries";
+import { openNoteAtLine } from "@/lib/open-note-at-line";
 import {
   changeNoteMetadata,
   getTabHandles,
@@ -46,27 +48,19 @@ import {
 import type { NotePanelTab } from "@/lib/ui/note-panel";
 import { useChordsByName } from "@/lib/ui/shortcuts";
 
-function describeDirection(incoming: boolean, outgoing: boolean) {
-  if (incoming) {
-    return outgoing
-      ? { Icon: ArrowLeftRightIcon, label: "references both ways" }
-      : { Icon: ArrowLeftIcon, label: "references this note" };
-  }
+const CONNECTIONS = {
+  both: { Icon: ArrowLeftRightIcon, label: "linked both ways" },
+  in: { Icon: ArrowLeftIcon, label: "links to this note" },
+  mention: { Icon: QuoteIcon, label: "mentions this note" },
+  out: { Icon: ArrowRightIcon, label: "linked from this note" },
+};
 
-  return { Icon: ArrowRightIcon, label: "referenced by this note" };
-}
-
-function LinkRow({
-  incoming,
-  mention,
-  outgoing,
-}: {
-  incoming: boolean;
-  mention: Mention;
-  outgoing: boolean;
-}) {
-  const { Icon, label } = describeDirection(incoming, outgoing);
-  const { lines, note } = mention;
+function ConnectedRow({
+  connection,
+  lines,
+  note,
+}: ConnectedNote & { connection: keyof typeof CONNECTIONS }) {
+  const { Icon, label } = CONNECTIONS[connection];
   const [first] = lines;
 
   return (
@@ -77,8 +71,13 @@ function LinkRow({
             <button
               className="hover:bg-muted dark:hover:bg-muted/50 flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-2"
               onClick={() => {
-                // Beside the note being read, so that note stays open.
-                openNote(note.path, true);
+                // Beside the note being read, so that note stays open. Its own
+                // links have their lines here, so there is none to go to there.
+                if (connection === "out") {
+                  openNote(note.path, true);
+                } else {
+                  void openNoteAtLine(note.path, first.line);
+                }
               }}
               type="button"
             >
@@ -104,29 +103,14 @@ function LinkRow({
   );
 }
 
-/** One row per related note, retaining incoming context for references in both directions. */
+/** One row per note: those that link here, those linked from here, then those that only name this one. */
 function Links({ path }: { path: string }) {
-  const graph = useQuery({
-    ...noteQueries.graph({ kind: "note", path }),
-    select: ({ mentionsError, picture }) => {
-      if (picture?.kind === "hub") {
-        throw new Error("The host answered a note's graph with a hub");
-      }
-
-      // No picture is a note the index does not hold, which links nowhere.
-      return {
-        incoming: picture?.incoming ?? [],
-        mentionsError,
-        outgoing: picture?.outgoing ?? [],
-      };
-    },
-  });
+  const related = useQuery(noteQueries.related(path));
 
   const holder = useRef<HTMLDivElement>(null);
-
   // Opened before the rows arrived, the panel took focus itself; the
   // first row takes it over once there is one.
-  const arrived = graph.data;
+  const arrived = related.data;
 
   useEffect(() => {
     const focused = document.activeElement;
@@ -136,64 +120,54 @@ function Links({ path }: { path: string }) {
       focused instanceof HTMLElement &&
       focused.dataset.notePanel !== undefined
     ) {
-      holder.current?.querySelector<HTMLElement>("li button")?.focus();
+      holder.current?.querySelector<HTMLElement>("button")?.focus();
     }
   }, [arrived]);
 
-  const { data } = graph;
-  const mentionsError = data?.mentionsError ?? null;
+  const { inbound = [], mentions = [], outbound = [] } = related.data ?? {};
+  const linkingHere = new Set(inbound.map(({ note }) => note.path));
+  const linkedFrom = new Set(outbound.map(({ note }) => note.path));
+
+  const linkedOnly = outbound.filter(({ note }) => !linkingHere.has(note.path));
+  const mentioning = mentions.filter(({ note }) => !linkedFrom.has(note.path));
 
   return (
     <div className="flex flex-col gap-4" ref={holder}>
-      {data === undefined ? null : (
+      {related.data === undefined ? null : (
         <ul aria-label="links and mentions" className="flex flex-col">
-          {data.incoming.map((mention) => (
-            <LinkRow
-              incoming
-              key={mention.note.path}
-              mention={mention}
-              outgoing={data.outgoing.some(
-                ({ note }) => note.path === mention.note.path
-              )}
+          {inbound.map(({ lines, note }) => (
+            <ConnectedRow
+              connection={linkedFrom.has(note.path) ? "both" : "in"}
+              key={note.path}
+              lines={lines}
+              note={note}
             />
           ))}
-          {data.outgoing.flatMap((mention) =>
-            data.incoming.some(({ note }) => note.path === mention.note.path)
-              ? []
-              : [
-                  <LinkRow
-                    incoming={false}
-                    key={mention.note.path}
-                    mention={mention}
-                    outgoing
-                  />,
-                ]
-          )}
+          {linkedOnly.map(({ lines, note }) => (
+            <ConnectedRow
+              connection="out"
+              key={note.path}
+              lines={lines}
+              note={note}
+            />
+          ))}
+          {mentioning.map(({ lines, note }) => (
+            <ConnectedRow
+              connection="mention"
+              key={note.path}
+              lines={lines}
+              note={note}
+            />
+          ))}
         </ul>
       )}
-      {data?.incoming.length === 0 &&
-      data.outgoing.length === 0 &&
-      mentionsError === null ? (
+      {related.data !== undefined &&
+      inbound.length + mentions.length + outbound.length === 0 ? (
         <p className="text-muted-foreground px-2 text-sm">
           no links or mentions
         </p>
       ) : null}
-      {mentionsError === null ? null : (
-        <div className="px-2 text-sm" role="alert">
-          <p>could not look for unlinked mentions</p>
-          <p className="text-muted-foreground">{reasonOf(mentionsError)}</p>
-          <Button
-            onClick={() => {
-              void graph.refetch();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </div>
-      )}
-      {graph.isPending ? (
+      {related.isPending ? (
         // Held back as the code and csv tabs hold theirs, so a read that
         // lands quickly never flashes the line.
         <output className="text-muted-foreground animate-in fade-in fill-mode-backwards block px-2 text-sm delay-300">
@@ -202,13 +176,13 @@ function Links({ path }: { path: string }) {
       ) : null}
       {/* Rows already loaded stay through a failed refresh, which the query
           cache reports on its own. */}
-      {graph.isLoadingError ? (
+      {related.isLoadingError ? (
         <div className="px-2 text-sm" role="alert">
           <p>could not load links</p>
-          <p className="text-muted-foreground">{reasonOf(graph.error)}</p>
+          <p className="text-muted-foreground">{reasonOf(related.error)}</p>
           <Button
             onClick={() => {
-              void graph.refetch();
+              void related.refetch();
             }}
             size="sm"
             variant="ghost"

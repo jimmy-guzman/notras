@@ -19,6 +19,7 @@ import { TabStrip } from "@/components/tabs/tab-strip";
 import { Toaster } from "@/components/ui/toast";
 import type { ConflictStash } from "@/data/conflict-stash";
 import { noteQueries, notesDirQuery, tabOpeningQuery } from "@/data/queries";
+import { openNoteAtLine } from "@/lib/open-note-at-line";
 import { flushPendingWrites } from "@/lib/pending-flush";
 import { readVisits, rememberNote } from "@/lib/recent-notes";
 import {
@@ -2142,6 +2143,41 @@ describe(NoteSession, () => {
     );
     expect(commands).toStrictEqual([]);
   });
+
+  it.each([
+    { sourceMode: false, view: "the note" },
+    { sourceMode: true, view: "markdown source" },
+  ])(
+    "should put the caret on a saved line below unsaved text in $view",
+    async ({ sourceMode }) => {
+      mockIPC(withDisk(() => null));
+      mountSession(
+        "---\ntags: [a]\n---\n# Log\n\n\n\nfirst\n\n- see Atlas\n- more"
+      );
+      const liveEditor = await editor();
+      act(() => {
+        liveEditor.commands.insertContentAt(0, "<p>added</p><p>text</p>", {
+          contentType: "html",
+        });
+      });
+
+      if (sourceMode) {
+        act(() => {
+          sessionHandles().setSource(true);
+        });
+        await editor();
+      }
+
+      await act(async () => {
+        await openNoteAtLine(tab.path, 10);
+      });
+
+      const { getBody, getCaret } = sessionHandles();
+
+      expect(getBody?.()).toContain("added\n\ntext");
+      expect(getBody?.()?.slice(0, getCaret())).toMatch(/\n- see Atlas$/u);
+    }
+  );
 
   it("should color code in an exported pdf", async () => {
     let printed: string | null | undefined;
