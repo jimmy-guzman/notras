@@ -208,6 +208,64 @@ describe("markdown paste", () => {
     }
   );
 
+  it.each([
+    ['<ol start=""><li>x</li><li>y</li></ol>', "1. x\n2. y"],
+    ['<ol start="x"><li>x</li></ol>', "1. x"],
+    ['<ol start="-1"><li>x</li></ol>', "1. x"],
+    ['<ol start="0"><li>x</li></ol>', "0. x"],
+    ['<ol start="5"><li>x</li><li>y</li></ol>', "5. x\n6. y"],
+    ['<ol start=" 5"><li>x</li></ol>', "5. x"],
+    ['<ol start="+5"><li>x</li></ol>', "5. x"],
+    ['<ol start="123456789"><li>x</li></ol>', "123456789. x"],
+    [
+      '<ol start="999999999"><li>x</li><li>y</li></ol>',
+      "999999999. x\n999999999. y",
+    ],
+    ['<ol start="0000000002"><li>x</li></ol>', "2. x"],
+    ['<ol start="0000000000"><li>x</li></ol>', "0. x"],
+    ['<ol start="1000000000"><li>x</li></ol>', "1. x"],
+    ['<ol start="01000000000"><li>x</li></ol>', "1. x"],
+    ['<ol type="a"><li>x</li></ol>', "1. x"],
+    ['<ol type="i" start="0"><li>x</li></ol>', "0. x"],
+    [
+      '<ol><li>one<ol style="list-style-type:lower-alpha"><li>sub</li></ol></li></ol>',
+      "1. one\n   1. sub",
+    ],
+  ])(
+    "should save a pasted ordered list with markers it can read back: %s",
+    (html, markdown) => {
+      editor = new Editor({
+        content: "",
+        extensions: createEditorExtensions({}),
+      });
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/html", html);
+      editor.view.dom.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData })
+      );
+
+      expect(serializeMarkdown(editor).trimEnd()).toBe(markdown);
+    }
+  );
+
+  it("should keep a heading whole when it takes pasted line separators", () => {
+    editor = new Editor({
+      content: "# h",
+      contentType: "markdown",
+      extensions: createEditorExtensions({}),
+    });
+
+    const clipboardData = new DataTransfer();
+
+    clipboardData.setData("text/plain", "one\u2028two\u2029three");
+    editor.commands.setTextSelection(2);
+    editor.view.dom.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData })
+    );
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("# hone two three");
+  });
+
   it.each([false, true])(
     "should recover local fragments from rendered HTML with native reading %s",
     async (native) => {

@@ -1,19 +1,89 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 07e48db7b776a4fb588331e3ec0021077e535fc5..acb8132569e500d98591216e56c095d96295b619 100644
+index 07e48db7b776a4fb588331e3ec0021077e535fc5..9d8b2ff4f5917b28ff7c234ee5c42b3305018fc9 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -260,8 +260,8 @@ function expelMarkWhitespace(nodes) {
+@@ -213,10 +213,14 @@ function collectMarkSpanTexts(nodes) {
+ 			Array.from(openRuns.keys()).forEach(flush);
+ 			return;
+ 		}
+-		const markTypes = new Set((node.marks || []).map((mark) => mark.type));
+-		Array.from(openRuns.keys()).filter((markType) => !markTypes.has(markType)).forEach(flush);
+-		markTypes.forEach((markType) => {
++		const marks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
++		Array.from(openRuns.entries()).filter(([markType, run]) => {
++			const mark = marks.get(markType);
++			return !mark || !(0, _tiptap_core.attrsEqual)(mark.attrs, run.attrs);
++		}).forEach(([markType]) => flush(markType));
++		marks.forEach((mark, markType) => {
+ 			const run = openRuns.get(markType) || {
++				attrs: mark.attrs,
+ 				indexes: [],
+ 				text: ""
+ 			};
+@@ -228,11 +232,39 @@ function collectMarkSpanTexts(nodes) {
+ 	Array.from(openRuns.keys()).forEach(flush);
+ 	return spanTexts;
+ }
++// src/utils/separateCodeSpans.ts
++function separateCodeSpans(pieces) {
++	let span = 0;
++	return pieces.map((piece, index) => {
++		const { node } = piece;
++		const marks = node.marks || [];
++		if (node.type !== "text" || !marks.some((mark) => mark.type === "code")) return piece;
++		const before = index > 0 ? pieces[index - 1].node : void 0;
++		if (!before || before.type !== "text" || !(0, _tiptap_core.marksEqual)(before.marks || [], marks)) span += 1;
++		return {
++			...piece,
++			node: {
++				...node,
++				marks: marks.map((mark) => mark.type === "code" ? {
++					...mark,
++					attrs: {
++						...mark.attrs,
++						span
++					}
++				} : mark)
++			}
++		};
++	});
++}
+ // src/utils/expelMarkWhitespace.ts
++function hasCodeMark(node) {
++	var _node$marks;
++	return ((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.some((mark) => mark.type === "code")) === true;
++}
+ function expelMarkWhitespace(nodes) {
+ 	const pieces = nodes.flatMap((node, index) => {
+ 		var _node$marks;
+-		if (node.type !== "text" || !((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.length) || !node.text) return [{
++		if (node.type !== "text" || !((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.length) || !node.text || hasCodeMark(node)) return [{
+ 			node,
+ 			index
+ 		}];
+@@ -260,8 +292,8 @@ function expelMarkWhitespace(nodes) {
  		for (const piece of orderedPieces) {
  			var _node$marks2, _node$text;
  			const { node } = piece;
 -			const marks = node.type === "text" ? (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [] : [];
 -			if (!marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
 +			const marks = (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [];
-+			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
++			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim()) || hasCodeMark(node)) {
  				continuing = marks;
  				continue;
  			}
-@@ -974,20 +974,18 @@ var MarkdownManager = class {
+@@ -592,8 +624,8 @@ var MarkdownManager = class {
+ 		const createTokenizerHelpers = this.createTokenizerHelpers.bind(this);
+ 		const createLexer = this.createLexer.bind(this);
+ 		let startCb;
+-		if (!start) startCb = (src) => {
+-			const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()));
++		if (!start) startCb = function(src) {
++			const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()));
+ 			if (result && result.raw) return src.indexOf(result.raw);
+ 			return -1;
+ 		};
+@@ -974,20 +1006,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -44,7 +114,25 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..acb8132569e500d98591216e56c095d9
  			};
  		});
  	}
-@@ -1307,29 +1305,26 @@ var MarkdownManager = class {
+@@ -1246,7 +1276,7 @@ var MarkdownManager = class {
+ 	*/
+ 	renderNodesWithMarkBoundaries(nodes, parentNode, separator = "", level = 0) {
+ 		const result = /* @__PURE__ */ new Map();
+-		const pieces = expelMarkWhitespace(nodes);
++		const pieces = separateCodeSpans(expelMarkWhitespace(nodes));
+ 		const activeMarks = /* @__PURE__ */ new Map();
+ 		const reopenWithHtmlOnNextOpen = /* @__PURE__ */ new Set();
+ 		const markOpeningModes = /* @__PURE__ */ new Map();
+@@ -1274,7 +1304,7 @@ var MarkdownManager = class {
+ 						markOpeningModes.delete(markType);
+ 					}
+ 				});
+-				const leadingWhitespace = marksToOpen.length > 0 ? (_textContent$match$ = (_textContent$match = textContent.match(/^\s+/)) === null || _textContent$match === void 0 ? void 0 : _textContent$match[0]) !== null && _textContent$match$ !== void 0 ? _textContent$match$ : "" : "";
++				const leadingWhitespace = marksToOpen.length > 0 && !currentMarks.has("code") ? (_textContent$match$ = (_textContent$match = textContent.match(/^\s+/)) === null || _textContent$match === void 0 ? void 0 : _textContent$match[0]) !== null && _textContent$match$ !== void 0 ? _textContent$match$ : "" : "";
+ 				textContent = textContent.slice(leadingWhitespace.length);
+ 				marksToOpen.forEach(({ type, mark }) => {
+ 					var _markSpanTexts$i2;
+@@ -1307,29 +1337,26 @@ var MarkdownManager = class {
  				});
  				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
@@ -92,7 +180,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..acb8132569e500d98591216e56c095d9
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1394,6 +1389,14 @@ var MarkdownManager = class {
+@@ -1394,6 +1421,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -108,21 +196,91 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..acb8132569e500d98591216e56c095d9
  	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/dist/index.js b/dist/index.js
-index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..3017db8bdb00c3a11159fe566221861e1dd955cd 100644
+index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..c93857613078f295c92ca2b30bda7f9af8ce39d0 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -259,8 +259,8 @@ function expelMarkWhitespace(nodes) {
+@@ -212,10 +212,14 @@ function collectMarkSpanTexts(nodes) {
+ 			Array.from(openRuns.keys()).forEach(flush);
+ 			return;
+ 		}
+-		const markTypes = new Set((node.marks || []).map((mark) => mark.type));
+-		Array.from(openRuns.keys()).filter((markType) => !markTypes.has(markType)).forEach(flush);
+-		markTypes.forEach((markType) => {
++		const marks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
++		Array.from(openRuns.entries()).filter(([markType, run]) => {
++			const mark = marks.get(markType);
++			return !mark || !attrsEqual(mark.attrs, run.attrs);
++		}).forEach(([markType]) => flush(markType));
++		marks.forEach((mark, markType) => {
+ 			const run = openRuns.get(markType) || {
++				attrs: mark.attrs,
+ 				indexes: [],
+ 				text: ""
+ 			};
+@@ -227,11 +231,39 @@ function collectMarkSpanTexts(nodes) {
+ 	Array.from(openRuns.keys()).forEach(flush);
+ 	return spanTexts;
+ }
++// src/utils/separateCodeSpans.ts
++function separateCodeSpans(pieces) {
++	let span = 0;
++	return pieces.map((piece, index) => {
++		const { node } = piece;
++		const marks = node.marks || [];
++		if (node.type !== "text" || !marks.some((mark) => mark.type === "code")) return piece;
++		const before = index > 0 ? pieces[index - 1].node : void 0;
++		if (!before || before.type !== "text" || !marksEqual(before.marks || [], marks)) span += 1;
++		return {
++			...piece,
++			node: {
++				...node,
++				marks: marks.map((mark) => mark.type === "code" ? {
++					...mark,
++					attrs: {
++						...mark.attrs,
++						span
++					}
++				} : mark)
++			}
++		};
++	});
++}
+ // src/utils/expelMarkWhitespace.ts
++function hasCodeMark(node) {
++	var _node$marks;
++	return ((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.some((mark) => mark.type === "code")) === true;
++}
+ function expelMarkWhitespace(nodes) {
+ 	const pieces = nodes.flatMap((node, index) => {
+ 		var _node$marks;
+-		if (node.type !== "text" || !((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.length) || !node.text) return [{
++		if (node.type !== "text" || !((_node$marks = node.marks) === null || _node$marks === void 0 ? void 0 : _node$marks.length) || !node.text || hasCodeMark(node)) return [{
+ 			node,
+ 			index
+ 		}];
+@@ -259,8 +291,8 @@ function expelMarkWhitespace(nodes) {
  		for (const piece of orderedPieces) {
  			var _node$marks2, _node$text;
  			const { node } = piece;
 -			const marks = node.type === "text" ? (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [] : [];
 -			if (!marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
 +			const marks = (_node$marks2 = node.marks) !== null && _node$marks2 !== void 0 ? _node$marks2 : [];
-+			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim())) {
++			if (node.type !== "text" || !marks.length || ((_node$text = node.text) === null || _node$text === void 0 ? void 0 : _node$text.trim()) || hasCodeMark(node)) {
  				continuing = marks;
  				continue;
  			}
-@@ -973,20 +973,18 @@ var MarkdownManager = class {
+@@ -591,8 +623,8 @@ var MarkdownManager = class {
+ 		const createTokenizerHelpers = this.createTokenizerHelpers.bind(this);
+ 		const createLexer = this.createLexer.bind(this);
+ 		let startCb;
+-		if (!start) startCb = (src) => {
+-			const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()));
++		if (!start) startCb = function(src) {
++			const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()));
+ 			if (result && result.raw) return src.indexOf(result.raw);
+ 			return -1;
+ 		};
+@@ -973,20 +1005,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -153,7 +311,25 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..3017db8bdb00c3a11159fe566221861e
  			};
  		});
  	}
-@@ -1306,29 +1304,26 @@ var MarkdownManager = class {
+@@ -1245,7 +1275,7 @@ var MarkdownManager = class {
+ 	*/
+ 	renderNodesWithMarkBoundaries(nodes, parentNode, separator = "", level = 0) {
+ 		const result = /* @__PURE__ */ new Map();
+-		const pieces = expelMarkWhitespace(nodes);
++		const pieces = separateCodeSpans(expelMarkWhitespace(nodes));
+ 		const activeMarks = /* @__PURE__ */ new Map();
+ 		const reopenWithHtmlOnNextOpen = /* @__PURE__ */ new Set();
+ 		const markOpeningModes = /* @__PURE__ */ new Map();
+@@ -1273,7 +1303,7 @@ var MarkdownManager = class {
+ 						markOpeningModes.delete(markType);
+ 					}
+ 				});
+-				const leadingWhitespace = marksToOpen.length > 0 ? (_textContent$match$ = (_textContent$match = textContent.match(/^\s+/)) === null || _textContent$match === void 0 ? void 0 : _textContent$match[0]) !== null && _textContent$match$ !== void 0 ? _textContent$match$ : "" : "";
++				const leadingWhitespace = marksToOpen.length > 0 && !currentMarks.has("code") ? (_textContent$match$ = (_textContent$match = textContent.match(/^\s+/)) === null || _textContent$match === void 0 ? void 0 : _textContent$match[0]) !== null && _textContent$match$ !== void 0 ? _textContent$match$ : "" : "";
+ 				textContent = textContent.slice(leadingWhitespace.length);
+ 				marksToOpen.forEach(({ type, mark }) => {
+ 					var _markSpanTexts$i2;
+@@ -1306,29 +1336,26 @@ var MarkdownManager = class {
  				});
  				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
@@ -201,7 +377,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..3017db8bdb00c3a11159fe566221861e
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1393,6 +1388,14 @@ var MarkdownManager = class {
+@@ -1393,6 +1420,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -217,10 +393,10 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..3017db8bdb00c3a11159fe566221861e
  	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/src/MarkdownManager.ts b/src/MarkdownManager.ts
-index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13188a0870 100644
+index 09b28dde480edf9a8309adcce7f665cfab324e05..cdc708c515ce0f2d751da63f9b559ffbb59182f9 100644
 --- a/src/MarkdownManager.ts
 +++ b/src/MarkdownManager.ts
-@@ -25,13 +25,11 @@ import type { Lexer, Token, TokenizerExtension, TokenizerThis, marked } from 'ma
+@@ -25,17 +25,16 @@ import type { Lexer, Token, TokenizerExtension, TokenizerThis, marked } from 'ma
  
  import { createMarkedInstance } from './createMarkedInstance.js'
  import {
@@ -234,7 +410,29 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13
    wrapInMarkdownBlock,
  } from './utils.js'
  import { collectMarkSpanTexts } from './utils/collectMarkSpanTexts.js'
-@@ -891,20 +889,20 @@ export class MarkdownManager {
+ import { expelMarkWhitespace } from './utils/expelMarkWhitespace.js'
++import { separateCodeSpans } from './utils/separateCodeSpans.js'
+ import { htmlContainsUnrecognizedTag } from './utils/htmlTagDetection.js'
+ 
+ export class MarkdownManager {
+@@ -268,12 +267,13 @@ export class MarkdownManager {
+     const createTokenizerHelpers = this.createTokenizerHelpers.bind(this)
+     const createLexer = this.createLexer.bind(this)
+ 
+-    let startCb: (src: string) => number
++    let startCb: (this: TokenizerThis, src: string) => number
+ 
+     if (!start) {
+-      startCb = (src: string) => {
++      startCb = function (src) {
+         // For other tokenizers, try to find a match and return its position
+-        const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()))
++        // A new lexer takes over marked's shared tokenizer, so probe with the running one
++        const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()))
+         if (result && result.raw) {
+           const index = src.indexOf(result.raw)
+           return index
+@@ -891,20 +891,20 @@ export class MarkdownManager {
     */
    private applyMarkToContent(markType: string, content: JSONContent[], attrs?: any): JSONContent[] {
      return content.map(node => {
@@ -262,7 +460,29 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13
        }
      })
    } /**
-@@ -1465,53 +1463,66 @@ export class MarkdownManager {
+@@ -1321,7 +1321,7 @@ export class MarkdownManager {
+     level = 0,
+   ): string {
+     const result = new Map<number, string>()
+-    const pieces = expelMarkWhitespace(nodes)
++    const pieces = separateCodeSpans(expelMarkWhitespace(nodes))
+     const activeMarks: Map<string, any> = new Map()
+     const reopenWithHtmlOnNextOpen = new Set<string>()
+     const markOpeningModes = new Map<string, 'markdown' | 'html'>()
+@@ -1385,8 +1385,11 @@ export class MarkdownManager {
+         }
+ 
+         // An overlap can reopen a continuing mark at the start of a whitespace piece.
++        // A code span's spaces are its content and stay inside it.
+         const leadingWhitespace =
+-          marksToOpen.length > 0 ? (textContent.match(/^\s+/)?.[0] ?? '') : ''
++          marksToOpen.length > 0 && !currentMarks.has('code')
++            ? (textContent.match(/^\s+/)?.[0] ?? '')
++            : ''
+         textContent = textContent.slice(leadingWhitespace.length)
+ 
+         marksToOpen.forEach(({ type, mark }) => {
+@@ -1465,53 +1468,66 @@ export class MarkdownManager {
  
          result.set(index, (result.get(index) ?? '') + leadingWhitespace + textContent)
        } else {
@@ -372,7 +592,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13
  
          result.set(index, beforeMarkdown + nodeContent + afterMarkdown)
        }
-@@ -1547,6 +1558,30 @@ export class MarkdownManager {
+@@ -1547,6 +1563,30 @@ export class MarkdownManager {
      return markdown
    }
  
@@ -403,11 +623,68 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13
    /**
     * Get the opening markdown syntax for a mark type.
     */
+diff --git a/src/utils/collectMarkSpanTexts.ts b/src/utils/collectMarkSpanTexts.ts
+index eb7392d9ab3c7c472691c2628965fc45f8434efa..729bb12c0a32d12eb3e79c3437d1beca3dc13513 100644
+--- a/src/utils/collectMarkSpanTexts.ts
++++ b/src/utils/collectMarkSpanTexts.ts
+@@ -1,9 +1,12 @@
+-import type { JSONContent } from '@tiptap/core'
++import { type JSONContent, attrsEqual } from '@tiptap/core'
+ 
+ // Gives each node the full text of its mark run, so a delimiter can fit the whole span
+ export function collectMarkSpanTexts(nodes: JSONContent[]): Map<string, string>[] {
+   const spanTexts: Map<string, string>[] = nodes.map(() => new Map())
+-  const openRuns = new Map<string, { indexes: number[]; text: string }>()
++  const openRuns = new Map<
++    string,
++    { attrs: JSONContent['attrs']; indexes: number[]; text: string }
++  >()
+ 
+   const flush = (markType: string) => {
+     const run = openRuns.get(markType)
+@@ -20,14 +23,18 @@ export function collectMarkSpanTexts(nodes: JSONContent[]): Map<string, string>[
+       return
+     }
+ 
+-    const markTypes = new Set((node.marks || []).map(mark => mark.type))
++    const marks = new Map((node.marks || []).map(mark => [mark.type, mark]))
+ 
+-    Array.from(openRuns.keys())
+-      .filter(markType => !markTypes.has(markType))
+-      .forEach(flush)
++    // A mark with other attributes is a new run, as it is for the serializer
++    Array.from(openRuns.entries())
++      .filter(([markType, run]) => {
++        const mark = marks.get(markType)
++        return !mark || !attrsEqual(mark.attrs, run.attrs)
++      })
++      .forEach(([markType]) => flush(markType))
+ 
+-    markTypes.forEach(markType => {
+-      const run = openRuns.get(markType) || { indexes: [], text: '' }
++    marks.forEach((mark, markType) => {
++      const run = openRuns.get(markType) || { attrs: mark.attrs, indexes: [], text: '' }
+       run.indexes.push(index)
+       run.text += node.text || ''
+       openRuns.set(markType, run)
 diff --git a/src/utils/expelMarkWhitespace.ts b/src/utils/expelMarkWhitespace.ts
-index 0b0a8188c84c0dcb65ddebf471fe24fd5e09abe0..bbb396b24d4a42af8e2957a89a6423c3700cc597 100644
+index 0b0a8188c84c0dcb65ddebf471fe24fd5e09abe0..fc442a1aa31cabf98ac3e3a69dbe94ed6528c7fd 100644
 --- a/src/utils/expelMarkWhitespace.ts
 +++ b/src/utils/expelMarkWhitespace.ts
-@@ -24,8 +24,9 @@ export function expelMarkWhitespace(nodes: JSONContent[]) {
+@@ -1,8 +1,11 @@
+ import { type JSONContent, attrsEqual } from '@tiptap/core'
+ 
++// A code span's spaces are its content, so they stay inside it with their marks
++const hasCodeMark = (node: JSONContent) => node.marks?.some(mark => mark.type === 'code') === true
++
+ export function expelMarkWhitespace(nodes: JSONContent[]) {
+   const pieces = nodes.flatMap((node, index) => {
+-    if (node.type !== 'text' || !node.marks?.length || !node.text) {
++    if (node.type !== 'text' || !node.marks?.length || !node.text || hasCodeMark(node)) {
+       return [{ node, index }]
+     }
+ 
+@@ -24,8 +27,9 @@ export function expelMarkWhitespace(nodes: JSONContent[]) {
  
      for (const piece of orderedPieces) {
        const { node } = piece
@@ -415,7 +692,45 @@ index 0b0a8188c84c0dcb65ddebf471fe24fd5e09abe0..bbb396b24d4a42af8e2957a89a6423c3
 -      if (!marks.length || node.text?.trim()) {
 +      const marks = node.marks ?? []
 +      // An inline node keeps its own marks, so they continue across the space beside it
-+      if (node.type !== 'text' || !marks.length || node.text?.trim()) {
++      if (node.type !== 'text' || !marks.length || node.text?.trim() || hasCodeMark(node)) {
          continuing = marks
          continue
        }
+diff --git a/src/utils/separateCodeSpans.ts b/src/utils/separateCodeSpans.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e632dc30e768eb3a4ce006d0a40cf30d12dbbdd1
+--- /dev/null
++++ b/src/utils/separateCodeSpans.ts
+@@ -0,0 +1,32 @@
++import { type JSONContent, marksEqual } from '@tiptap/core'
++
++// A code span cannot hold another mark's syntax, so it ends wherever the marks
++// around it change. The serializer reopens a mark whose attributes differ.
++export function separateCodeSpans<Piece extends { node: JSONContent }>(pieces: Piece[]): Piece[] {
++  let span = 0
++
++  return pieces.map((piece, index) => {
++    const { node } = piece
++    const marks = node.marks ?? []
++
++    if (node.type !== 'text' || !marks.some(mark => mark.type === 'code')) {
++      return piece
++    }
++
++    const before = pieces[index - 1]?.node
++
++    if (before?.type !== 'text' || !marksEqual(before.marks ?? [], marks)) {
++      span += 1
++    }
++
++    return {
++      ...piece,
++      node: {
++        ...node,
++        marks: marks.map(mark =>
++          mark.type === 'code' ? { ...mark, attrs: { ...mark.attrs, span } } : mark,
++        ),
++      },
++    }
++  })
++}
