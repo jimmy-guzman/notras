@@ -38,6 +38,8 @@ const sameFolderImports = globSync("src/**/", {
 });
 
 export default defineConfig({
+  // oxlint does not inherit env through extends, and no-eval and no-implied-eval need it to know window.
+  env: core.env,
   extends: [
     core,
     react,
@@ -57,18 +59,19 @@ export default defineConfig({
     ".claude/skills",
     "assets",
   ],
-  // Dependency analyzers read plugin packages off the root config only, so the preset's entry is restated here.
-  jsPlugins: [
-    ...(jsPlugins.jsPlugins ?? []),
-    ...(landmines.jsPlugins ?? []),
-    ...(shadcn.jsPlugins ?? []),
-  ],
-  options: { typeAware: true },
+  options: { reportUnusedDisableDirectives: "error", typeAware: true },
   overrides: [
     ...sameFolderImports,
     {
       files: ["src/**"],
       rules: { "import/no-relative-parent-imports": "error" },
+    },
+    {
+      files: ["smoke/**"],
+      rules: {
+        // Launching, quitting and relaunching the built app is what these specs check.
+        "landmines/no-cold-start-in-test": "off",
+      },
     },
     {
       files: ["**/*.spec.{ts,tsx}"],
@@ -90,11 +93,11 @@ export default defineConfig({
   rules: {
     "func-style": ["error", "declaration", { allowArrowFunctions: true }],
     // AGENTS.md names tests *.spec.ts.
-    "landmines-structure/test-file-names": "off",
+    "landmines/test-file-names": "off",
     // AGENTS.md keeps a comment that carries a why.
-    "landmines-style/no-comments": "off",
+    "landmines/no-comments": "off",
     // Each entry is a wait no signal can replace: the smoke run waits on the built app's own clock, and a paste queued behind an IME composition waits on a listener a test cannot see.
-    "landmines-testing/no-fixed-sleep": [
+    "landmines/no-fixed-sleep": [
       "error",
       {
         allow: {
@@ -104,7 +107,7 @@ export default defineConfig({
       },
     ],
     // The entry bounds real work: a launch of the built app.
-    "landmines-testing/no-flake-masking": [
+    "landmines/no-flake-masking": [
       "error",
       {
         allow: {
@@ -113,9 +116,9 @@ export default defineConfig({
       },
     ],
     // The rule names mockIPC, the IPC seam ARCHITECTURE.md tests the frontend at, and takes no option to exempt it.
-    "landmines-testing/no-test-doubles": "off",
+    "landmines/no-test-doubles": "off",
     // AGENTS.md keeps return types on exported functions as their contract.
-    "landmines-types/no-explicit-return-types": "off",
+    "landmines/no-explicit-return-types": "off",
     // AGENTS.md lets a TODO mark a known gap, and the rule cannot tell one from finished work.
     // TODO: turn back on once oxlint ships unicorn/expiring-todo-comments, which checks a TODO's stated condition, or once src has no TODOs.
     "no-warning-comments": "off",

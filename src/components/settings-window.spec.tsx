@@ -62,6 +62,7 @@ describe(SettingsWindow, () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("/notes")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "change…" }));
 
     expect(
@@ -665,6 +666,7 @@ describe(SettingsWindow, () => {
     expect(
       await screen.findByText("could not change appearance")
     ).toBeInTheDocument();
+
     await waitFor(() => {
       expect(saved).toBe("light");
     });
@@ -744,10 +746,12 @@ describe(SettingsWindow, () => {
         { appearance: "light" },
       ]);
     });
+
     expect(screen.getByRole("button", { name: "light" })).toHaveAttribute(
       "aria-pressed",
       "true"
     );
+
     lightSave.resolve(null);
   });
 
@@ -893,6 +897,7 @@ describe(SettingsWindow, () => {
     await user.keyboard("{ArrowUp}");
 
     expect(saved).toStrictEqual([{ theme: "catppuccin" }]);
+
     await waitFor(() => {
       expect(screen.getByRole("radio", { name: "catppuccin" })).toHaveAttribute(
         "aria-checked",
@@ -1058,14 +1063,17 @@ describe(SettingsWindow, () => {
         { theme: "catppuccin" },
       ]);
     });
+
     expect(screen.getByRole("radio", { name: "default" })).toHaveAttribute(
       "aria-checked",
       "true"
     );
-    laterSave.resolve(null);
-    await waitFor(() => {
-      expect(calls).toHaveLength(3);
+
+    await act(async () => {
+      laterSave.resolve(null);
     });
+
+    expect(calls).toHaveLength(3);
   });
 
   it("should show a theme another window saved", async () => {
@@ -1216,6 +1224,7 @@ describe(SettingsWindow, () => {
     expect(
       screen.getByRole("switch", { name: "launch at login" })
     ).toHaveAccessibleDescription("Start notras when you log in.");
+
     await user.keyboard("{ArrowDown}");
 
     expect(screen.getByRole("tab", { name: "appearance" })).toHaveAttribute(
@@ -1256,6 +1265,7 @@ describe(SettingsWindow, () => {
     const user = userEvent.setup();
 
     expect(screen.getByRole("tab", { name: "general" })).toHaveFocus();
+
     await user.tab();
 
     expect(screen.getByRole("button", { name: "change…" })).toHaveFocus();
@@ -1821,6 +1831,7 @@ describe(SettingsWindow, () => {
     });
 
     expect(await screen.findByText("/new")).toBeInTheDocument();
+
     await waitFor(() => {
       expect(
         screen.queryByText("could not read the notes folder")
@@ -2256,11 +2267,14 @@ describe(SettingsWindow, () => {
     await waitFor(() => {
       expect(change).toBeEnabled();
     });
+
     expect(change).toHaveAccessibleDescription("Ctrl+W");
 
     await user.click(change);
+
     expect(change).toHaveAccessibleName("press a chord for close tab");
     expect(change).toHaveTextContent("press a chord…");
+
     await user.keyboard("{Control>}{Shift>}j{/Shift}{/Control}");
 
     await waitFor(() => {
@@ -2268,6 +2282,7 @@ describe(SettingsWindow, () => {
         { shortcuts: { "close tab": "Mod+Shift+J" } },
       ]);
     });
+
     expect(change).not.toHaveTextContent("press a chord…");
 
     await user.click(
@@ -2280,6 +2295,7 @@ describe(SettingsWindow, () => {
         { shortcuts: {} },
       ]);
     });
+
     expect(
       screen.queryByRole("button", { name: "reset close tab" })
     ).not.toBeInTheDocument();
@@ -2344,6 +2360,7 @@ describe(SettingsWindow, () => {
     expect(await within(row).findByRole("alert")).toHaveTextContent(
       "The system refused this shortcut"
     );
+
     await waitFor(() => {
       expect(
         screen.queryByRole("button", { name: "reset quick capture" })
@@ -2405,9 +2422,8 @@ describe(SettingsWindow, () => {
     });
     await user.click(newNote);
     await user.keyboard("{Control>}{Alt>}n{/Alt}{/Control}");
-    await waitFor(() => {
-      expect(saved).toHaveLength(1);
-    });
+
+    expect(saved).toHaveLength(1);
 
     const closeTab = screen.getByRole("button", { name: "change close tab" });
 
@@ -2416,9 +2432,8 @@ describe(SettingsWindow, () => {
     });
     await user.click(closeTab);
     await user.keyboard("{Control>}n{/Control}");
-    await waitFor(() => {
-      expect(saved).toHaveLength(2);
-    });
+
+    expect(saved).toHaveLength(2);
 
     const reset = await screen.findByRole("button", { name: "reset new note" });
 
@@ -2442,16 +2457,15 @@ describe(SettingsWindow, () => {
     ]);
 
     await user.click(screen.getByRole("button", { name: "reset close tab" }));
-    await waitFor(() => {
-      expect(saved).toHaveLength(3);
-    });
+
+    expect(saved).toHaveLength(3);
+
     await waitFor(() => {
       expect(reset).toBeEnabled();
     });
     await user.click(reset);
-    await waitFor(() => {
-      expect(saved).toHaveLength(4);
-    });
+
+    expect(saved).toHaveLength(4);
 
     expect(within(row).queryByRole("alert")).not.toBeInTheDocument();
   });

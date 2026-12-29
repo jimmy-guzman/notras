@@ -144,9 +144,12 @@ describe("layout", () => {
     screen.getByText("classify failed");
     await user.click(screen.getByRole("button", { name: "try again" }));
     await screen.findByText("could not load the workspace");
+
     expect(classifications).toBe(2);
+
     await user.click(screen.getByRole("button", { name: "try again" }));
     await screen.findByRole("tab", { name: "Chosen" });
+
     expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual([
       "chosen.md",
     ]);
@@ -232,6 +235,7 @@ describe("layout", () => {
     );
 
     expect(await screen.findByText("first")).toBeInTheDocument();
+
     // The opening read, then the buffer's own read once its editor attaches.
     await waitFor(() => {
       expect(reads).toBe(2);
@@ -454,6 +458,7 @@ describe("layout", () => {
     expect(await screen.findByText("Available document")).toBeInTheDocument();
     // Only the showing tab mounts, so nothing has read the note yet.
     expect(noteReads).toHaveLength(0);
+
     await user.keyboard("typed ");
     await emit("notes-dir-chosen", { path: "/new", request: "r1" });
 
@@ -463,20 +468,24 @@ describe("layout", () => {
         { id: "left", kind: "external", path: "/notes/left.md" },
       ]);
     });
+
     expect(folderRequests).toStrictEqual([
       { openPaths: [path, "/notes/left.md"], path: "/new" },
     ]);
+
     await waitFor(() => {
       expect(answers).toStrictEqual([
         { outcome: "started", request: "r1" },
         { outcome: "done", request: "r1" },
       ]);
     });
+
     // The edit landed where the tab was, before the folder moved under it.
     expect(calls.indexOf("write_external")).toBeGreaterThan(-1);
     expect(calls.indexOf("write_external")).toBeLessThan(
       calls.indexOf("set_notes_dir")
     );
+
     // The showing tab remounted as a note and read from the library.
     await waitFor(() => {
       expect(noteReads).toContain("chosen.md");
@@ -486,6 +495,7 @@ describe("layout", () => {
     await waitFor(() => {
       expect(externalReads).toContain("/notes/left.md");
     });
+
     expect(await screen.findByText("Left behind")).toBeInTheDocument();
     expect(
       await screen.findByRole("tab", { name: "Chosen" })
@@ -560,6 +570,7 @@ describe("layout", () => {
         },
       ]);
     });
+
     expect(calls).not.toContain("set_notes_dir");
   });
 
@@ -633,6 +644,7 @@ describe("layout", () => {
 
     // The palette lists paths in the folder being replaced.
     await user.keyboard("{Control>}p{/Control}");
+
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 
     installed.resolve(null);
@@ -643,6 +655,7 @@ describe("layout", () => {
         { outcome: "done", request: "r1" },
       ]);
     });
+
     expect(browse?.closest("[inert]")).toBeNull();
   });
 
@@ -995,6 +1008,7 @@ describe("layout", () => {
       await screen.findByRole("cell", { name: "first" })
     ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "data.csv" })).toBeInTheDocument();
+
     onDisk = [["Lima", "changed elsewhere"]];
     await wake();
 
@@ -1101,6 +1115,7 @@ describe("layout", () => {
     expect(
       screen.getByRole("tab", { name: "config.json" })
     ).toBeInTheDocument();
+
     onDisk = '{ "changed": "elsewhere" }';
     await wake();
 
@@ -1230,6 +1245,7 @@ describe("layout", () => {
         })
       );
     });
+
     expect(document.documentElement).not.toHaveAttribute("data-fullscreen");
   });
 
@@ -1325,9 +1341,12 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("body of first.md")).toBeInTheDocument();
+
     await user.keyboard("typed ");
     await user.click(screen.getByRole("tab", { name: /second/iu }));
+
     expect(await screen.findByText("body of second.md")).toBeInTheDocument();
+
     await user.keyboard("typed ");
 
     // Neither 800ms debounce has run, so only the blur can write them.
@@ -1442,6 +1461,7 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await user.keyboard("{Control>}p{/Control}");
     await user.type(await screen.findByRole("combobox"), "atl");
     await user.click(await screen.findByRole("option", { name: /Found/u }));
@@ -1453,6 +1473,7 @@ describe("layout", () => {
       screen.queryByRole("textbox", { name: "find text" })
     ).not.toBeInTheDocument();
     expect(document.querySelector(".note-find-open")).toBeNull();
+
     await waitFor(() => {
       expect(document.activeElement).toHaveClass("ProseMirror");
     });
@@ -1472,9 +1493,11 @@ describe("layout", () => {
 
     expect(caret.isCollapsed).toBeTruthy();
     expect(paragraph.textContent).toBe("An atlas entry");
+
     const before = document.createRange();
     before.setStart(paragraph, 0);
     before.setEnd(anchor, caret.anchorOffset);
+
     expect(before.toString()).toBe("An ");
 
     await user.keyboard("{Control>}\\{/Control}");
@@ -1483,6 +1506,7 @@ describe("layout", () => {
     await waitFor(() => {
       expect(document.querySelector(".ProseMirror")).toHaveFocus();
     });
+
     expect(document.querySelector(".note-find-match")).not.toBeNull();
 
     await user.keyboard("{Control>}e{/Control}");
@@ -1491,6 +1515,7 @@ describe("layout", () => {
         document.querySelector("[data-source-editor] .ProseMirror")
       ).toHaveFocus();
     });
+
     expect(
       screen.queryByRole("textbox", { name: "find text" })
     ).not.toBeInTheDocument();
@@ -1499,6 +1524,7 @@ describe("layout", () => {
     ).not.toBeNull();
 
     await user.keyboard("{Control>}g{/Control}");
+
     expect(await screen.findByText("1 / 1")).toBeInTheDocument();
     expect(
       document.querySelector("[data-source-editor] .ProseMirror")
@@ -1527,6 +1553,7 @@ describe("layout", () => {
       "the find bar",
       async (user: UserEvent) => {
         await user.keyboard("{Control>}f{/Control}");
+
         expect(
           await screen.findByRole("textbox", { name: "find text" })
         ).toHaveFocus();
@@ -1536,10 +1563,13 @@ describe("layout", () => {
       "the find bar on a match",
       async (user: UserEvent) => {
         await user.keyboard("{Control>}f{/Control}");
+
         expect(
           await screen.findByRole("textbox", { name: "find text" })
         ).toHaveFocus();
+
         await user.keyboard("Nothing");
+
         expect(await screen.findByText("1 / 1")).toBeInTheDocument();
       },
     ],
@@ -1669,6 +1699,7 @@ describe("layout", () => {
       expect(
         await screen.findByText("Nothing here", { selector: "p" })
       ).toBeInTheDocument();
+
       await takeFocus(userEvent.setup());
       await act(async () => {
         jots.push({ caret: 5, hostPath: "/notes/jot.md" });
@@ -1683,6 +1714,7 @@ describe("layout", () => {
         "jot.md",
       ]);
       expect(jotReads[0]).toBe("/notes");
+
       await waitFor(() => {
         expect(document.activeElement).toHaveClass("ProseMirror");
       });
@@ -1703,6 +1735,7 @@ describe("layout", () => {
       const before = document.createRange();
       before.setStart(paragraph, 0);
       before.setEnd(anchor, caret.anchorOffset);
+
       expect(paragraph.textContent).toBe("a jot in progress");
       expect(before.toString()).toBe("a jot");
 
@@ -1793,7 +1826,9 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+
     expect(await screen.findByText("pin note")).toBeInTheDocument();
 
     const fade = screen
@@ -1803,6 +1838,7 @@ describe("layout", () => {
     await user.keyboard("{Escape}");
 
     expect(screen.getByText("pin note")).toBeInTheDocument();
+
     act(() => {
       fade.finish();
     });
@@ -1883,6 +1919,7 @@ describe("layout", () => {
     await waitFor(() => {
       expect(find.textContent).toMatch(/K$/u);
     });
+
     expect(
       screen.queryByText("could not read the shortcuts")
     ).not.toBeInTheDocument();
@@ -1950,9 +1987,11 @@ describe("layout", () => {
     });
 
     await user.keyboard("{Control>}p{/Control}");
+
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 
     await user.keyboard("{Control>}{Shift>}k{/Shift}{/Control}");
+
     expect(await screen.findByRole("combobox")).toHaveAttribute(
       "placeholder",
       "find a note…"
@@ -2033,7 +2072,9 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+
     expect(
       await screen.findByText("turn on markdown source")
     ).toBeInTheDocument();
@@ -2050,6 +2091,7 @@ describe("layout", () => {
     expect(
       screen.queryByText("turn off markdown source")
     ).not.toBeInTheDocument();
+
     act(() => {
       fade.finish();
     });
@@ -2135,7 +2177,9 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await user.keyboard("{Control>}{Shift>}p{/Shift}{/Control}");
+
     expect(await screen.findByText("close tab")).toBeInTheDocument();
 
     const dialog = screen.getByRole("dialog");
@@ -2148,12 +2192,14 @@ describe("layout", () => {
 
     expect(screen.getByText("pin note")).toBeInTheDocument();
     expect(within(dialog).queryByText("recent")).not.toBeInTheDocument();
+
     act(() => {
       fade.finish();
     });
     await waitFor(() => {
       expect(screen.queryByText("pin note")).not.toBeInTheDocument();
     });
+
     expect(getTabState().tabs).toStrictEqual([]);
   });
 
@@ -2270,6 +2316,7 @@ describe("layout", () => {
     const user = userEvent.setup();
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await user.keyboard("{Control>}p{/Control}");
 
     const dialog = await screen.findByRole("dialog");
@@ -2285,6 +2332,7 @@ describe("layout", () => {
     expect(await screen.findByText("Picked")).toBeInTheDocument();
     expect(within(dialog).getByText("Second")).toBeInTheDocument();
     expect(within(dialog).getByText("Third")).toBeInTheDocument();
+
     act(() => {
       fade.finish();
     });
@@ -2381,14 +2429,17 @@ describe("layout", () => {
     );
 
     expect(await screen.findByText("Nothing here")).toBeInTheDocument();
+
     await emit("app-quit", { ending: "restart" });
 
     expect(
       await screen.findByText("could not restart into the update")
     ).toBeInTheDocument();
+
     await waitFor(() => {
       expect(calls).toContain("cancel_quit");
     });
+
     expect(calls).not.toContain("quit_app");
   });
 

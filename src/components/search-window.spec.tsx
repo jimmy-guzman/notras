@@ -93,6 +93,7 @@ describe("floating note search", () => {
     });
     await screen.findByText("could not load notes folder");
     await userEvent.setup().keyboard("{Escape}");
+
     expect(dismissed).toBeTruthy();
   });
 
@@ -124,11 +125,14 @@ describe("floating note search", () => {
     });
 
     const input = await screen.findByRole("combobox", { name: "search notes" });
+
     expect(input).toHaveFocus();
+
     const user = userEvent.setup();
     await user.keyboard("itinerary");
     await screen.findByRole("option", { name: /Plan/u });
     await user.keyboard("{Enter}");
+
     expect(opened).toStrictEqual([
       {
         selection: {
@@ -155,6 +159,7 @@ describe("floating note search", () => {
 
     await screen.findByRole("combobox", { name: "search notes" });
     await userEvent.setup().keyboard("{Escape}");
+
     expect(dismissed).toBeTruthy();
   });
 
@@ -187,6 +192,7 @@ describe("floating note search", () => {
     await waitFor(() => {
       expect(attempts).toStrictEqual([request, request]);
     });
+
     expect(await screen.findByText("nothing found")).toBeInTheDocument();
   });
 
@@ -238,6 +244,7 @@ describe("floating note search", () => {
     });
     const user = userEvent.setup();
     await user.keyboard("{Enter}");
+
     expect(opened).toStrictEqual([]);
 
     next.resolve([
@@ -254,6 +261,7 @@ describe("floating note search", () => {
     ]);
     await screen.findByRole("option", { name: "New plan" });
     await user.keyboard("{Enter}");
+
     expect(opened).toStrictEqual([
       {
         selection: {
@@ -311,12 +319,15 @@ describe("floating note search", () => {
     expect(
       screen.getByRole("combobox", { name: "search notes" })
     ).toHaveFocus();
+
     await user.keyboard("{Enter}");
+
     expect(opened).toStrictEqual([]);
 
     nextDirectory.resolve("/new");
     await screen.findByRole("option", { name: "New plan" });
     await user.keyboard("{Enter}");
+
     expect(opened).toStrictEqual([
       {
         selection: {
@@ -378,6 +389,7 @@ describe("floating note search", () => {
     await waitFor(() => {
       expect(directoryReads).toBe(2);
     });
+
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
 
     await act(async () => {
@@ -390,6 +402,7 @@ describe("floating note search", () => {
         screen.queryByText("loading notes folder…")
       ).not.toBeInTheDocument();
     });
+
     expect(screen.getByRole("combobox", { name: "search notes" })).toHaveValue(
       "plan"
     );
@@ -397,6 +410,7 @@ describe("floating note search", () => {
 
     temporary.resolve("/temporary");
     returnedIndex.resolve([{ ...original, title: "Returned plan" }]);
+
     expect(
       await screen.findByRole("option", { name: "Returned plan" })
     ).toBeVisible();
@@ -435,12 +449,14 @@ describe("floating note search", () => {
     }, false);
 
     await subscription.promise;
+
     expect(await screen.findByText("loading notes folder…")).toBeVisible();
     expect(reads).toStrictEqual([]);
 
     folder = "/new";
     registration.resolve(1);
     await screen.findByRole("combobox", { name: "search notes" });
+
     expect(reads).toStrictEqual(["/new"]);
   });
 
@@ -489,8 +505,11 @@ describe("floating note search", () => {
     const retry = await screen.findByRole("button", { name: "retry" });
     const user = userEvent.setup();
     await user.tab();
+
     expect(retry).toHaveFocus();
+
     await user.keyboard("{Enter}");
+
     expect(
       await screen.findByRole("combobox", { name: "search notes" })
     ).toHaveFocus();
@@ -505,8 +524,10 @@ describe("floating note search", () => {
     await userEvent.setup().keyboard("itinerary");
 
     expect(await screen.findByText("searching notes…")).toBeVisible();
+
     result.resolve([]);
     await screen.findByText("nothing found");
+
     expect(screen.queryByText("searching notes…")).not.toBeInTheDocument();
   });
 
@@ -548,6 +569,7 @@ describe("floating note search", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "retry" }));
+
     expect(
       await screen.findByRole("combobox", { name: "search notes" })
     ).toHaveFocus();
@@ -639,6 +661,7 @@ describe("floating note search", () => {
     });
     await screen.findByRole("option", { name: "New plan" });
     await userEvent.setup().keyboard("{Enter}");
+
     expect(opened).toStrictEqual([
       {
         selection: {

@@ -42,6 +42,7 @@ describe("note browser startup", () => {
 
     const { useNoteBrowser } = await import("./note-browser");
     const { result } = renderHook(useNoteBrowser);
+
     expect(result.current).toBe(open);
   });
 
@@ -63,6 +64,7 @@ describe("note browser startup", () => {
     const { result } = renderHook(useNoteBrowser);
 
     expect(result.current).toBeTruthy();
+
     await waitFor(() => {
       expect(logged).toMatchObject([
         {
@@ -148,6 +150,7 @@ describe("note browser width", () => {
 
   it("should restore a chosen width from storage", () => {
     rememberNoteBrowserWidth(360);
+
     expect(localStorage.getItem("note-browser-width")).toBe("360");
     expect(readNoteBrowserWidth()).toBe(360);
   });

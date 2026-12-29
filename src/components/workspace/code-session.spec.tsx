@@ -93,6 +93,7 @@ describe("code session", () => {
       "contenteditable",
       "false"
     );
+
     await waitFor(() => {
       expect(shownBlock()?.querySelector(".syntax-token")).not.toBeNull();
     });
@@ -175,6 +176,7 @@ describe("code session", () => {
     await waitFor(() => {
       expect(getTabState().tabs.some((tab) => tab.id === id)).toBeFalsy();
     });
+
     expect(
       screen.queryByText("could not read this file")
     ).not.toBeInTheDocument();
@@ -185,6 +187,7 @@ describe("code session", () => {
     const { id } = mount(async () => onDisk, "/Users/me/a.ts", false);
 
     expect(await shownText()).toBe("const a = 1;\n");
+
     onDisk = "const b = 2;\n";
 
     act(() => {
@@ -194,6 +197,7 @@ describe("code session", () => {
     await waitFor(() => {
       expect(shownBlock()?.textContent).toBe("const b = 2;\n");
     });
+
     expect(document.querySelectorAll("pre code")).toHaveLength(1);
   });
 
@@ -206,14 +210,11 @@ describe("code session", () => {
 
     expect(await shownText()).toBe("const a = 1;\n");
 
-    act(() => {
+    await act(async () => {
       refreshTabs((tab) => tab.id === id);
     });
 
-    await waitFor(() => {
-      expect(read).toHaveBeenCalledTimes(2);
-    });
-
+    expect(read).toHaveBeenCalledTimes(2);
     expect(served.count).toBe(1);
     expect(shownBlock()?.textContent).toBe("const a = 1;\n");
     expect(screen.queryByText("reading this file")).not.toBeInTheDocument();

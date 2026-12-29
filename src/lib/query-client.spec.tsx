@@ -172,6 +172,7 @@ describe(createQueryClient, () => {
           .fetchStatus
       ).toBe("idle");
     });
+
     expect(
       screen.queryByText("could not refresh the list")
     ).not.toBeInTheDocument();
@@ -257,6 +258,7 @@ describe(createQueryClient, () => {
     });
 
     expect(await screen.findByText("list pushed")).toBeInTheDocument();
+
     await waitFor(() => {
       expect(
         screen.queryByText("could not refresh the list")

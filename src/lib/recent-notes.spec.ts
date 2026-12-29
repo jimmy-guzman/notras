@@ -48,6 +48,7 @@ describe("recent notes", () => {
     onTestFinished(() => {
       write.mockRestore();
     });
+
     expect(() => {
       rememberNote("/notes", "new.md");
     }).not.toThrow();
@@ -80,6 +81,7 @@ describe("recent notes", () => {
       });
 
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
       await waitFor(() => {
         expect(logged).toMatchObject([
           {
@@ -97,6 +99,7 @@ describe("recent notes", () => {
     "should discard invalid history %s",
     (raw) => {
       localStorage.setItem("recent-notes:/notes", raw);
+
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
     }
   );
@@ -110,6 +113,7 @@ describe("recent notes", () => {
     vi.setSystemTime(new Date(2026, 10, 23, 10, 0));
     rememberNote("/notes", "visited.md");
     rememberNote("/notes", "missing.md");
+
     expect(
       recentNotes(
         [
@@ -139,6 +143,7 @@ describe("recent notes", () => {
     rememberNote("/notes", "ahead.md");
     vi.setSystemTime(new Date(2026, 10, 23, 10, 0));
     rememberNote("/notes", "now.md");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "now.md",
       "ahead.md",
@@ -156,6 +161,7 @@ describe("recent notes", () => {
     vi.setSystemTime(new Date(2026, 10, 23, 10, 0));
     rememberNote("/notes", "first.md");
     rememberNote("/notes", "second.md");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "second.md",
       "first.md",
@@ -169,12 +175,15 @@ describe("recent notes", () => {
     renameRecentNote("/notes", "a.md", "renamed.md");
     renameRecentNote("/notes", "renamed.md", "folder/renamed.md");
     renameRecentNote("/notes", "unvisited.md", "elsewhere.md");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "b.md",
       "folder/renamed.md",
     ]);
     expect([...readVisits("/other").keys()]).toStrictEqual(["a.md"]);
+
     forgetNote("/notes", "b.md");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "folder/renamed.md",
     ]);

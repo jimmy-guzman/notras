@@ -13,6 +13,7 @@ describe(WorkspaceError, () => {
         retry: () => {},
       })
     );
+
     expect(
       screen.getByText("could not load the workspace")
     ).toBeInTheDocument();
@@ -29,6 +30,7 @@ describe(WorkspaceError, () => {
       createElement(WorkspaceError, { reason: "Permission denied", retry })
     );
     await user.click(screen.getByRole("button", { name: "try again" }));
+
     expect(retry).toHaveBeenCalledOnce();
   });
 });

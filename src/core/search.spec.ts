@@ -24,6 +24,7 @@ function note(path: string, tags: string[] = []): NoteMeta {
 describe("palette search", () => {
   it("should replace the filter at the caret while retaining later filters and text", () => {
     const query = "folder:wo budget #review folder:archive";
+
     expect(searchSuggestion(query, 9)).toStrictEqual({
       kind: "folder",
       value: "wo",
@@ -36,6 +37,7 @@ describe("palette search", () => {
 
   it("should prefer the caret token over a later unfinished filter", () => {
     const query = "folder:wo budget folder:";
+
     expect(searchSuggestion(query, 9)).toStrictEqual({
       kind: "folder",
       value: "wo",

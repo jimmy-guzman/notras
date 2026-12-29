@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore } from "@tanstack/react-store";
@@ -120,9 +118,13 @@ describe("command palette keyboard", () => {
 
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "Roadmap");
+
     expect(document.body.textContent).not.toContain("searching notes");
+
     await palette.user.keyboard("{Enter}");
+
     expect(palette.input.value).toBe("Roadmap");
+
     await act(async () => {
       read.resolve([note]);
       await pending;
@@ -133,6 +135,7 @@ describe("command palette keyboard", () => {
       ).toContain("Roadmap");
     });
     await palette.user.keyboard("{Enter}");
+
     expect(palette.closed).toContain(false);
     expect(
       getTabState().tabs.some((tab) => tab.path === note.path)
@@ -161,6 +164,7 @@ describe("command palette keyboard", () => {
     await palette.user.click(
       await screen.findByRole("option", { name: /Roadmap/u })
     );
+
     expect(
       getTabState().tabs.some((tab) => tab.path === "roadmap.md")
     ).toBeTruthy();
@@ -189,6 +193,7 @@ describe("command palette keyboard", () => {
     await palette.user.click(
       await screen.findByRole("option", { name: /Roadmap/u })
     );
+
     expect(
       getTabState().tabs.some((tab) => tab.path === "roadmap.md")
     ).toBeTruthy();
@@ -212,24 +217,35 @@ describe("command palette keyboard", () => {
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "budget #work ");
     const addFilter = screen.getByRole("button", { name: "add filter" });
+
     expect(addFilter).toBeDefined();
+
     await palette.user.click(addFilter);
+
     expect(palette.input.value).toBe("");
+
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "folder");
     await act(async () => {
       await Promise.resolve();
     });
     await palette.user.keyboard("{Enter}");
+
     expect(palette.input.value).toBe("budget #work folder:");
     expect(document.body.textContent).not.toContain("incomplete filter");
+
     const folder = screen.getByRole("option", { name: "work 1" });
+
     expect(folder?.textContent).toContain("1");
+
     await palette.user.click(folder);
+
     expect(palette.input.value).toBe("budget #work folder:work ");
     expect(palette.input).toHaveFocus();
+
     await palette.user.click(addFilter);
     await palette.user.keyboard("{Escape}");
+
     expect(palette.input.value).toBe("budget #work folder:work ");
     expect(palette.closed).toStrictEqual([]);
   });
@@ -241,14 +257,17 @@ describe("command palette keyboard", () => {
     await act(async () => {
       await Promise.resolve();
     });
+
     expect(
       screen.getByRole("option", { selected: true }).textContent
     ).toContain("folder");
+
     const back = screen.getByRole("button", { name: "back to notes" });
     act(() => {
       back.focus();
     });
     await palette.user.keyboard("{Escape}");
+
     expect(palette.input.value).toBe("");
     expect(palette.closed).toStrictEqual([]);
     expect(document.body.textContent).toContain("add filter");
@@ -289,9 +308,11 @@ describe("command palette keyboard", () => {
       ).toContain("Project first");
     });
     await palette.user.keyboard("{ArrowDown}");
+
     expect(
       screen.getByRole("option", { selected: true }).textContent
     ).toContain("Project second");
+
     const read = Promise.withResolvers<NoteMeta[]>();
 
     const pending = Promise.allSettled([
@@ -305,9 +326,11 @@ describe("command palette keyboard", () => {
     await act(async () => {
       await Promise.resolve();
     });
+
     expect(
       screen.getByRole("option", { selected: true }).textContent
     ).toContain("Project second");
+
     await act(async () => {
       read.resolve([second, first]);
       await pending;
@@ -318,6 +341,7 @@ describe("command palette keyboard", () => {
       ).toContain("Project second");
     });
     await palette.user.keyboard("{Enter}");
+
     expect(palette.closed).toContain(false);
     expect(
       getTabState().tabs.some((tab) => tab.path === second.path)
@@ -332,7 +356,9 @@ describe("command palette keyboard", () => {
     );
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "new project");
+
     expect(document.querySelector('[role="option"]')).toBeNull();
+
     await waitFor(() => {
       expect(
         screen.getByRole("option", { selected: true }).textContent
@@ -369,19 +395,24 @@ describe("command palette keyboard", () => {
 
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "unpin");
+
     expect(document.body.textContent).toContain("unpin note");
+
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "rename");
     await act(async () => {
       await Promise.resolve();
     });
     await palette.user.keyboard("{Enter}");
+
     expect(palette.input.value).toBe("Atlas");
     expect([
       palette.input.selectionStart,
       palette.input.selectionEnd,
     ]).toStrictEqual([0, 5]);
+
     await palette.user.keyboard("{Escape}");
+
     expect(palette.closed).toStrictEqual([]);
     expect(palette.input.value).toBe("");
     expect(document.body.textContent).toContain("rename note");
@@ -423,6 +454,7 @@ describe("command palette actions", () => {
     await palette.user.click(
       screen.getByRole("option", { name: "remove from folder" })
     );
+
     expect(changes).toStrictEqual([{ folder: "", kind: "move" }]);
     expect(palette.closed).toStrictEqual([false]);
   });
@@ -441,6 +473,7 @@ describe("command palette actions", () => {
       }))
     );
     mount("actions", []);
+
     expect(
       screen.getByRole("option", { name: "move to folder…" })
     ).toBeInTheDocument();
@@ -470,8 +503,11 @@ describe("command palette actions", () => {
     });
     const palette = mount("actions", []);
     await palette.user.type(palette.input, "export");
+
     expect(document.body.textContent).toContain("export pdf…");
+
     await palette.user.keyboard("{Enter}");
+
     expect(exportPdf).toHaveBeenCalledOnce();
     expect(palette.closed).toStrictEqual([false]);
   });
@@ -494,17 +530,22 @@ describe("command palette actions", () => {
     openNote("projects/atlas.md");
     const note = mount("actions", []);
     await note.user.type(note.input, "default app");
+
     expect(document.body.textContent).toContain("nothing found");
+
     note.unmount();
 
     openTab("csv", "/notes/attachments/q3.csv", true);
     const palette = mount("actions", []);
     await palette.user.type(palette.input, "default app");
+
     expect(document.body.textContent).toContain("open in default app");
+
     await palette.user.keyboard("{Enter}");
     await waitFor(() => {
       expect(opened).toStrictEqual([{ path: "/notes/attachments/q3.csv" }]);
     });
+
     expect(palette.closed).toStrictEqual([false]);
   });
 
@@ -526,13 +567,16 @@ describe("command palette actions", () => {
     openTab("code", "/notes/attachments/config.json", true);
     const palette = mount("actions", []);
     await palette.user.type(palette.input, "default app");
+
     expect(document.body.textContent).toContain("open in default app");
+
     await palette.user.keyboard("{Enter}");
     await waitFor(() => {
       expect(opened).toStrictEqual([
         { path: "/notes/attachments/config.json" },
       ]);
     });
+
     expect(palette.closed).toStrictEqual([false]);
   });
 
@@ -572,6 +616,7 @@ describe("command palette actions", () => {
     });
     const palette = mount("actions", []);
     await palette.user.type(palette.input, "export");
+
     expect(document.body.textContent).not.toContain("export pdf");
     expect(document.body.textContent).toContain("nothing found");
   });
@@ -641,6 +686,7 @@ describe("command palette actions", () => {
 
     expect(screen.getByText("turn off markdown source")).toBeInTheDocument();
     expect(screen.getByText("pin note")).toBeInTheDocument();
+
     act(() => {
       fade.finish();
     });
@@ -882,6 +928,7 @@ describe("recent commands", () => {
     palette.client.removeQueries({ queryKey: themeQuery.queryKey });
 
     await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+
     expect(screen.getByRole("option", { name: "ayu" })).toHaveAttribute(
       "aria-selected",
       "true"
@@ -938,12 +985,14 @@ describe("recent commands", () => {
     expect(
       screen.getByText("The theme could not be saved")
     ).toBeInTheDocument();
+
     await waitFor(() => {
       expect(screen.getByRole("option", { name: "default" })).toHaveAttribute(
         "aria-checked",
         "true"
       );
     });
+
     expect(screen.getByRole("option", { name: "catppuccin" })).toHaveAttribute(
       "aria-checked",
       "false"
@@ -969,7 +1018,9 @@ describe("recent commands", () => {
     expect(
       screen.queryByRole("group", { name: "recent" })
     ).not.toBeInTheDocument();
+
     await palette.user.click(screen.getByRole("option", { name: "settings" }));
+
     expect(palette.closed).toStrictEqual([false]);
   });
 
@@ -1012,22 +1063,27 @@ describe("recent commands", () => {
     const palette = mount("actions", []);
     await palette.user.type(palette.input, "settings");
     await palette.user.keyboard("{Enter}");
+
     expect(palette.closed).toStrictEqual([false]);
+
     palette.unmount();
     const reopened = mount("actions", []);
 
     const recent = screen.getByRole("group", { name: "recent" });
+
     expect(within(recent).getAllByRole("option")).toHaveLength(1);
     expect(
       within(recent).getByRole("option", { name: "settings" })
     ).toBeInTheDocument();
     expect(screen.getAllByRole("option", { name: "settings" })).toHaveLength(1);
+
     await waitFor(() => {
       expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
         "settings"
       );
     });
     await reopened.user.keyboard("{Enter}");
+
     expect(reopened.closed).toStrictEqual([false]);
   });
 
@@ -1088,6 +1144,7 @@ describe("recent commands", () => {
     await palette.user.click(screen.getByRole("option", { name: "settings" }));
     palette.unmount();
     mount("actions", []);
+
     expect(
       within(screen.getByRole("group", { name: "recent" }))
         .getAllByRole("option")
@@ -1104,6 +1161,7 @@ describe("recent commands", () => {
     act(() => {
       closeTab(getTabState().activeId);
     });
+
     expect(
       within(screen.getByRole("group", { name: "recent" }))
         .getAllByRole("option")
@@ -1138,13 +1196,17 @@ describe("recent commands", () => {
       "close tabs to the right",
       "reopen last closed tab",
     ]);
+
     await palette.user.clear(palette.input);
+
     expect(
       within(screen.getByRole("group", { name: "recent" }))
         .getAllByRole("option")
         .map((row) => row.textContent)
     ).toStrictEqual(["close tabs to the right", "close other tabs"]);
+
     await palette.user.type(palette.input, "   ");
+
     expect(
       within(screen.getByRole("group", { name: "recent" })).getAllByRole(
         "option"
@@ -1218,6 +1280,7 @@ describe("recent commands", () => {
         { name: "delete note…" }
       )
     ).toBeInTheDocument();
+
     await palette.user.click(
       screen.getByRole("option", { name: "delete note…" })
     );
@@ -1227,6 +1290,7 @@ describe("recent commands", () => {
       );
     });
     await palette.user.keyboard("{Enter}");
+
     expect(
       getTabState().tabs.some((tab) => tab.path === "atlas.md")
     ).toBeTruthy();
@@ -1246,7 +1310,9 @@ describe("recent commands", () => {
     await palette.user.click(
       screen.getByRole("option", { name: "quick capture" })
     );
+
     expect(palette.closed).toStrictEqual([false]);
+
     palette.unmount();
     mount("actions", []);
 
@@ -1268,24 +1334,31 @@ describe("recent commands", () => {
     await palette.user.click(
       screen.getByRole("option", { name: "browse notes" })
     );
+
     expect(localStorage.getItem("note-browser-open")).toBe("true");
     expect(palette.closed).toStrictEqual([false]);
+
     palette.unmount();
     const reopened = mount("actions", []);
+
     expect(
       within(screen.getByRole("group", { name: "recent" })).getByRole(
         "option",
         { name: "close note browser" }
       )
     ).toBeInTheDocument();
+
     await reopened.user.type(reopened.input, "close note browser");
     await reopened.user.click(
       screen.getByRole("option", { name: "close note browser" })
     );
+
     expect(localStorage.getItem("note-browser-open")).toBe("false");
     expect(reopened.closed).toStrictEqual([false]);
+
     reopened.unmount();
     mount("actions", []);
+
     expect(
       within(screen.getByRole("group", { name: "recent" })).getAllByRole(
         "option"
@@ -1352,6 +1425,7 @@ describe("recent commands", () => {
     expect(
       screen.queryByRole("group", { name: "recent" })
     ).not.toBeInTheDocument();
+
     await palette.user.click(
       screen.getByRole("option", { name: "close note browser" })
     );
@@ -1399,21 +1473,27 @@ describe("steady palette searches", () => {
 
     const row = screen.getByRole("option");
     fireEvent.change(palette.input, { target: { value: "found" } });
+
     expect(document.querySelector('[role="option"]')).toBe(row);
     expect(row?.textContent).toContain("Recent");
     expect(row?.getAttribute("aria-disabled")).toBe("true");
     expect(document.body.textContent).not.toContain("searching notes");
+
     fireEvent.click(row);
     act(() => {
       palette.input.focus();
     });
     fireEvent.keyDown(palette.input, { key: "Enter" });
     fireEvent.keyDown(palette.input, { key: "Enter", metaKey: true });
+
     expect(palette.closed).toStrictEqual([]);
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150);
     });
+
     expect(document.querySelector('[role="option"]')).toBe(row);
+
     await act(async () => {
       read.resolve([found]);
       await request;
@@ -1421,12 +1501,15 @@ describe("steady palette searches", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
+
     expect(
       screen.getByRole("option", { selected: true }).textContent
     ).toContain("Found");
     expect(document.body.textContent).not.toContain("Recent");
     expect(palette.closed).toStrictEqual([]);
+
     fireEvent.keyDown(palette.input, { key: "Enter" });
+
     expect(palette.closed).toStrictEqual([false]);
     expect(
       getTabState().tabs.some((tab) => tab.path === "found.md")
@@ -1452,21 +1535,26 @@ describe("steady palette searches", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(149);
     });
+
     expect(
       screen.queryByRole("status", { name: "searching notes" })
     ).toBeNull();
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(499);
     });
+
     expect(
       screen.queryByRole("status", { name: "searching notes" })
     ).toBeNull();
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1);
     });
+
     expect(
       screen.queryByRole("status", { name: "searching notes" })
     ).not.toBeNull();
@@ -1474,23 +1562,29 @@ describe("steady palette searches", () => {
       document.querySelector('[cmdk-list] [aria-label="searching notes"]')
     ).toBeNull();
     expect(document.body.textContent).not.toContain("searching notes");
+
     palette.client.setQueryData(
       noteQueries.search(parseSearch("cached")).queryKey,
       []
     );
     fireEvent.change(palette.input, { target: { value: "cached" } });
+
     expect(
       screen.queryByRole("status", { name: "searching notes" })
     ).toBeNull();
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150);
     });
+
     expect(document.body.textContent).toContain('create "cached"');
+
     await act(async () => {
       read.resolve([]);
       await request;
       await vi.advanceTimersByTimeAsync(600);
     });
+
     expect(
       screen.queryByRole("status", { name: "searching notes" })
     ).toBeNull();
@@ -1554,22 +1648,29 @@ describe("steady palette searches", () => {
       await firstRequest;
       await vi.advanceTimersByTimeAsync(1);
     });
+
     expect(document.body.textContent).toContain("Recent");
     expect(document.body.textContent).not.toContain("Intermediate");
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(149);
     });
+
     expect(document.body.textContent).not.toContain("Intermediate");
+
     fireEvent.change(palette.input, { target: { value: "" } });
+
     expect(
       document.querySelector('[role="option"]')?.getAttribute("aria-disabled")
     ).toBe("false");
     expect(document.body.textContent).toContain("Recent");
+
     await act(async () => {
       lastRead.resolve([intermediate]);
       await lastRequest;
       await vi.advanceTimersByTimeAsync(600);
     });
+
     expect(document.body.textContent).not.toContain("Intermediate");
     expect(
       screen.queryByRole("status", { name: "searching notes" })
@@ -1608,6 +1709,7 @@ describe("steady palette searches", () => {
     });
     await palette.user.clear(palette.input);
     await palette.user.type(palette.input, "folder:");
+
     expect(document.querySelector('[role="option"]')?.textContent).toContain(
       "work"
     );
@@ -1667,9 +1769,12 @@ describe("command palette", () => {
         />
       </QueryClientProvider>
     );
+
     expect(screen.queryByText("nothing found")).not.toBeInTheDocument();
+
     const user = userEvent.setup();
     await user.type(screen.getByRole("combobox"), "needle");
+
     expect(
       await screen.findByRole("option", { name: FOUND_NOTE })
     ).toBeInTheDocument();
@@ -1713,6 +1818,7 @@ describe("command palette", () => {
         />
       </QueryClientProvider>
     );
+
     expect(
       await screen.findByText("could not search notes")
     ).toBeInTheDocument();
@@ -1720,8 +1826,10 @@ describe("command palette", () => {
     expect(
       screen.queryByRole("option", { name: CREATE_NOTE })
     ).not.toBeInTheDocument();
+
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "retry" }));
+
     expect(await screen.findByText("nothing found")).toBeInTheDocument();
     expect(attempts).toBe(2);
   });
@@ -1819,9 +1927,12 @@ describe("recent note results", () => {
     await waitFor(() => {
       expect(listReads).toBe(2);
     });
+
     expect(searchReads).toBe(1);
     expect(screen.getByRole("option", { name: FOUND_NOTE })).toBeVisible();
+
     await palette.user.clear(palette.input);
+
     expect(
       await screen.findByRole("option", {
         name: "Refreshed recent note",
@@ -1848,6 +1959,7 @@ describe("recent note results", () => {
     await waitFor(() => {
       expect(screen.getAllByRole("option")).toHaveLength(20);
     });
+
     expect(
       screen.getAllByRole("option").map((row) => row.dataset.value)
     ).toStrictEqual([
@@ -1858,11 +1970,13 @@ describe("recent note results", () => {
     expect(
       screen.queryByRole("option", { name: "Note 0" })
     ).not.toBeInTheDocument();
+
     palette.client.setQueryData(
       noteQueries.search(parseSearch("Note 0")).queryKey,
       notes.slice(0, 1)
     );
     await palette.user.type(palette.input, "Note 0");
+
     expect(
       await screen.findByRole("option", { name: "Note 0" })
     ).toBeInTheDocument();
@@ -1921,12 +2035,14 @@ describe("recent note results", () => {
       palette.client.setQueryData(noteQueries.list().queryKey, updated);
     });
     await screen.findByRole("option", { name: "C refreshed" });
+
     expect(
       screen.getAllByRole("option").map((row) => row.dataset.value)
     ).toStrictEqual(["a.md", "b.md", "c.md"]);
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
       "B refreshed"
     );
+
     act(() => {
       palette.client.setQueryData(
         noteQueries.list().queryKey,
@@ -1936,9 +2052,11 @@ describe("recent note results", () => {
     await waitFor(() => {
       expect(screen.getAllByRole("option")).toHaveLength(2);
     });
+
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
       "B refreshed"
     );
+
     palette.client.setQueryData(
       noteQueries.search(parseSearch("nothing")).queryKey,
       []
@@ -1946,10 +2064,12 @@ describe("recent note results", () => {
     await palette.user.type(palette.input, "nothing");
     await screen.findByRole("option", { name: /create/u });
     await palette.user.clear(palette.input);
+
     expect(
       screen.getAllByRole("option").map((row) => row.dataset.value)
     ).toStrictEqual(["c.md", "b.md"]);
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
     rememberNote("/notes", "b.md");
     const held = Promise.withResolvers<NoteMeta[]>();
 
@@ -1965,11 +2085,14 @@ describe("recent note results", () => {
       await pending;
     });
     await palette.user.type(palette.input, "waiting");
+
     expect(screen.getByRole("option", { name: "C refreshed" })).toHaveAttribute(
       "aria-disabled",
       "true"
     );
+
     await palette.user.clear(palette.input);
+
     expect(
       screen.getAllByRole("option").map((row) => row.dataset.value)
     ).toStrictEqual(["b.md", "c.md"]);
@@ -1989,6 +2112,7 @@ describe("recent note results", () => {
         updatedAt: new Date(0),
       },
     ]);
+
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
     expect(screen.getByText("nothing found")).toBeInTheDocument();
   });
@@ -2028,6 +2152,7 @@ describe("recent note results", () => {
     await waitFor(() => {
       expect(getTabState().tabs).toStrictEqual([]);
     });
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
   });
 });
@@ -2159,6 +2284,7 @@ describe("links to this note", () => {
         "bee.md",
       ]);
     });
+
     expect(restoredCaret(getTabState().activeId)).toBe(
       "see Atlas\nthe big map".length
     );
@@ -2330,17 +2456,14 @@ describe("links to this note", () => {
       await palette.client.invalidateQueries({
         queryKey: noteQueries.related("atlas.md").queryKey,
       });
-      // TanStack Query tells its observers on a zero timer, so the failed
-      // refresh reaches the view a tick after the refetch settles.
-      await sleep(0);
     });
 
-    expect(reads).toBe(1);
-    expect(screen.getByRole("option", { name: /Bee/u })).toBeInTheDocument();
-    expect(screen.queryByText("could not load links")).not.toBeInTheDocument();
     expect(
       await screen.findByText("could not refresh the links")
     ).toBeInTheDocument();
+    expect(reads).toBe(1);
+    expect(screen.getByRole("option", { name: /Bee/u })).toBeInTheDocument();
+    expect(screen.queryByText("could not load links")).not.toBeInTheDocument();
     expect(screen.getByText("the disk is busy")).toBeInTheDocument();
   });
 });
@@ -2381,18 +2504,15 @@ describe("edit tags", () => {
       await palette.client.invalidateQueries({
         queryKey: noteQueries.tags().queryKey,
       });
-      // TanStack Query tells its observers on a zero timer, so the failed
-      // refresh reaches the view a tick after the refetch settles.
-      await sleep(0);
     });
 
+    expect(
+      await screen.findByText("could not refresh the tag list")
+    ).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /work/u })).toBeInTheDocument();
     expect(
       screen.queryByText("could not load tag suggestions")
     ).not.toBeInTheDocument();
-    expect(
-      await screen.findByText("could not refresh the tag list")
-    ).toBeInTheDocument();
     expect(screen.getByText("the disk is busy")).toBeInTheDocument();
   });
 });

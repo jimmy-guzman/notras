@@ -97,7 +97,9 @@ describe("source editor focus", () => {
     }
 
     const surface = container.querySelector(".ProseMirror");
+
     expect(surface).toBeInTheDocument();
+
     act(() => {
       handle.insertText(" plus typing");
     });
@@ -119,9 +121,11 @@ describe("source editor focus", () => {
     expect(surface?.textContent).toBe(expected);
     expect(handle.getCursorOffset()).toBe(expected.length);
     expect(container.querySelector(".ProseMirror")).toBe(surface);
+
     act(() => {
       note.editor.commands.undo();
     });
+
     expect(surface?.textContent).toBe(
       "---\ntitle: longer title\n---\n# longer title\nbody"
     );
@@ -150,6 +154,7 @@ describe("source editor focus", () => {
         labelledBy: "tab",
       })
     );
+
     expect(button).toHaveFocus();
   });
 
@@ -554,9 +559,11 @@ describe("source editor", () => {
     expect(container.querySelector("pre")?.textContent).toBe(source);
     expect(handle.getCursorOffset()).toBe(4);
     expect(changes).toStrictEqual([]);
+
     act(() => {
       handle.insertText("# a comment\n");
     });
+
     expect(changes).toStrictEqual([
       "---\n# a comment\npinned: true\n...\n# a title\n\n```ts\nconst value = 1;\n```",
     ]);
@@ -591,12 +598,16 @@ describe("source editor", () => {
     act(() => {
       first.find.setQuery("needle");
     });
+
     expect(first.find.snapshot().total).toBe(2);
+
     rerender(null);
+
     expect(first.find.alive()).toBeFalsy();
     expect(() => {
       first.find.navigate(1);
     }).not.toThrow();
+
     rerender(
       createElement(SourceEditor, {
         editor: note.editor,
@@ -607,8 +618,11 @@ describe("source editor", () => {
       })
     );
     const second = handles.at(-1);
+
     expect(second?.find.alive()).toBeTruthy();
+
     act(() => second?.find.setQuery("needle"));
+
     expect(second?.find.snapshot().total).toBe(2);
   });
 });

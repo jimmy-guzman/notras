@@ -13,6 +13,7 @@ describe("reindex", () => {
 
         return ["changed.md", "removed.md"];
       });
+
       await expect(reindexAll()).resolves.toStrictEqual([
         "changed.md",
         "removed.md",
@@ -25,6 +26,7 @@ describe("reindex", () => {
           .fn<Parameters<typeof mockIPC>[0]>()
           .mockRejectedValue({ kind: "failed", message: "Permission denied" })
       );
+
       await expect(reindexAll()).rejects.toMatchObject({
         kind: "failed",
         message: "Permission denied",

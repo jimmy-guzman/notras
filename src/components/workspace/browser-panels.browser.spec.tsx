@@ -99,6 +99,7 @@ describe("side panels", () => {
     await userEvent.click(newNote);
     await screen.findByRole("tab", { name: "untitled" });
     await userEvent.click(screen.getByRole("button", { name: "browse notes" }));
+
     await expect.poll(() => widthOf("#note-browser")).toBeGreaterThan(0);
 
     const browserWidth = widthOf("#note-browser");
@@ -111,8 +112,11 @@ describe("side panels", () => {
     expect(widthOf('[aria-label="resize note panel"]')).toBe(0);
 
     await userEvent.click(screen.getByRole("button", { name: "browse notes" }));
+
     await expect.poll(() => widthOf("#note-browser")).toBe(0);
+
     await userEvent.click(screen.getByRole("button", { name: "note panel" }));
+
     await expect.poll(() => widthOf("#note-panel")).toBeGreaterThan(0);
 
     const noteWidth = widthOf("#note-panel");

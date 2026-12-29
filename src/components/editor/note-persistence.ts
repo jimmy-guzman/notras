@@ -109,7 +109,6 @@ export function createNotePersistence(
     resumed?.ours ?? initial.content,
     initial.path.split("/").at(-1) ?? initial.path,
     () => {
-      // oxlint-disable-next-line no-use-before-define -- the document notifies persistence, which drives the document: a cycle no order resolves
       changed();
     }
   );
@@ -208,7 +207,6 @@ export function createNotePersistence(
         ? { ...previous, edits }
         : { ...previous, edits, reason: undefined, status: "dirty" }
     );
-    // oxlint-disable-next-line no-use-before-define -- the document notifies persistence, which drives the document: a cycle no order resolves
     debouncer.maybeExecute();
   };
 
@@ -345,7 +343,6 @@ export function createNotePersistence(
           status: "dirty",
           writing: false,
         }));
-        // oxlint-disable-next-line no-use-before-define -- the document notifies persistence, which drives the document: a cycle no order resolves
         absorb(outcome.file);
 
         return;
@@ -383,7 +380,6 @@ export function createNotePersistence(
       }));
       throw error;
     } finally {
-      // oxlint-disable-next-line no-use-before-define -- the document notifies persistence, which drives the document: a cycle no order resolves
       reconcileFile();
     }
   };
@@ -468,7 +464,6 @@ export function createNotePersistence(
           ...previous,
           pendingPaths: previous.pendingPaths - 1,
         }));
-        // oxlint-disable-next-line no-use-before-define -- the document notifies persistence, which drives the document: a cycle no order resolves
         reconcileFile();
       }
     };

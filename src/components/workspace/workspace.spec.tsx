@@ -138,6 +138,7 @@ describe("workspace", () => {
     const user = userEvent.setup();
 
     await screen.findByRole("button", { name: "browse notes" });
+
     expect(
       screen.queryByRole("button", { name: "note panel" })
     ).not.toBeInTheDocument();
@@ -267,21 +268,25 @@ describe("workspace", () => {
       await screen.findByText("body");
 
       await user.click(screen.getByRole("tab", { name }));
+
       expect(
         screen.getByRole("button", { name: "note panel" })
       ).toBeInTheDocument();
       expect(panel()).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("tab", { name: "only" }));
+
       expect(
         screen.getByRole("button", { name: "note panel" })
       ).toBeInTheDocument();
       expect(panel()).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "note panel" }));
+
       expect(panel()).toBeInTheDocument();
 
       await user.click(screen.getByRole("tab", { name }));
+
       expect(panel()).toBeInTheDocument();
       expect(screen.getByText("no outline for this file")).toBeInTheDocument();
       expect(
@@ -289,6 +294,7 @@ describe("workspace", () => {
       ).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("tab", { name: "only" }));
+
       expect(panel()).toBeInTheDocument();
       expect(
         screen.getByRole("navigation", { name: "outline" })
@@ -367,9 +373,11 @@ describe("workspace", () => {
     }
 
     await user.click(button);
+
     expect(
       await screen.findByRole("tab", { name: "untitled" })
     ).toBeInTheDocument();
+
     await waitFor(() => {
       expect(document.querySelector(".ProseMirror")).toHaveFocus();
     });
@@ -392,6 +400,7 @@ describe("workspace", () => {
         "draft",
       ]);
     });
+
     expect(screen.getByRole("tab", { name: "untitled" })).toBeInTheDocument();
   });
 
@@ -474,6 +483,7 @@ describe("workspace", () => {
     const user = userEvent.setup();
 
     await screen.findByText("Restored document");
+
     expect(editors()).toBe(1);
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
 
@@ -485,6 +495,7 @@ describe("workspace", () => {
     });
 
     await user.click(screen.getByRole("tab", { selected: false }));
+
     expect(editors()).toBe(2);
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "first.md",
@@ -648,12 +659,14 @@ describe("workspace", () => {
 
     await screen.findByText("body");
     await user.keyboard("{Control>}{Shift>}l{/Shift}{/Control}");
+
     expect(
       await screen.findByRole("complementary", { name: "note panel: links" })
     ).toBeInTheDocument();
     expect(await screen.findByText("no links or mentions")).toBeInTheDocument();
 
     await user.keyboard("{Control>}{Shift>}h{/Shift}{/Control}");
+
     expect(
       await screen.findByRole("complementary", { name: "note panel: outline" })
     ).toBeInTheDocument();
@@ -733,6 +746,7 @@ describe("workspace", () => {
     const user = userEvent.setup();
 
     await screen.findByText("body");
+
     expect(showingTab()).toHaveAccessibleDescription("note");
 
     await user.keyboard("{Control>}e{/Control}");
@@ -741,6 +755,7 @@ describe("workspace", () => {
         document.querySelector("[data-source-editor] .ProseMirror")
       ).toHaveFocus();
     });
+
     expect(showingTab()).toHaveAccessibleDescription("markdown source");
 
     await user.keyboard("{Control>}e{/Control}");
@@ -748,6 +763,7 @@ describe("workspace", () => {
       expect(document.querySelector("[data-source-editor]")).toBeNull();
       expect(document.querySelector(".ProseMirror")).toHaveFocus();
     });
+
     expect(showingTab()).toHaveAccessibleDescription("note");
   });
 
@@ -1003,6 +1019,7 @@ describe("workspace", () => {
       });
       mutations.push(...observer.takeRecords());
       observer.disconnect();
+
       expect(
         screen.queryAllByRole("tab").map((tab) => tab.textContent)
       ).toStrictEqual(remainingTabs);

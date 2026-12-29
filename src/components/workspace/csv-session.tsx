@@ -267,7 +267,6 @@ function ColumnProbe({ file, onMeasure }: ColumnProbeProps) {
       <thead>
         <tr>
           {file.header.map((cell, index) => (
-            // oxlint-disable-next-line react-doctor/no-array-index-as-key -- a column has no identity beyond its position
             <th key={index}>
               <div className="csv-probe-cell">{cell}</div>
             </th>
@@ -276,10 +275,8 @@ function ColumnProbe({ file, onMeasure }: ColumnProbeProps) {
       </thead>
       <tbody>
         {file.probe.map((row, rowIndex) => (
-          // oxlint-disable-next-line react-doctor/no-array-index-as-key -- a probe row has no identity beyond its position
           <tr key={rowIndex}>
             {row.map((cell, index) => (
-              // oxlint-disable-next-line react-doctor/no-array-index-as-key -- a column has no identity beyond its position
               <td key={index}>
                 <div className="csv-probe-cell">{cell}</div>
               </td>
@@ -356,7 +353,6 @@ function Sheet({ attempt, file, onPageFailed, tab, viewport }: SheetProps) {
           {widths.map((width, index) => (
             <col
               className="w-(--column)"
-              // oxlint-disable-next-line react-doctor/no-array-index-as-key -- a column has no identity beyond its position
               key={index}
               style={{ "--column": `${width}px` }}
             />

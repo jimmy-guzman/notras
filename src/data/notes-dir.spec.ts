@@ -15,6 +15,7 @@ describe("notes dir", () => {
 
         return "/notes";
       });
+
       await expect(getNotesDir()).resolves.toBe("/notes");
     });
 
@@ -31,6 +32,7 @@ describe("notes dir", () => {
           files: [{ kind: "external", path: "/old/plan.md" }],
         };
       });
+
       await expect(
         setNotesDir("/other notes", ["/old/plan.md"])
       ).resolves.toStrictEqual({
@@ -47,6 +49,7 @@ describe("notes dir", () => {
         vi.fn<Parameters<typeof mockIPC>[0]>().mockRejectedValue(failure)
       );
       const change = setNotesDir("/notes");
+
       await expect(change).rejects.toBeInstanceOf(FileError);
       await expect(change).rejects.toMatchObject(failure);
     });
@@ -57,6 +60,7 @@ describe("notes dir", () => {
           .fn<Parameters<typeof mockIPC>[0]>()
           .mockRejectedValue("invalid args for command set_notes_dir")
       );
+
       await expect(setNotesDir("/notes")).rejects.toMatchObject({
         kind: "failed",
         message: "invalid args for command set_notes_dir",

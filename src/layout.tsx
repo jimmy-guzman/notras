@@ -113,7 +113,6 @@ const JOT_DELIVERY_TOAST_ID = "jot-delivery";
 function usePendingJots() {
   const pending = useRef<JotContinued[]>([]);
 
-  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
   useEffect(() => {
     let listening: Promise<() => void> | undefined;
     let disposed = false;
@@ -207,7 +206,6 @@ const SEARCH_DELIVERY_TOAST_ID = "search-delivery";
 function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
   const queryClient = useQueryClient();
   const pending = useRef<SearchSelection_Serialize[]>([]);
-  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops the listener once registered
   useEffect(() => {
     let listening: Promise<() => void> | undefined;
     let disposed = false;
@@ -613,7 +611,6 @@ function MainWindow() {
 
   useFullscreenMark();
 
-  // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- disposeLater stops all listeners once registered
   useEffect(() => {
     // Rust queues every "Open With" path and only signals that the queue has
     // something in it, so draining is the single delivery mechanism. Each one

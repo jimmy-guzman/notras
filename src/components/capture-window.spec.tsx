@@ -64,12 +64,14 @@ describe("capture window", () => {
           editor.commands.insertContent("a captured thought");
         });
         await user.keyboard("{Escape}");
-        await waitFor(() => {
-          expect(hides).toHaveLength(1);
-        });
+
+        expect(hides).toHaveLength(1);
+
         await user.keyboard("{Escape}{Control>}{Enter}{/Control}");
+
         expect(hides).toHaveLength(1);
         expect(writes).toHaveLength(1);
+
         await act(async () => {
           if (hideFails) {
             hidden.reject(new Error("window unavailable"));
@@ -85,9 +87,8 @@ describe("capture window", () => {
           ).toBe(hideFails);
         });
         await user.keyboard("{Escape}");
-        await waitFor(() => {
-          expect(hides).toHaveLength(2);
-        });
+
+        expect(hides).toHaveLength(2);
         expect(writes).toHaveLength(1);
       }
     );
@@ -136,6 +137,7 @@ describe("capture window", () => {
             "plugin:window|set_focus",
           ]);
         });
+
         expect(document.querySelector(".ProseMirror")).toHaveTextContent(
           "first thought and more"
         );
@@ -206,6 +208,7 @@ describe("capture window", () => {
             "The jot changed before it could close"
           );
         });
+
         expect(document.querySelector(".ProseMirror")).toHaveTextContent(
           "first thought and more"
         );
@@ -217,6 +220,7 @@ describe("capture window", () => {
         await waitFor(() => {
           expect(calls).toContain("plugin:window|hide");
         });
+
         expect(writes).toStrictEqual([
           "first thought",
           "first thought and more",
@@ -366,10 +370,12 @@ describe("capture window", () => {
           "The editor has no Markdown converter"
         );
       });
+
       expect(calls).toStrictEqual([]);
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
         "keep this thought"
       );
+
       editor.markdown = converter;
       await user.keyboard("{Escape}");
       await waitFor(() => {
@@ -496,6 +502,7 @@ describe("capture window", () => {
           "plugin:window|set_focus",
         ]);
       });
+
       expect(document.querySelector(".ProseMirror")).toHaveTextContent(
         "first thought and more"
       );
@@ -618,6 +625,7 @@ describe("capture window", () => {
           "The update applies on next launch"
         );
       });
+
       expect(document.body.textContent).not.toContain("undefined");
     });
 
@@ -643,6 +651,7 @@ describe("capture window", () => {
           "The editor has no Markdown converter"
         );
       });
+
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
         "keep this thought"
       );
@@ -753,6 +762,7 @@ describe("capture window", () => {
           "plugin:window|hide"
         );
       });
+
       expect(calls.slice(-3).map(({ command }) => command)).toStrictEqual([
         "create_note",
         "continue_jot",
@@ -761,14 +771,18 @@ describe("capture window", () => {
       expect(
         calls.find(({ command }) => command === "continue_jot")?.args
       ).toStrictEqual({ jot: { caret: 2, hostPath: "/notes/a-thought.md" } });
+
       await waitFor(() => {
         expect(document.querySelector(".ProseMirror")?.textContent).toBe("");
       });
     });
 
-    it.each([false, true])(
-      "should retain edits entered while the main window opens, including failure: %s",
-      async (refused) => {
+    it.each([
+      { notice: "The jot changed before it could close", refused: false },
+      { notice: "The main window is unavailable", refused: true },
+    ])(
+      "should retain edits entered while the main window opens, including failure: $refused",
+      async ({ notice, refused }) => {
         const user = userEvent.setup();
         const opening = Promise.withResolvers<null>();
         const calls: string[] = [];
@@ -814,12 +828,9 @@ describe("capture window", () => {
           await Promise.resolve();
         });
         await waitFor(() => {
-          expect(document.body).toHaveTextContent(
-            refused
-              ? "The main window is unavailable"
-              : "The jot changed before it could close"
-          );
+          expect(document.body).toHaveTextContent(notice);
         });
+
         expect(document.querySelector(".ProseMirror")).toHaveTextContent(
           "one thought and another"
         );
@@ -847,11 +858,14 @@ describe("capture window", () => {
           "The jot was saved at a path that cannot be represented as text"
         );
       });
+
       expect(calls).not.toContain("continue_jot");
+
       await user.keyboard("{Escape}");
       await waitFor(() => {
         expect(calls).toContain("plugin:window|hide");
       });
+
       expect(calls.filter((command) => command === "create_note")).toHaveLength(
         1
       );
@@ -872,6 +886,7 @@ describe("capture window", () => {
           "plugin:window|hide"
         );
       });
+
       expect(calls.map(({ command }) => command)).not.toContain("create_note");
       expect(
         calls.find(({ command }) => command === "continue_jot")?.args
@@ -900,6 +915,7 @@ describe("capture window", () => {
           "could not save the capture"
         );
       });
+
       expect(calls).not.toContain("continue_jot");
       expect(calls).not.toContain("plugin:window|hide");
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
@@ -937,11 +953,14 @@ describe("capture window", () => {
       await waitFor(() => {
         expect(document.querySelector(".ProseMirror")?.textContent).toBe("");
       });
+
       expect(calls).not.toContain("plugin:window|hide");
+
       await user.keyboard("{Escape}");
       await waitFor(() => {
         expect(calls).toContain("plugin:window|hide");
       });
+
       expect(calls.filter((command) => command === "create_note")).toHaveLength(
         1
       );
@@ -1014,9 +1033,7 @@ describe("capture window", () => {
         editor.commands.setTextSelection(positions[0] ?? -1);
       });
       await user.keyboard("{Control>}o{/Control}");
-      await waitFor(() => {
-        expect(handed).toHaveLength(1);
-      });
+
       expect(handed).toStrictEqual([
         { jot: { caret: written[0]?.length, hostPath: "/notes/jot.md" } },
       ]);
@@ -1067,9 +1084,6 @@ describe("capture window", () => {
         editor.commands.setTextSelection(positions[0] ?? -1);
       });
       await user.keyboard("{Control>}o{/Control}");
-      await waitFor(() => {
-        expect(handed).toHaveLength(1);
-      });
 
       const saved =
         "| a           | b   |\n| ----------- | --- |\n| &lt;div&gt; | 2   |";
@@ -1122,6 +1136,7 @@ describe("capture window", () => {
         expect(calls).toContain("plugin:window|hide");
         expect(document.querySelector(".ProseMirror")?.textContent).toBe("");
       });
+
       expect(calls).not.toContain("create_note");
     });
 
@@ -1139,6 +1154,7 @@ describe("capture window", () => {
       });
       await user.keyboard("{Control>}f{/Control}");
       await user.keyboard("{Control>}{Shift>}{Backspace}{/Shift}{/Control}");
+
       expect(calls).not.toContain("plugin:window|hide");
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
         "still here"
@@ -1159,6 +1175,7 @@ describe("capture window", () => {
         editor.commands.focus("end");
       });
       await user.keyboard("{Control>}{Backspace}{/Control}");
+
       expect(calls).not.toContain("plugin:window|hide");
       expect(document.querySelector(".ProseMirror")?.textContent).toContain(
         "first line"

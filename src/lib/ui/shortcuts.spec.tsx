@@ -160,21 +160,31 @@ describe("shortcut registration lifecycle", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "first: Control+S, Control+O"
     );
+
     await user.keyboard("{Control>}so{/Control}");
     rerender(bindings("second", false));
+
     expect(screen.getByRole("status")).toHaveTextContent(
       "second: Control+S, Control+O"
     );
     expect(screen.getByRole("status")).not.toHaveTextContent("first");
+
     await user.keyboard("{Control>}so{/Control}");
+
     expect(calls).toStrictEqual(["first", "first"]);
+
     rerender(bindings("third", true));
     await user.keyboard("{Control>}so{/Control}");
+
     expect(calls).toStrictEqual(["first", "first", "third", "third"]);
     expect(warnings).not.toHaveBeenCalled();
+
     rerender(createElement(ChordReader));
+
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
     await user.keyboard("{Control>}so{/Control}");
+
     expect(calls).toHaveLength(4);
   });
 
@@ -231,8 +241,11 @@ describe("shortcut registration lifecycle", () => {
         );
       });
     });
+
     expect(container.textContent).toBe("committed");
+
     await user.keyboard("{Control>}so{/Control}");
+
     expect(calls).toStrictEqual(["committed", "committed"]);
   });
 });
@@ -258,10 +271,15 @@ describe("shortcut ownership", () => {
     }
 
     const { rerender } = render(createElement(Owner, { name: "save" }));
+
     expect(screen.getByRole("status").textContent).toBe("save");
+
     rerender(createElement(Owner, { name: "save capture" }));
+
     expect(screen.getByRole("status").textContent).toBe("save capture");
+
     await user.keyboard("{Control>}s{/Control}");
+
     expect(calls).toStrictEqual(["save capture"]);
   });
 
@@ -312,10 +330,13 @@ describe("shortcut ownership", () => {
 
     await user.keyboard("{Control>}12{/Control}");
     rerender(createElement(Owner, { changed: true }));
+
     expect(screen.getByRole("status").textContent).toBe(
       "switch tab: Mod+2, Mod+3"
     );
+
     await user.keyboard("{Control>}123{/Control}");
+
     expect(calls).toStrictEqual(["first", "second", "new second", "third"]);
   });
 });

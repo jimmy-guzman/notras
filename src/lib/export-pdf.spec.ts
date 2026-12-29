@@ -67,7 +67,7 @@ describe("export pdf", () => {
       | { state: Element | null; text: string | undefined }
       | undefined;
 
-    mockIPC((command, args) => {
+    const invoke = vi.fn<Parameters<typeof mockIPC>[0]>((command) => {
       if (command === "plugin:dialog|save") {
         return "/exports/hello.pdf";
       }
@@ -76,11 +76,6 @@ describe("export pdf", () => {
         return 672;
       }
 
-      expect(command).toBe("export_pdf");
-      expect(args).toStrictEqual({
-        path: "/exports/hello.pdf",
-        title: "Hello",
-      });
       const sheet = document.querySelector("body > .print-sheet");
       printed = {
         state:
@@ -93,6 +88,8 @@ describe("export pdf", () => {
       return null;
     });
 
+    mockIPC(invoke);
+
     const surface = surfaceOf(
       '<p><span class="note-find-match note-find-active"><span class="selected-text">hello</span></span></p><img class="ProseMirror-selectednode" alt=""><div class="code-block-wrapper code-block-editing"></div>'
     );
@@ -103,6 +100,10 @@ describe("export pdf", () => {
       "/exports/hello.pdf"
     );
 
+    expect(invoke.mock.lastCall?.slice(0, 2)).toStrictEqual([
+      "export_pdf",
+      { path: "/exports/hello.pdf", title: "Hello" },
+    ]);
     expect(printed).toStrictEqual({ state: null, text: "hello" });
     expect(document.querySelector(".print-sheet")).toBeNull();
     expect(surface.isConnected).toBeTruthy();

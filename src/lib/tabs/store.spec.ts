@@ -59,6 +59,7 @@ describe("store", () => {
       closeTab(id);
     });
     const { result } = renderHook(() => useTabSnapshot(id));
+
     expect(result.current).toBeUndefined();
 
     const snapshot = createStore<TabSnapshot>({
@@ -78,10 +79,13 @@ describe("store", () => {
         )
       );
     });
+
     expect(result.current?.title).toBe("Loaded");
+
     act(() => {
       snapshot.setState((state) => ({ ...state, title: "Edited" }));
     });
+
     expect(result.current?.title).toBe("Edited");
   });
 
@@ -118,6 +122,7 @@ describe("store", () => {
       });
 
       expect(restoreTabs()).toBeFalsy();
+
       await waitFor(() => {
         expect(logged).toMatchObject([
           {
@@ -190,6 +195,7 @@ describe("store", () => {
         })
       );
       restoreTabs();
+
       expect(hasTabSnapshot("kept-a")).toBeFalsy();
 
       registerTabSnapshot(
@@ -203,9 +209,11 @@ describe("store", () => {
           title: "Loaded",
         }))
       );
+
       expect(hasTabSnapshot("kept-a")).toBeTruthy();
 
       closeTab("kept-a");
+
       expect(hasTabSnapshot("kept-a")).toBeFalsy();
     });
   });
@@ -434,6 +442,7 @@ describe("store", () => {
         "note",
         "draft",
       ]);
+
       closeTab(getTabState().activeId);
     });
   });
@@ -777,22 +786,27 @@ describe(changeNoteMetadata, () => {
       changeTags((current) => current.filter((tag) => tag !== "removed")),
       changeTags((current) => [...current, "temporary"])
     );
+
     expect(parseNote(note.store.state.content).frontmatter.tags).toContain(
       "temporary"
     );
+
     changing.push(
       changeTags((current) => current.filter((tag) => tag !== "temporary"))
     );
+
     expect(parseNote(note.store.state.content).frontmatter.tags).toStrictEqual([
       "kept",
       "first",
       "second",
     ]);
+
     held.resolve({
       kind: "committed",
       receipt: { path: "errands.md", revision: "r1", updatedAt: new Date(1) },
     });
     await Promise.all(changing);
+
     expect(parseNote(writes.at(-1) ?? "").frontmatter.tags).toStrictEqual([
       "kept",
       "first",
@@ -849,11 +863,14 @@ describe(changeNoteMetadata, () => {
       closeTab(id);
     });
     const changing = changeTags((current) => [...current, "added"]);
+
     expect(parseNote(note.store.state.content).frontmatter.tags).toStrictEqual([
       "kept",
       "added",
     ]);
+
     held.reject(new Error("disk full"));
+
     await expect(changing).rejects.toThrow("disk full");
     expect(parseNote(note.store.state.content).frontmatter.tags).toStrictEqual([
       "kept",
@@ -875,19 +892,27 @@ describe("note choices", () => {
   it("should remember successful choices and leave automatic tab changes alone", () => {
     openNote("initial.md");
     const initial = getTabState().activeId;
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
     registerLoadedNote(initial, "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual(["initial.md"]);
 
     openNote("chosen.md", true);
     const chosen = getTabState().activeId;
+
     expect([...readVisits("/notes").keys()]).toStrictEqual(["initial.md"]);
+
     registerLoadedNote(chosen, "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "chosen.md",
       "initial.md",
     ]);
+
     activateTab(initial);
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "initial.md",
       "chosen.md",
@@ -896,18 +921,23 @@ describe("note choices", () => {
     showTab(chosen);
     moveTab(chosen, 0);
     closeTab(chosen);
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "initial.md",
       "chosen.md",
     ]);
+
     reopenTab();
     registerLoadedNote(chosen, "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "chosen.md",
       "initial.md",
     ]);
+
     activateTab(initial);
     openNote("chosen.md");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([
       "chosen.md",
       "initial.md",
@@ -919,12 +949,17 @@ describe("note choices", () => {
     const cancelled = getTabState().activeId;
     openNote("failed.md", true);
     registerLoadedNote(cancelled, "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
     closeTab(getTabState().activeId);
     registerLoadedNote(cancelled, "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
     openTab("external", "/outside.md");
     openDraft();
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
   });
 
@@ -932,13 +967,16 @@ describe("note choices", () => {
     openDraft();
     const draft = getTabState().activeId;
     renameTab(draft, "first.md", "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual(["first.md"]);
+
     openNote("second.md", true);
     registerLoadedNote(getTabState().activeId, "/notes");
     openDraft();
     const background = getTabState().activeId;
     activateTab(draft);
     renameTab(background, "background.md", "/notes");
+
     expect([...readVisits("/notes").keys()]).not.toContain("background.md");
   });
 
@@ -953,12 +991,17 @@ describe("note choices", () => {
     );
     restoreTabs();
     registerLoadedNote("restored", "/notes");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
     activateTab("restored");
+
     expect([...readVisits("/notes").keys()]).toStrictEqual(["a.md"]);
+
     closeTab("restored");
     openNote("b.md");
     registerLoadedNote(getTabState().activeId, "/other");
+
     expect([...readVisits("/other").keys()]).toStrictEqual(["b.md"]);
     expect([...readVisits("/notes").keys()]).toStrictEqual(["a.md"]);
   });

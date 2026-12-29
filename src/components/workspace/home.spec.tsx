@@ -163,6 +163,7 @@ describe("home", () => {
     act(() => {
       rememberNote("/notes", "b.md");
     });
+
     expect(
       within(list)
         .getAllByRole("button")
@@ -205,6 +206,7 @@ describe("home", () => {
       expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual(["b.md"]);
     });
     await screen.findByRole("heading", { name: "Opened" });
+
     expect(warn).not.toHaveBeenCalled();
 
     // With a tab open the same chord is the tab jump again.
@@ -212,6 +214,7 @@ describe("home", () => {
     act(() => {
       openNote("a.md", true);
     });
+
     expect(getTabState().activeId).not.toBe(opened);
 
     await user.keyboard("{Control>}1{/Control}");
@@ -224,6 +227,7 @@ describe("home", () => {
     mountHome([]);
 
     await screen.findByRole("heading", { name: "notras" });
+
     expect(
       screen.queryByRole("list", { name: "recent notes" })
     ).not.toBeInTheDocument();

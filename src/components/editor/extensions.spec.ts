@@ -174,12 +174,14 @@ describe("file markdown", () => {
       editor.state.doc.child(0).nodeSize + 1,
       "re"
     );
+
     expect(serializeMarkdown(editor)).toBe("first\n\nresecond\n\nthird");
 
     // Emptying the first two paragraphs makes the second one read the
     // first, which is where a block's markdown depends on its neighbor.
     editor.commands.deleteRange({ from: 1, to: 6 });
     editor.commands.deleteRange({ from: 3, to: 11 });
+
     expect(editor.state.doc.childCount).toBe(3);
     expect(serializeMarkdown(editor)).toBe(editor.getMarkdown());
     expect(serializeMarkdown(editor)).toContain("&nbsp;");

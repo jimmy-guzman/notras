@@ -329,6 +329,7 @@ describe("csv session", () => {
     await waitFor(() => {
       expect(getTabState().tabs.some((tab) => tab.id === id)).toBeFalsy();
     });
+
     expect(
       screen.queryByText("could not read this file")
     ).not.toBeInTheDocument();
@@ -379,6 +380,7 @@ describe("csv session", () => {
     expect(
       await screen.findByRole("cell", { hidden: true, name: "Lima" })
     ).toBeInTheDocument();
+
     onDisk = [["city"], ["Quito"]];
 
     act(() => {
@@ -553,6 +555,7 @@ describe("csv session", () => {
         { known: "r1", path: "/Users/me/data.csv" },
       ]);
     });
+
     expect(screen.getByRole("cell", { name: "Lima" })).toBeInTheDocument();
   });
 
