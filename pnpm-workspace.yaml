@@ -11,6 +11,8 @@ engineStrict: true
 minimumReleaseAge: 4320
 patchedDependencies:
   "@tiptap/core": patches/@tiptap__core.patch
+  "@tiptap/extension-code": patches/@tiptap__extension-code.patch
+  "@tiptap/extension-list": patches/@tiptap__extension-list.patch
   "@tiptap/markdown": patches/@tiptap__markdown.patch
   "@tiptap/react": patches/@tiptap__react.patch
 permissions:

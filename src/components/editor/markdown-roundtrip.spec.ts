@@ -1,4 +1,6 @@
-import { Editor, findChildren } from "@tiptap/core";
+import { Editor, Extension, findChildren } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
+import type { Node } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 
 import { attachmentLink } from "@/lib/utils/attachments";
@@ -6,6 +8,7 @@ import { attachmentLink } from "@/lib/utils/attachments";
 import { converterOf, hasString } from "./attrs";
 import {
   createEditorExtensions,
+  fileMarkdown,
   rememberSources,
   serializeMarkdown,
 } from "./extensions";
@@ -518,6 +521,243 @@ describe("markdown round-trip", () => {
     expect(reopened.state.doc.textContent).toBe("");
   });
 
+  it.for<[string, JSONContent[], string]>([
+    [
+      "bold code inside a word",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "x`a`y",
+    ],
+    [
+      "italic code inside a word",
+      [
+        {
+          marks: [{ type: "italic" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "`a`y",
+    ],
+    [
+      "struck code inside a word",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "strike" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+      ],
+      "x`a`",
+    ],
+    [
+      "bold brackets inside a word",
+      [
+        { text: "x", type: "text" },
+        { marks: [{ type: "bold" }], text: "(a)", type: "text" },
+        { text: "y", type: "text" },
+      ],
+      "x(a)y",
+    ],
+    [
+      "bold code that opens with a space after a letter",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: " a",
+          type: "text",
+        },
+        { text: " y", type: "text" },
+      ],
+      "x` a` y",
+    ],
+  ])(
+    "should write no stray delimiters for %s",
+    ([, content, saved], { onTestFinished }) => {
+      const editor = new Editor({
+        content: { content: [{ content, type: "paragraph" }], type: "doc" },
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      expect(serializeMarkdown(editor)).toBe(saved);
+    }
+  );
+
+  it.for<[string, JSONContent[], string]>([
+    [
+      "the bold text after bold code that follows a letter",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: " and more", type: "text" },
+      ],
+      "x`a` **and more**",
+    ],
+    [
+      "bold elsewhere in the paragraph",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { text: "y and ", type: "text" },
+        { marks: [{ type: "bold" }], text: "good", type: "text" },
+      ],
+      "x`a`y and **good**",
+    ],
+    [
+      "bold elsewhere beside a run that fails at both ends",
+      [
+        { marks: [{ type: "bold" }], text: "good", type: "text" },
+        { text: " x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: " mid ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "b",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "**good** x`a` mid `b`y",
+    ],
+    [
+      "bold on linked code inside a word",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [
+            { attrs: { href: "https://e.com" }, type: "link" },
+            { type: "bold" },
+            { type: "code" },
+          ],
+          text: "a",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "x[**`a`**](https://e.com)y",
+    ],
+  ])("should keep %s", ([, content, saved], { onTestFinished }) => {
+    const editor = new Editor({
+      content: { content: [{ content, type: "paragraph" }], type: "doc" },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe(saved);
+  });
+
+  it("should keep the link on an image beside a bold image inside a word", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              { text: "x", type: "text" },
+              {
+                attrs: { alt: "", src: "i.png" },
+                marks: [{ type: "bold" }],
+                type: "image",
+              },
+              { text: "y and ", type: "text" },
+              {
+                attrs: { alt: "", src: "j.png" },
+                marks: [{ attrs: { href: "https://e.com" }, type: "link" }],
+                type: "image",
+              },
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe(
+      "x![](i.png)y and [![](j.png)](https://e.com)"
+    );
+  });
+
+  it("should write no stray delimiters for bold code inside a word in a list", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              {
+                content: [
+                  {
+                    content: [
+                      { text: "x", type: "text" },
+                      {
+                        marks: [{ type: "bold" }, { type: "code" }],
+                        text: "a",
+                        type: "text",
+                      },
+                      { text: "y", type: "text" },
+                    ],
+                    type: "paragraph",
+                  },
+                ],
+                type: "listItem",
+              },
+            ],
+            type: "bulletList",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe("- x`a`y");
+  });
+
   it("should keep bold and italic around an image that ends the bold", ({
     onTestFinished,
   }) => {
@@ -665,6 +905,31 @@ describe("markdown round-trip", () => {
     ["a bold image before a link", "**![](i.png)**[b](https://e.com)"],
     ["a bold image before a code span", "**![](i.png)**`b`"],
   ])("should write %s in prose as typed", (_name, markdown) => {
+    expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it.each([
+    ["only spaces", "x`  `y"],
+    ["a space at the start", "x` a`y"],
+    ["a space at the end", "x`a `y"],
+    ["two spaces at each end", "x`  a  `y"],
+    ["only spaces inside bold", "**x`  `y**"],
+    ["only spaces inside a link", "[x`  `y](https://e.com)"],
+    ["a backtick at each end", "x`` `a` ``y"],
+  ])("should keep a code span that holds %s", (_name, markdown) => {
+    expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it.each([
+    ["linked code after it", "`a`[`b`](https://e.com)"],
+    ["linked code before it", "[`a`](https://e.com)`b`"],
+    ["linked code inside a sentence", "see `std::`[`Vec`](https://e.com) now"],
+    ["code under another link", "[`a`](https://e.com)[`b`](https://f.com)"],
+    ["bold code before linked code", "**`a`**[`b`](https://e.com)"],
+    ["bold code after it", "`a`**`b`**"],
+    ["italic code between two spans", "`a`*`b`*`c`"],
+    ["bold code that holds edge spaces", "`x`**`  a  `**"],
+  ])("should keep a code span apart from %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
   });
 
@@ -894,6 +1159,7 @@ describe("markdown round-trip", () => {
   it("should number items up from the first marker", () => {
     expect(roundtrip("1. a\n1. b\n1. c")).toBe("1. a\n2. b\n3. c");
     expect(roundtrip("3. a\n4. b")).toBe("3. a\n4. b");
+    expect(roundtrip("0. a\n1. b")).toBe("0. a\n1. b");
   });
 
   it.each([
@@ -2186,5 +2452,218 @@ describe("callouts", () => {
     editor.destroy();
 
     expect(calloutsOf(markdown)).toStrictEqual([null]);
+  });
+});
+
+describe("a tokenizer without a start", () => {
+  const fenced = Extension.create({
+    markdownTokenizer: {
+      level: "block",
+      name: "fenced",
+      tokenize: (src, _tokens, lexer) =>
+        src.startsWith(":::")
+          ? {
+              raw: src,
+              tokens: lexer.inlineTokens(src.slice(3)),
+              type: "fenced",
+            }
+          : undefined,
+    },
+    name: "fenced",
+    parseMarkdown: (token, helpers) =>
+      helpers.createNode(
+        "paragraph",
+        undefined,
+        helpers.parseInline(token.tokens ?? [])
+      ),
+  });
+
+  const textOf = (markdown: string) => {
+    const editor = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: [...createEditorExtensions({}), fenced],
+    });
+
+    const text = editor.getText();
+
+    editor.destroy();
+
+    return text;
+  };
+
+  it("should keep the plain text it does not match", () => {
+    expect(textOf("plain text")).toBe("plain text");
+  });
+
+  it("should still read its own syntax", () => {
+    expect(textOf("::: hi *there*")).toBe(" hi there");
+  });
+});
+
+/** Each character with its code mark, and its link unless it is a space. */
+const signatureOf = (doc: Node) => {
+  const parts: string[] = [];
+
+  doc.descendants((node) => {
+    const href = node.marks
+      .filter((mark) => mark.type.name === "link")
+      .map((mark) => String(mark.attrs.href))
+      .join("");
+
+    const inCode = node.marks.some((mark) => mark.type.name === "code");
+
+    parts.push(
+      ...(node.isText
+        ? Array.from(
+            node.text ?? "",
+            (char) => `${char}|${inCode}|${char === " " ? "" : href}`
+          )
+        : [`${node.type.name}|${href}`])
+    );
+  });
+
+  return parts.join("\n");
+};
+
+/** The emphasis on each character and inline node, which a save can drop but not add. */
+const emphasisOf = (doc: Node) => {
+  const parts: string[][] = [];
+
+  doc.descendants((node) => {
+    const emphasis = node.marks
+      .map((mark) => mark.type.name)
+      .filter((name) => name !== "code" && name !== "link");
+
+    parts.push(
+      ...(node.isText
+        ? Array.from(node.text ?? "", () => emphasis)
+        : [emphasis])
+    );
+  });
+
+  return parts;
+};
+
+describe("mark combinations", () => {
+  type Marks = NonNullable<JSONContent["marks"]>;
+
+  const bold = { type: "bold" };
+  const code = { type: "code" };
+  const italic = { type: "italic" };
+  const link = { attrs: { href: "https://e.com" }, type: "link" };
+  const strike = { type: "strike" };
+
+  const text = (value: string, marks: Marks = []): JSONContent => ({
+    marks,
+    text: value,
+    type: "text",
+  });
+
+  const image = (marks: Marks): JSONContent => ({
+    attrs: { alt: "", src: "i.png" },
+    marks,
+    type: "image",
+  });
+
+  /** Each inline a mark set can sit on. An image takes no code mark. */
+  const inlinesOf = (sets: Marks[], values: string[]) =>
+    sets.flatMap((marks) => [
+      ...values.map((value) => text(value, marks)),
+      ...(marks.includes(code) ? [] : [image(marks)]),
+    ]);
+
+  /** The neighbours decide whether marked reads a delimiter back. */
+  const between = (inline: JSONContent[], lefts: string[], rights: string[]) =>
+    lefts.flatMap((left) =>
+      rights.map((right) => [
+        ...(left === "" ? [] : [text(left)]),
+        ...inline,
+        ...(right === "" ? [] : [text(right)]),
+      ])
+    );
+
+  const alone = inlinesOf(
+    [
+      [bold],
+      [italic],
+      [strike],
+      [code],
+      [link],
+      [bold, code],
+      [italic, code],
+      [strike, code],
+      [link, code],
+      [bold, italic],
+      [bold, link],
+      [bold, link, code],
+      [bold, italic, strike],
+      [bold, italic, strike, code],
+    ],
+    ["a", " a", "a ", " a ", "  ", "(a)", "*", "a`b", "[a]"]
+  ).flatMap((inline) =>
+    between([inline], ["", "x", "x ", "("], ["", "y", " y"])
+  );
+
+  const paired = inlinesOf(
+    [
+      [bold],
+      [italic],
+      [code],
+      [link],
+      [bold, code],
+      [italic, code],
+      [link, code],
+      [bold, link],
+    ],
+    ["a", " a", "(a)"]
+  );
+
+  const sideBySide = paired.flatMap((first) =>
+    paired
+      .filter((second) => second.marks !== first.marks)
+      .flatMap((second) => between([first, second], ["", "x"], ["", "y"]))
+  );
+
+  // A paragraph drops the spaces that open it.
+  const cases = [...alone, ...sideBySide].filter(
+    (content) => content[0]?.text?.startsWith(" ") !== true
+  );
+
+  it("should save each one without changing its text, code or links, or adding emphasis", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+
+    const changed = cases.filter((content) => {
+      const before = editor.schema.nodeFromJSON({
+        content: [{ content, type: "paragraph" }],
+        type: "doc",
+      });
+
+      const emphasis = emphasisOf(before);
+      const saved = fileMarkdown(manager, before);
+      const after = editor.schema.nodeFromJSON(manager.parse(saved));
+
+      return (
+        signatureOf(after) !== signatureOf(before) ||
+        fileMarkdown(manager, after) !== saved ||
+        emphasisOf(after).some((marks, index) =>
+          marks.some((mark) => emphasis[index]?.includes(mark) !== true)
+        )
+      );
+    });
+
+    expect(changed).toStrictEqual([]);
   });
 });

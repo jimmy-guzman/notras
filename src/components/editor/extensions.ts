@@ -818,16 +818,6 @@ function renderInDoc(
 
 const DELIMITER = /[*_~]/gu;
 
-/** The block's nodes of the given types in order, without looking inside them. */
-function nodesOfTypes(
-  json: JSONContent,
-  types: ReadonlySet<string>
-): JSONContent[] {
-  return (json.content ?? []).flatMap((child) =>
-    types.has(child.type ?? "") ? [child] : nodesOfTypes(child, types)
-  );
-}
-
 function delimiterCount(json: JSONContent): number {
   return (json.content ?? []).reduce(
     (count, child) => count + delimiterCount(child),
@@ -835,85 +825,117 @@ function delimiterCount(json: JSONContent): number {
   );
 }
 
-function markKey(json: JSONContent | undefined) {
-  return (json?.marks ?? [])
-    .map((mark) => mark.type)
-    .toSorted()
-    .join(",");
+/** The marks whose delimiters marked reads only where its flanking rules allow. */
+const EMPHASIS: ReadonlySet<string> = new Set(["bold", "italic", "strike"]);
+
+function isEmphasized(json: JSONContent) {
+  return json.marks?.some((mark) => EMPHASIS.has(mark.type)) === true;
 }
 
-function withoutMarksOn(
-  json: JSONContent,
-  unmarked: ReadonlySet<JSONContent>
-): JSONContent {
-  if (unmarked.has(json)) {
-    const { marks: _marks, ...rest } = json;
+/** The emphasized inline nodes that sit side by side, which share their delimiters. */
+function emphasizedRuns(inline: JSONContent[]) {
+  return inline.flatMap((child, start) => {
+    const before = inline[start - 1];
 
-    return rest;
-  }
+    if (
+      !isEmphasized(child) ||
+      (before !== undefined && isEmphasized(before))
+    ) {
+      return [];
+    }
 
-  return json.content === undefined
-    ? json
-    : {
-        ...json,
-        content: json.content.map((child) => withoutMarksOn(child, unmarked)),
-      };
+    const end = inline.findIndex(
+      (next, index) => index > start && !isEmphasized(next)
+    );
+
+    return [inline.slice(start, end === -1 ? undefined : end)];
+  });
 }
 
 /**
- * The block with marks kept only on the inline nodes whose marks read back.
- * A mark on an image or inline HTML is written as delimiters around the node,
- * which marked reads only where its flanking rules allow, so the block is
- * parsed back instead of predicting them. A text that gains a delimiter means
- * one stayed literal, and every node in the block loses its marks. The editor
- * keeps showing the marks until the note is reopened.
+ * The inline nodes whose emphasis leaves a delimiter as text. A candidate
+ * counts when writing it plain leaves fewer of them.
  */
-function withReadableMarks(
-  manager: MarkdownConverter,
-  json: JSONContent,
-  previous: JSONContent | undefined,
-  types: ReadonlySet<string>
-): JSONContent {
-  const nodes = nodesOfTypes(json, types);
+function unreadableInlines(
+  candidates: JSONContent[][],
+  strayDelimiters: (plain: ReadonlySet<JSONContent>) => number
+) {
+  let plain: ReadonlySet<JSONContent> = new Set();
+  let stray = strayDelimiters(plain);
 
-  if (nodes.every((node) => markKey(node) === "")) {
+  for (const inlines of candidates) {
+    if (stray <= 0) {
+      break;
+    }
+
+    const wider = new Set([...plain, ...inlines]);
+    const left = strayDelimiters(wider);
+
+    if (left < stray) {
+      plain = wider;
+      stray = left;
+    }
+  }
+
+  return plain;
+}
+
+/**
+ * The block with emphasis kept only where its delimiters read back. marked
+ * leaves a delimiter as text where its flanking rules refuse it, around bold
+ * code or a bold image inside a word for one, so each paragraph is parsed back
+ * instead of predicting them. A text or inline node that fails keeps its code
+ * and link marks, and the editor keeps showing its emphasis until the note is
+ * reopened.
+ *
+ * Each paragraph is read back alone, since its delimiters meet only its own
+ * content, and reading the whole block for every try took 1.2 seconds on a
+ * list of 200 bold items. A run can fail at both ends, where no single node
+ * clears it, so each node is tried alone and then each run whole.
+ */
+function withReadableEmphasis(
+  manager: MarkdownConverter,
+  json: JSONContent
+): JSONContent {
+  const { content } = json;
+
+  if (content === undefined) {
     return json;
   }
 
-  const readBack = manager.parse(renderInDoc(manager, json, previous));
-  const backNodes = nodesOfTypes(readBack, types);
+  const runs = emphasizedRuns(content);
 
-  const strayDelimiters =
-    backNodes.length !== nodes.length ||
-    delimiterCount(readBack) !== delimiterCount(json);
+  if (runs.length === 0) {
+    return {
+      ...json,
+      content: content.map((child) => withReadableEmphasis(manager, child)),
+    };
+  }
 
-  const unreadable = nodes.filter(
-    (node, index) =>
-      markKey(node) !== "" &&
-      (strayDelimiters || markKey(node) !== markKey(backNodes[index]))
+  const without = (plain: ReadonlySet<JSONContent>) => ({
+    ...json,
+    content: content.map((child) =>
+      plain.has(child)
+        ? {
+            ...child,
+            marks: child.marks?.filter((mark) => !EMPHASIS.has(mark.type)),
+          }
+        : child
+    ),
+  });
+
+  const plain = unreadableInlines(
+    [
+      ...runs.flat().map((inline) => [inline]),
+      ...runs.filter((run) => run.length > 1),
+    ],
+    (inlines) =>
+      delimiterCount(
+        manager.parse(renderInDoc(manager, without(inlines), undefined))
+      ) - delimiterCount(json)
   );
 
-  return unreadable.length === 0
-    ? json
-    : withReadableMarks(
-        manager,
-        withoutMarksOn(json, new Set(unreadable)),
-        previous,
-        types
-      );
-}
-
-/** The inline nodes other than text and hard breaks, which marks wrap whole. */
-function markableNodeTypes(node: Node) {
-  const { schema } = node.type;
-
-  return new Set(
-    Object.values(schema.nodes).flatMap((type) =>
-      type.isInline && !type.isText && type !== schema.linebreakReplacement
-        ? [type.name]
-        : []
-    )
-  );
+  return plain.size === 0 ? json : without(plain);
 }
 
 function renderBlock(
@@ -934,12 +956,7 @@ function renderBlock(
 
   const before = previous === undefined ? undefined : contentOf(previous);
 
-  const json = withReadableMarks(
-    manager,
-    contentOf(node),
-    before,
-    markableNodeTypes(node)
-  );
+  const json = withReadableEmphasis(manager, contentOf(node));
 
   const escaped = renderInDoc(manager, json, before);
   const standIns = freeStandIns(before === undefined ? [json] : [before, json]);

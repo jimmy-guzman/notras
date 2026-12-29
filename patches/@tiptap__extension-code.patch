@@ -1,0 +1,43 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 22c5de9cba6c07192a1e1568571b80ad32085edf..8d196661124d1c86b683a67304c7ce94ded53cd9 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -90,7 +90,7 @@ const Code = _tiptap_core.Mark.create({
+ 		if (!node.content) return "";
+ 		const markText = typeof (context === null || context === void 0 || (_context$meta = context.meta) === null || _context$meta === void 0 ? void 0 : _context$meta.markText) === "string" ? context.meta.markText : "";
+ 		const fence = "`".repeat(shortestUnusedBacktickRun(markText));
+-		const padding = markText.startsWith("`") || markText.endsWith("`") ? " " : "";
++		const padding = markText.startsWith("`") || markText.endsWith("`") || /^ .*[^ ].* $/su.test(markText) ? " " : "";
+ 		return `${fence}${padding}${h.renderChildren(node.content)}${padding}${fence}`;
+ 	},
+ 	addCommands() {
+diff --git a/dist/index.js b/dist/index.js
+index b5c89c87f8ce9fab2ee528c071ff0451a91fa016..18ee05bab10697ebd21728dff2c56e98c975a79b 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -86,7 +86,7 @@ const Code = Mark.create({
+ 		if (!node.content) return "";
+ 		const markText = typeof (context === null || context === void 0 || (_context$meta = context.meta) === null || _context$meta === void 0 ? void 0 : _context$meta.markText) === "string" ? context.meta.markText : "";
+ 		const fence = "`".repeat(shortestUnusedBacktickRun(markText));
+-		const padding = markText.startsWith("`") || markText.endsWith("`") ? " " : "";
++		const padding = markText.startsWith("`") || markText.endsWith("`") || /^ .*[^ ].* $/su.test(markText) ? " " : "";
+ 		return `${fence}${padding}${h.renderChildren(node.content)}${padding}${fence}`;
+ 	},
+ 	addCommands() {
+diff --git a/src/code.ts b/src/code.ts
+index 74f3d505b27317a3bc5112edc814c49738c852a7..44ecc392a375ecc4d59013ab4706414b70c07128 100644
+--- a/src/code.ts
++++ b/src/code.ts
+@@ -149,7 +149,11 @@ export const Code = Mark.create<CodeOptions>({
+     const markText = typeof context?.meta?.markText === 'string' ? context.meta.markText : ''
+     const fence = '`'.repeat(shortestUnusedBacktickRun(markText))
+     // CommonMark strips one space on each side, so padding keeps backticks apart
+-    const padding = markText.startsWith('`') || markText.endsWith('`') ? ' ' : ''
++    // and keeps a space the span has at both ends
++    const padding =
++      markText.startsWith('`') || markText.endsWith('`') || /^ .*[^ ].* $/su.test(markText)
++        ? ' '
++        : ''
+ 
+     return `${fence}${padding}${h.renderChildren(node.content)}${padding}${fence}`
+   },
