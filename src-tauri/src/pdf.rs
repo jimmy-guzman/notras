@@ -177,7 +177,6 @@ mod native {
 /// width the copy that prints is measured at: the surface's 672px, or less
 /// on a paper narrower than 8in.
 #[tauri::command]
-#[specta::specta]
 pub fn pdf_layout_width() -> Result<f64, CommandError> {
     #[cfg(target_os = "macos")]
     {
@@ -191,7 +190,6 @@ pub fn pdf_layout_width() -> Result<f64, CommandError> {
 
 /// Write the webview's current document to `path` as a paginated PDF.
 #[tauri::command]
-#[specta::specta]
 pub async fn export_pdf<R: Runtime>(
     webview: tauri::Webview<R>,
     path: String,

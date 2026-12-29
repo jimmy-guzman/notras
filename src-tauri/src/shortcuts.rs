@@ -311,7 +311,6 @@ fn move_anywhere<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_shortcuts<R: Runtime>(app: AppHandle<R>) -> Result<CustomShortcuts, CommandError> {
     app.state::<Settings>().shortcuts()
 }
@@ -321,7 +320,6 @@ pub fn get_shortcuts<R: Runtime>(app: AppHandle<R>) -> Result<CustomShortcuts, C
 /// app is then registered before the save, so one the system refuses is never
 /// saved.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_shortcuts<R: Runtime>(
     app: AppHandle<R>,
     shortcuts: CustomShortcuts,

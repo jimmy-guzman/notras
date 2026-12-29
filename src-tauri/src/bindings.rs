@@ -8,19 +8,19 @@ use notras_core::{MutationWarning, UnixMillis};
 
 /// The main and capture windows flush their unsaved buffers and answer
 /// `quit_app`, or call the quit off with `cancel_quit`.
-#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct AppQuit {
     pub ending: Ending,
 }
 
 /// Relative paths whose saved content or index rows changed; empty means the library.
 /// A folder named like a note ends in a slash.
-#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 pub struct NotesChanged {
     pub paths: Vec<String>,
 }
 
-#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
+#[derive(serde::Serialize, specta::Type, tauri_specta::Event)]
 pub struct MutationWarnings {
     pub warnings: Vec<MutationWarning>,
 }
@@ -33,13 +33,13 @@ pub struct JotContinued {
     pub host_path: String,
 }
 
-#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct JotQueued;
 
-#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct SearchResultQueued;
 
-#[derive(Clone, Serialize, specta::Type)]
+#[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum SettingKey {
     #[cfg_attr(
@@ -52,14 +52,14 @@ pub enum SettingKey {
 }
 
 /// A setting saved and painted, for every window showing it to read again.
-#[derive(Clone, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct SettingChanged {
     pub key: SettingKey,
 }
 
 /// The settings window asks the main window to switch to a folder, since the
 /// main window holds the open notes that have to land first.
-#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 pub struct NotesDirChosen {
     pub path: String,
     /// Names this request, so its answers cannot settle a later one.
@@ -68,7 +68,7 @@ pub struct NotesDirChosen {
 
 /// The main window's answers to `NotesDirChosen`, each naming its request:
 /// `Started` as soon as it takes the request, then `Done` or `Failed`.
-#[derive(Clone, Deserialize, Serialize, specta::Type, tauri_specta::Event)]
+#[derive(Deserialize, Serialize, specta::Type, tauri_specta::Event)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum NotesDirSwitch {
     Started {
@@ -102,62 +102,60 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
         // Exported integers are line numbers, counts and millisecond
         // timestamps, all far below 2^53.
         .dangerously_cast_bigints_to_number()
-        // Specta collects metadata in a nested function, which needs a concrete
-        // runtime. Tauri infers the actual handler runtime independently.
         .commands(tauri_specta::collect_commands![
             clipboard::read_clipboard_source,
             clipboard::read_clipboard_text,
-            notes::attach_file::<tauri::Wry>,
-            notes::attach_image::<tauri::Wry>,
-            notes::cancel_quit::<tauri::Wry>,
-            notes::classify_open_paths::<tauri::Wry>,
-            notes::clear_conflict::<tauri::Wry>,
-            notes::delete_note::<tauri::Wry>,
-            notes::get_notes_dir::<tauri::Wry>,
-            notes::index_status::<tauri::Wry>,
-            notes::list_folders::<tauri::Wry>,
-            notes::list_images::<tauri::Wry>,
-            notes::list_notes::<tauri::Wry>,
-            notes::list_tags::<tauri::Wry>,
-            notes::read_connections::<tauri::Wry>,
-            notes::search_notes::<tauri::Wry>,
-            notes::pending_open_files::<tauri::Wry>,
-            notes::quit_app::<tauri::Wry>,
-            notes::read_conflict::<tauri::Wry>,
+            notes::attach_file::<R>,
+            notes::attach_image::<R>,
+            notes::cancel_quit::<R>,
+            notes::classify_open_paths::<R>,
+            notes::clear_conflict::<R>,
+            notes::delete_note::<R>,
+            notes::get_notes_dir::<R>,
+            notes::index_status::<R>,
+            notes::list_folders::<R>,
+            notes::list_images::<R>,
+            notes::list_notes::<R>,
+            notes::list_tags::<R>,
+            notes::read_connections::<R>,
+            notes::search_notes::<R>,
+            notes::pending_open_files::<R>,
+            notes::quit_app::<R>,
+            notes::read_conflict::<R>,
             notes::read_code_if_moved,
             notes::read_csv_if_moved,
             notes::read_csv_rows,
             notes::read_external,
-            notes::read_note::<tauri::Wry>,
-            notes::reindex_all::<tauri::Wry>,
-            notes::restart_app::<tauri::Wry>,
-            notes::create_note::<tauri::Wry>,
-            notes::move_note::<tauri::Wry>,
-            notes::open_code::<tauri::Wry>,
-            notes::open_csv::<tauri::Wry>,
-            notes::open_external_file::<tauri::Wry>,
-            notes::open_linked_file::<tauri::Wry>,
-            notes::resolve_external_link::<tauri::Wry>,
-            notes::resolve_linked_file::<tauri::Wry>,
-            notes::set_notes_dir::<tauri::Wry>,
-            notes::stash_conflict::<tauri::Wry>,
-            notes::write_external::<tauri::Wry>,
-            notes::save_note::<tauri::Wry>,
-            pdf::export_pdf::<tauri::Wry>,
+            notes::read_note::<R>,
+            notes::reindex_all::<R>,
+            notes::restart_app::<R>,
+            notes::create_note::<R>,
+            notes::move_note::<R>,
+            notes::open_code::<R>,
+            notes::open_csv::<R>,
+            notes::open_external_file::<R>,
+            notes::open_linked_file::<R>,
+            notes::resolve_external_link::<R>,
+            notes::resolve_linked_file::<R>,
+            notes::set_notes_dir::<R>,
+            notes::stash_conflict::<R>,
+            notes::write_external::<R>,
+            notes::save_note::<R>,
+            pdf::export_pdf::<R>,
             pdf::pdf_layout_width,
-            shortcuts::get_shortcuts::<tauri::Wry>,
-            shortcuts::set_shortcuts::<tauri::Wry>,
-            windows::continue_jot::<tauri::Wry>,
-            windows::dismiss_search::<tauri::Wry>,
-            windows::get_appearance::<tauri::Wry>,
-            windows::get_theme::<tauri::Wry>,
-            windows::open_search_result::<tauri::Wry>,
-            windows::take_pending_jots::<tauri::Wry>,
-            windows::pending_search_results::<tauri::Wry>,
-            windows::set_appearance::<tauri::Wry>,
-            windows::set_theme::<tauri::Wry>,
-            windows::show_capture::<tauri::Wry>,
-            windows::show_settings::<tauri::Wry>,
+            shortcuts::get_shortcuts::<R>,
+            shortcuts::set_shortcuts::<R>,
+            windows::continue_jot::<R>,
+            windows::dismiss_search::<R>,
+            windows::get_appearance::<R>,
+            windows::get_theme::<R>,
+            windows::open_search_result::<R>,
+            windows::take_pending_jots::<R>,
+            windows::pending_search_results::<R>,
+            windows::set_appearance::<R>,
+            windows::set_theme::<R>,
+            windows::show_capture::<R>,
+            windows::show_settings::<R>,
         ])
         .events(tauri_specta::collect_events![
             AppQuit,
@@ -422,7 +420,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -463,7 +461,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -611,7 +609,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let capture = tauri::WebviewWindowBuilder::new(&app, "capture", Default::default())
             .build()
             .unwrap();
@@ -665,7 +663,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -718,7 +716,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -767,7 +765,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -862,7 +860,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -915,7 +913,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -980,7 +978,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -1061,7 +1059,7 @@ mod tests {
         let search = tauri::WebviewWindowBuilder::new(&app, "search", Default::default())
             .build()
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         assert_eq!(
             invoke(&search, "get_notes_dir", json!({})).unwrap(),
             json!(notes.canonicalize().unwrap())
@@ -1204,7 +1202,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         for label in ["main", "capture", "search"] {
             tauri::WebviewWindowBuilder::new(&app, label, Default::default())
                 .build()
@@ -1226,7 +1224,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let capture = tauri::WebviewWindowBuilder::new(&app, "capture", Default::default())
             .build()
             .unwrap();
@@ -1278,7 +1276,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let status_app = app.handle().clone();
         app.manage(AppState {
             library: crate::library::LibraryOwner::new(
@@ -1333,7 +1331,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -1394,7 +1392,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -1589,7 +1587,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
