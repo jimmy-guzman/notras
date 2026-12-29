@@ -46,7 +46,7 @@ const LIST_DELIMITER = /^\s*\d+(?<delimiter>[.)])/u;
 const LAST_MARKER = 999_999_999;
 
 /** The integer HTML reads from `start`, when a marker can hold it. */
-const PASTED_START = /^\s*\+?(?<start>\d{1,9})(?!\d)/u;
+const PASTED_START = /^\s*\+?0*(?<start>\d{1,9})(?!\d)/u;
 
 /** Upstream's pattern takes any number of digits. */
 const TYPED_MARKER = /^(?<start>\d{1,9})\.\s$/u;

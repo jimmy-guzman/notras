@@ -221,7 +221,10 @@ describe("markdown paste", () => {
       '<ol start="999999999"><li>x</li><li>y</li></ol>',
       "999999999. x\n999999999. y",
     ],
+    ['<ol start="0000000002"><li>x</li></ol>', "2. x"],
+    ['<ol start="0000000000"><li>x</li></ol>', "0. x"],
     ['<ol start="1000000000"><li>x</li></ol>', "1. x"],
+    ['<ol start="01000000000"><li>x</li></ol>', "1. x"],
     ['<ol type="a"><li>x</li></ol>', "1. x"],
     ['<ol type="i" start="0"><li>x</li></ol>', "0. x"],
     [
