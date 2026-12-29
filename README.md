@@ -140,7 +140,7 @@ Change a main window shortcut, quick capture or search notes under shortcuts in 
 | `esc` | (review) back to the note |
 | `⌘⏎` | (review) resolve |
 
-- `⌘⇧D`, `⌘⇧Y`, `⌘⇧L` and `⌘⌥G` need a note from your library. A file opened from outside has no frontmatter and is not in the index.
+- `⌘⇧D`, `⌘⇧Y` and `⌘⇧L` need a note from your library. A file opened from outside has no frontmatter and is not in the index.
 - The palette and tab shortcuts do not reach the capture window. `esc`, `⌘⏎`, `⌘O`, `⌘⇧⌫`, `⌘F` and the editor's own keys do. Closing the capture window or quitting saves the jot, the same as `esc`.
 
 </details>
@@ -164,7 +164,7 @@ notras graph --broken                    # links to notes that do not exist
 
 The app's search reads words, `OR`, quotes and `-word` the same way.
 
-To tell an agent about it, paste this into its `AGENTS.md`:
+To tell an agent about it in every project, paste this into your personal instructions for it, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`:
 
 ```md
 `notras` searches my notes and shows how they connect. Run `notras --help` first.
