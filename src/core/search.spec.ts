@@ -147,6 +147,8 @@ describe("search text", () => {
     "coffee OR tea",
     '"command line" -draft',
     '-"command line"',
+    '-"fix #12"',
+    'coffee -"see link:x"',
     '"command li',
   ])("should pass %s through as typed", (text) => {
     expect(parseSearch(text)).toStrictEqual({
@@ -155,6 +157,19 @@ describe("search text", () => {
       query: text,
     });
   });
+});
+
+describe("phrases beside filters", () => {
+  it.each(['"C:\\"', '-"C:\\"'])(
+    "should end %s at its quote and read the filter after it",
+    (phrase) => {
+      expect(parseSearch(`${phrase} #work`)).toStrictEqual({
+        filters: [{ kind: "tag", value: "work" }],
+        incomplete: false,
+        query: phrase,
+      });
+    }
+  );
 });
 
 describe("relationship and destination filters", () => {

@@ -16,7 +16,7 @@ Actionable future work belongs in GitHub issues. Check for an existing issue fir
 
 - **Follow the ecosystem's filename casing convention, and apply it to directories too.** kebab-case in TypeScript, snake_case in Rust. Framework-reserved filenames are exempt.
 
-- **Test files are named `*.spec.ts` and live next to the code they test.** Rust tests live in `#[cfg(test)]` modules in the same file. Tests that run the built `notras-cli` live in `src-tauri/tests/`, since Cargo hands a built program only to tests there.
+- **Test files are named `*.spec.ts` and live next to the code they test.** Rust tests live in `#[cfg(test)]` modules in the same file. Tests that run the built `notras` command live in `src-tauri/tests/`, since Cargo hands a built program only to tests there.
 
 - **Name functions for what they do.** A caller should predict a function's return and throw behavior from its name. Do not hide filtering, auth, routing, or special-casing inside a function named for fetching or computing. Split a function that decides whether work should happen from the one that does it, and name the deciding part.
 

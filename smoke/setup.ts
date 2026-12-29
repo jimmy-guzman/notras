@@ -131,7 +131,7 @@ export async function setup(
     );
     // WebKit keys an unbundled binary's default data store by executable name, so a per-run name keeps both launches on one store that no other run shares.
     const binary = path.join(run, identifier);
-    await cp(path.join(root, "cargo/debug/notras"), binary);
+    await cp(path.join(root, "cargo/debug/notras-app"), binary);
     project.provide("smoke", { artifacts, binary, note });
 
     return async () => {

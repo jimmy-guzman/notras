@@ -51,6 +51,8 @@ impl ReadView {
             }
         })?;
         let conn = Connection::open_in_memory()?;
+        // SQLite sorts a large library in a temporary file otherwise.
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         index::ensure_schema(&conn)?;
         let mut scan = Scan::new(notes_dir, true);
         while !scan.step(&conn, &root)? {}
@@ -135,7 +137,7 @@ pub struct LibrarySearch {
 }
 
 /// A line of a note that a search matched, by its number in the file.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone)]
 pub struct FoundLine {
     pub line: usize,
     pub text: String,
@@ -169,8 +171,10 @@ struct TextMatch {
     left_out: Option<String>,
     /// Matches any asked word, to mark where a note holds one.
     marks: Option<String>,
-    /// The words as typed, which one title can equal.
+    /// The words without their quotes, which one title can equal.
     title: Option<String>,
+    /// The whole text, which a title that holds quotes or symbols can equal.
+    typed: String,
 }
 
 /// The words of `text` as FTS5 splits them.
@@ -190,6 +194,42 @@ fn words(text: &str) -> Vec<&str> {
         .collect()
 }
 
+/// A word or phrase of search text.
+struct Part<'a> {
+    leaves_out: bool,
+    /// Its last word may be unfinished, so it matches from its start.
+    open: bool,
+    quoted: bool,
+    /// Without its dash or quotes.
+    typed: &'a str,
+}
+
+/// The part `text` starts with, and the text after it.
+fn next_part(text: &str) -> (Part<'_>, &str) {
+    let left_out = text
+        .strip_prefix('-')
+        .filter(|after| !after.starts_with(|ch: char| ch == '-' || ch.is_whitespace()));
+    let undashed = left_out.unwrap_or(text);
+    let (typed, after, quoted, open) = match undashed.strip_prefix('"') {
+        Some(phrase) => match phrase.split_once('"') {
+            Some((phrase, after)) => (phrase, after, true, false),
+            None => (phrase, "", true, true),
+        },
+        None => {
+            let (word, after) =
+                undashed.split_at(undashed.find(char::is_whitespace).unwrap_or(undashed.len()));
+            (word, after, false, true)
+        }
+    };
+    let part = Part {
+        leaves_out: left_out.is_some(),
+        open,
+        quoted,
+        typed,
+    };
+    (part, after.trim_start())
+}
+
 /// Read search text: `OR` splits the whole search, `"two words"` is a phrase of
 /// whole words, and `-word` leaves notes out of every side. A quote still open runs to the
 /// end and its last word matches from its start, so typing keeps answering.
@@ -199,39 +239,29 @@ fn text_match(text: &str) -> Option<TextMatch> {
     let mut sides = vec![Side::default()];
     let mut rest = text.trim_start();
     while !rest.is_empty() {
-        let leaves_out = rest
-            .strip_prefix('-')
-            .filter(|after| !after.starts_with(|ch: char| ch == '-' || ch.is_whitespace()));
-        let part = leaves_out.unwrap_or(rest);
-        let (typed, after, quoted, open) = match part.strip_prefix('"') {
-            Some(phrase) => match phrase.split_once('"') {
-                Some((phrase, after)) => (phrase, after, true, false),
-                None => (phrase, "", true, true),
-            },
-            None => {
-                let (word, after) =
-                    part.split_at(part.find(char::is_whitespace).unwrap_or(part.len()));
-                (word, after, false, true)
-            }
-        };
-        rest = after.trim_start();
-        if typed == "OR" && !quoted && leaves_out.is_none() {
+        let (part, after) = next_part(rest);
+        rest = after;
+        if part.typed == "OR" && !part.quoted && !part.leaves_out {
             sides.push(Side::default());
             continue;
         }
-        let found = words(typed);
+        let found = words(part.typed);
         if found.is_empty() {
             continue;
         }
         // Quoted, so a term like `NOT` reads as a word and not an operator.
-        let phrase = format!("\"{}\"{}", found.join(" "), if open { "*" } else { "" });
-        if leaves_out.is_some() {
+        let phrase = format!(
+            "\"{}\"{}",
+            found.join(" "),
+            if part.open { "*" } else { "" }
+        );
+        if part.leaves_out {
             left_out.push(phrase);
             continue;
         }
         let side = sides.last_mut().expect("a search has a side");
-        side.typed.push(typed);
-        if quoted {
+        side.typed.push(part.typed);
+        if part.quoted {
             side.asked.push(phrase);
         } else {
             side.asked
@@ -264,6 +294,7 @@ fn text_match(text: &str) -> Option<TextMatch> {
             [side] => Some(side.typed.join(" ")),
             _ => None,
         },
+        typed: text.trim().to_owned(),
     };
     (matched.asked.is_some() || matched.left_out.is_some()).then_some(matched)
 }
@@ -290,7 +321,7 @@ fn rank_notes(
     let order = if newest_first {
         "note.updated_at DESC, note.path"
     } else {
-        "lower(note.title) = lower(:title) DESC, hit.titled DESC,
+        "lower(note.title) IN (lower(:title), lower(:typed)) DESC, hit.titled DESC,
          note.pinned DESC, hit.relevance, note.updated_at DESC, note.path"
     };
     // bm25 is negative on a hit and 0 without one, so weighting only the
@@ -317,6 +348,7 @@ fn rank_notes(
     let asked = text.and_then(|text| text.asked.as_ref());
     let left_out = text.and_then(|text| text.left_out.as_ref());
     let title = text.and_then(|text| text.title.as_ref());
+    let typed = text.map(|text| &text.typed);
     let pinned_only = filters.pinned_only.unwrap_or(false);
     let mut params: Vec<(&str, &dyn ToSql)> = vec![
         (":asked", &asked),
@@ -328,6 +360,7 @@ fn rank_notes(
     ];
     if !newest_first {
         params.push((":title", &title));
+        params.push((":typed", &typed));
     }
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(params.as_slice(), |row| {
@@ -451,69 +484,6 @@ fn marked_lines(conn: &Connection, id: i64, marks: &str) -> Result<Vec<FoundLine
         .collect())
 }
 
-/// The notes each filter of a [`LibrarySearch`] keeps, and the lines that made
-/// it keep them.
-fn filter_lines(
-    view: &ReadView,
-    search: &LibrarySearch,
-) -> Result<Vec<HashMap<String, Vec<FoundLine>>>, CommandError> {
-    fn by_note(
-        found: impl IntoIterator<Item = (String, usize, String)>,
-    ) -> HashMap<String, Vec<FoundLine>> {
-        let mut lines: HashMap<String, Vec<FoundLine>> = HashMap::new();
-        for (path, line, text) in found {
-            lines
-                .entry(path)
-                .or_default()
-                .push(FoundLine { line, text });
-        }
-        lines
-    }
-
-    let notes = select_notes(&view.conn, &NoteFilters::default(), &[])?;
-    let links = select_links(&view.conn, true)?;
-    let mut kept = Vec::new();
-    for filter in &search.filters {
-        kept.push(match filter {
-            SearchFilter::Link(value) => by_note(
-                links_holding(&links, value)
-                    .map(|link| (link.path.clone(), link.line, link.context.clone())),
-            ),
-            _ => filter_matches(view, filter, &notes, &links)?
-                .into_keys()
-                .map(|path| (path, Vec::new()))
-                .collect(),
-        });
-    }
-    if !search.linking_to.is_empty() {
-        let connections = relationships::graph(&notes, &links, &[]).connections;
-        for path in &search.linking_to {
-            let to_note = connections.iter().filter(|link| link.to == *path);
-            kept.push(by_note(to_note.flat_map(|link| {
-                link.lines
-                    .iter()
-                    .map(|line| (link.from.clone(), line.line, line.context.clone()))
-            })));
-        }
-    }
-    for phrase in &search.mentioning {
-        let titled: Vec<&str> = notes
-            .iter()
-            .filter(|note| note.title.to_lowercase() == phrase.to_lowercase())
-            .map(|note| note.path.as_str())
-            .collect();
-        kept.push(by_note(
-            index::scan_mentions(&view.conn, &[phrase], false)?
-                .into_iter()
-                // A note does not mention itself, but it can mention another
-                // note that shares its title.
-                .filter(|mention| titled != [mention.path.as_str()])
-                .map(|mention| (mention.path, mention.line, mention.context)),
-        ));
-    }
-    Ok(kept)
-}
-
 fn links_holding<'a>(links: &'a [NoteLink], text: &str) -> impl Iterator<Item = &'a NoteLink> + 'a {
     let wanted = text.to_lowercase();
     links
@@ -619,6 +589,69 @@ fn filter_matches(
             ))
         }
     }
+}
+
+/// The notes each filter of a [`LibrarySearch`] keeps, and the lines that made
+/// it keep them.
+fn filter_lines(
+    view: &ReadView,
+    search: &LibrarySearch,
+) -> Result<Vec<HashMap<String, Vec<FoundLine>>>, CommandError> {
+    fn by_note(
+        found: impl IntoIterator<Item = (String, usize, String)>,
+    ) -> HashMap<String, Vec<FoundLine>> {
+        let mut lines: HashMap<String, Vec<FoundLine>> = HashMap::new();
+        for (path, line, text) in found {
+            lines
+                .entry(path)
+                .or_default()
+                .push(FoundLine { line, text });
+        }
+        lines
+    }
+
+    let notes = select_notes(&view.conn, &NoteFilters::default(), &[])?;
+    let links = select_links(&view.conn, true)?;
+    let mut kept = Vec::new();
+    for filter in &search.filters {
+        kept.push(match filter {
+            SearchFilter::Link(value) => by_note(
+                links_holding(&links, value)
+                    .map(|link| (link.path.clone(), link.line, link.context.clone())),
+            ),
+            _ => filter_matches(view, filter, &notes, &links)?
+                .into_keys()
+                .map(|path| (path, Vec::new()))
+                .collect(),
+        });
+    }
+    if !search.linking_to.is_empty() {
+        let connections = relationships::graph(&notes, &links, &[]).connections;
+        for path in &search.linking_to {
+            let to_note = connections.iter().filter(|link| link.to == *path);
+            kept.push(by_note(to_note.flat_map(|link| {
+                link.lines
+                    .iter()
+                    .map(|line| (link.from.clone(), line.line, line.context.clone()))
+            })));
+        }
+    }
+    for phrase in &search.mentioning {
+        let titled: Vec<&str> = notes
+            .iter()
+            .filter(|note| note.title.to_lowercase() == phrase.to_lowercase())
+            .map(|note| note.path.as_str())
+            .collect();
+        kept.push(by_note(
+            index::scan_mentions(&view.conn, &[phrase], false)?
+                .into_iter()
+                // A note does not mention itself, but it can mention another
+                // note that shares its title.
+                .filter(|mention| titled != [mention.path.as_str()])
+                .map(|mention| (mention.path, mention.line, mention.context)),
+        ));
+    }
+    Ok(kept)
 }
 
 impl ReadView {
@@ -1138,6 +1171,64 @@ mod tests {
         };
 
         assert_eq!(paths("\"pour over\""), ["exact.md", "longer.md"]);
+    }
+
+    #[test]
+    fn should_put_an_exact_title_first_whatever_symbols_it_holds() {
+        for (title, longer) in [
+            ("Design - build", "Design build notes"),
+            ("Q & A", "Q A session"),
+            ("The \"big\" plan", "The big plan notes"),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "exact.md", &format!("# {title}"), 1);
+            save(
+                &core,
+                "pinned.md",
+                &format!("---\npinned: true\n---\n# {longer}"),
+                9,
+            );
+            let notes = core
+                .read_view()
+                .unwrap()
+                .search_notes(NoteSearch {
+                    filters: vec![],
+                    incomplete: false,
+                    query: title.into(),
+                })
+                .unwrap();
+            let paths: Vec<_> = notes.iter().map(|note| note.path.as_str()).collect();
+            assert_eq!(paths, ["exact.md", "pinned.md"], "{title}");
+        }
+    }
+
+    #[test]
+    fn should_number_a_match_in_a_wrapped_code_span_by_its_own_line() {
+        for (body, line) in [
+            ("some `foo\nkettle` after", 1),
+            ("some `foo\r\nkettle` after", 1),
+            ("some `\nfoo kettle\n` after", 1),
+            ("> some `a b\n> c\n> kettle on` after", 2),
+            ("- some `foo  \n  kettle`", 1),
+            ("some `foo kettle\nbar` after", 0),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "note.md", &format!("# Span\n\n{body}"), 1);
+            let found = core
+                .read_view()
+                .unwrap()
+                .search(&LibrarySearch {
+                    text: "kettle".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            let lines: Vec<_> = found.notes[0]
+                .lines
+                .iter()
+                .map(|found| found.line)
+                .collect();
+            assert_eq!(lines, [3 + line], "{body}");
+        }
     }
 
     #[test]

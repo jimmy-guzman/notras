@@ -43,7 +43,7 @@ const EXAMPLES: &str = r#"Examples:
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
     /// Print JSON, with every line
     #[arg(long, global = true)]
     json: bool,
@@ -81,7 +81,7 @@ struct SearchArgs {
     /// Notes that link to this note, or whose links contain this text
     #[arg(long, value_name = "NOTE")]
     link: Vec<String>,
-    /// Notes that name this in their text without linking it
+    /// Notes that name this in their text, outside links and code
     #[arg(long, value_name = "TEXT")]
     mention: Vec<String>,
     /// Notes changed since a date like 2026-12-28, or in the last days, like 7d
@@ -93,7 +93,7 @@ struct SearchArgs {
     /// How many notes to list
     #[arg(long, default_value_t = 30)]
     limit: u32,
-    /// Show every matching line, not the first 3 per note
+    /// Show every matching line, not only the first few per note
     #[arg(long)]
     all: bool,
 }
@@ -102,7 +102,7 @@ struct SearchArgs {
 struct LinksArgs {
     /// The note's title, filename or path
     note: String,
-    /// Show every line, not the first 3 per note
+    /// Show every line, not only the first few per note
     #[arg(long)]
     all: bool,
 }
@@ -133,9 +133,9 @@ type Answered<T> = Result<T, Failure>;
 
 #[derive(Default)]
 struct Answer {
-    /// The results, one per line.
+    /// What goes to stdout.
     results: String,
-    /// What to say about them, for a person or agent and not a parser.
+    /// What goes to stderr, for a person or agent and not a parser.
     message: Option<String>,
 }
 
@@ -382,10 +382,9 @@ fn since(view: &ReadView, value: &str) -> Answered<i64> {
         Some(days) => {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map_or(0, |time| time.as_millis() as i64);
-            i64::from(days)
-                .checked_mul(DAY_MILLIS)
-                .map(|span| now - span)
+                .map_err(|_| Failure::Failed("The system clock is set before 1970".into()))?
+                .as_millis() as i64;
+            Some(now - i64::from(days) * DAY_MILLIS)
         }
         None => view.day_start(value)?,
     };
@@ -452,13 +451,21 @@ fn searched_for(args: &SearchArgs, text: &str) -> String {
         .join(" ")
 }
 
-fn search(args: &SearchArgs, notes: &Notes, json: bool) -> Answered<Answer> {
-    let text = args.text.join(" ").replace(LEFT_OUT, "");
+fn library_search(args: &SearchArgs, text: &str, notes: &Notes) -> Answered<LibrarySearch> {
     let mut search = LibrarySearch {
         limit: Some(args.limit),
-        mentioning: args.mention.clone(),
+        mentioning: args
+            .mention
+            .iter()
+            .map(|phrase| phrase.trim().to_owned())
+            .collect(),
         newest_first: args.sort.is_some(),
-        text: text.clone(),
+        since: args
+            .since
+            .as_deref()
+            .map(|value| since(&notes.view, value))
+            .transpose()?,
+        text: text.to_owned(),
         ..LibrarySearch::default()
     };
     for tag in &args.tag {
@@ -477,11 +484,12 @@ fn search(args: &SearchArgs, notes: &Notes, json: bool) -> Answered<Answer> {
                 .push(SearchFilter::Link(link.trim().to_owned())),
         }
     }
-    if let Some(value) = &args.since {
-        search.since = Some(since(&notes.view, value)?);
-    }
+    Ok(search)
+}
 
-    let found = notes.view.search(&search)?;
+fn search(args: &SearchArgs, notes: &Notes, json: bool) -> Answered<Answer> {
+    let text = args.text.join(" ").replace(LEFT_OUT, "");
+    let found = notes.view.search(&library_search(args, &text, notes)?)?;
     let results = if json {
         let rows: Vec<_> = found
             .notes
@@ -690,6 +698,12 @@ fn orphans(notes: &Notes, graph: &NoteGraph, json: bool) -> Answered<Answer> {
 }
 
 fn graph(args: &GraphArgs, notes: &Notes, json: bool) -> Answered<Answer> {
+    if notes.all.is_empty() {
+        return Ok(Answer {
+            message: Some(format!("There are no notes in {}.", notes.folder.display())),
+            results: if json { json_text(&[]) } else { String::new() },
+        });
+    }
     let graph = notes.view.graph()?;
     if args.orphans {
         return orphans(notes, &graph, json);
@@ -744,25 +758,30 @@ fn usage_failure(error: &clap::Error) -> Failure {
     let report = error.to_string().replace(LEFT_OUT, "");
     let first = report.split("\n\n").next().unwrap_or_default();
     let reason = first.trim_start_matches("error: ").split_whitespace();
-    let reason = reason.collect::<Vec<_>>().join(" ");
+    let mut reason = reason.collect::<Vec<_>>().join(" ");
+    if let Some(initial) = reason.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
     Failure::Usage(format!("{reason}. See notras --help."))
 }
 
 fn answer(args: impl Iterator<Item = OsString>) -> Answered<Answer> {
-    use clap::error::ErrorKind::{DisplayHelp, DisplayVersion};
-
-    let help = |mut command: clap::Command| Answer {
-        message: None,
-        results: command.render_help().to_string(),
+    use clap::error::ErrorKind::{
+        DisplayHelp, DisplayHelpOnMissingArgumentOrSubcommand, DisplayVersion,
     };
-    let command = Cli::command().version(version());
-    let parsed = command
-        .clone()
+
+    let parsed = Cli::command()
+        .version(version())
         .try_get_matches_from(mark_left_out_words(args))
         .and_then(|matches| <Cli as clap::FromArgMatches>::from_arg_matches(&matches));
     let cli = match parsed {
         Ok(cli) => cli,
-        Err(error) if matches!(error.kind(), DisplayHelp | DisplayVersion) => {
+        Err(error)
+            if matches!(
+                error.kind(),
+                DisplayHelp | DisplayHelpOnMissingArgumentOrSubcommand | DisplayVersion
+            ) =>
+        {
             return Ok(Answer {
                 message: None,
                 results: error.to_string(),
@@ -770,14 +789,11 @@ fn answer(args: impl Iterator<Item = OsString>) -> Answered<Answer> {
         }
         Err(error) => return Err(usage_failure(&error)),
     };
-    let Some(asked) = cli.command else {
-        return Ok(help(command));
-    };
-    if let Command::Search(search_args) = &asked {
+    if let Command::Search(search_args) = &cli.command {
         check_search(search_args)?;
     }
     let notes = Notes::open(cli.notes)?;
-    match &asked {
+    match &cli.command {
         Command::Search(search_args) => search(search_args, &notes, cli.json),
         Command::Links(links_args) => links(links_args, &notes, cli.json),
         Command::Graph(graph_args) => graph(graph_args, &notes, cli.json),

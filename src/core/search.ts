@@ -29,7 +29,8 @@ const FILTER_PREFIXES = [
 const WHITESPACE = /\s/u;
 const NEEDS_QUOTES = /[\s"\\]/u;
 
-function readValue(input: string, start: number) {
+/** Only a filter's value holds escapes. A phrase ends at its next quote, as the core reads it. */
+function readValue(input: string, start: number, escapes: boolean) {
   const quoted = input[start] === '"';
   let end = start + Number(quoted);
   let value = "";
@@ -37,7 +38,11 @@ function readValue(input: string, start: number) {
   while (end < input.length) {
     const char = input[end];
 
-    if (char === "\\" && (input[end + 1] === '"' || input[end + 1] === "\\")) {
+    if (
+      escapes &&
+      char === "\\" &&
+      (input[end + 1] === '"' || input[end + 1] === "\\")
+    ) {
       value += input[end + 1];
       end += 2;
     } else if (quoted && char === '"') {
@@ -74,7 +79,10 @@ function scanSearch(input: string) {
     const rest = input.slice(offset);
     const filter = FILTER_PREFIXES.find(([prefix]) => rest.startsWith(prefix));
 
-    const part = readValue(input, offset + (filter?.[0].length ?? 0));
+    // A left-out phrase opens its quote after the dash.
+    const skipped = rest.startsWith('-"') ? 1 : (filter?.[0].length ?? 0);
+
+    const part = readValue(input, offset + skipped, filter !== undefined);
 
     if (filter === undefined) {
       words.push(input.slice(offset, part.end));

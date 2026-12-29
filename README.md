@@ -170,11 +170,11 @@ To tell an agent about it, paste this into its `AGENTS.md`:
 `notras` searches my notes and shows how they connect. Run `notras --help` first.
 ```
 
-Homebrew puts `notras` on your PATH. If the app updated itself from a version without the command, run `brew reinstall --cask notras` once. The other installers name it `notras-cli`, since `notras` is the app there:
+Homebrew puts `notras` on your PATH. If the app updated itself from a version without the command, run `brew reinstall --cask notras` once. With the other installers:
 
-- **`.dmg`**: it is at `/Applications/notras.app/Contents/MacOS/notras-cli`.
+- **`.dmg`**: it is at `/Applications/notras.app/Contents/MacOS/notras`.
 - **`.deb` and `.rpm`**: it is on your PATH.
-- **`.msi` and `.exe`**: it is in the folder notras was installed to, which is not on your PATH.
+- **`.msi` and `.exe`**: it is in the folder notras was installed to, which is not on your PATH. If the `.exe` updated a version without the command, run it once more.
 - **`.AppImage`**: it is inside the image, which cannot run it directly.
 
 ## Your folder

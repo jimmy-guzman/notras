@@ -1,5 +1,5 @@
 [package]
-name = "notras"
+name = "notras-app"
 # Frozen, and not the app version. `tauri.conf.json` reads the version out of
 # `package.json`, which release-please owns. No release-please updater bumps
 # `Cargo.toml` and `Cargo.lock` together, so bumping this alone strands the
@@ -9,8 +9,9 @@ description = "Write another note."
 authors = ["jimmy-guzman"]
 license = "MIT"
 edition = "2021"
-# `notras-cli` is a second program, and `tauri dev` has to know which is the app.
-default-run = "notras"
+# The command is a second program named `notras`, and `tauri dev` has to know
+# which is the app.
+default-run = "notras-app"
 
 [lib]
 name = "notras_lib"
@@ -30,7 +31,6 @@ clap = { version = "4.6", default-features = false, features = [
   "help",
   "std",
   "string",
-  "suggestions",
   "usage",
 ] }
 dirs = "7"

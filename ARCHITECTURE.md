@@ -5,7 +5,7 @@ This document holds ownership and cross-module constraints: what must hold and w
 ## System map
 
 - `crates/notras-core/src/` owns filesystem operations, Markdown interpretation, and the derived SQLite index.
-- `src-tauri/src/` owns Tauri integration, native windows, events, and operating-system services. It also owns the `notras` command, built as `notras-cli`.
+- `src-tauri/src/` owns Tauri integration, native windows, events, and operating-system services. It also owns the `notras` command. The app's own program is `notras-app`, which its icon starts.
 - `src/core/` owns platform-independent frontend logic.
 - `src/data/` owns frontend data operations and query definitions over the generated native client.
 - `src/components/` and `src/lib/` own the interface, editing sessions, and window state.

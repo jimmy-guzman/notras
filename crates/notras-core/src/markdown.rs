@@ -1403,6 +1403,28 @@ impl ReadableText {
     }
 }
 
+/// `code` with the line breaks of its `source`, which the parser reads as spaces.
+fn with_line_breaks(code: &str, source: &str) -> String {
+    let mut text = String::new();
+    let mut rest = code;
+    for line in source.lines().take(source.matches('\n').count()) {
+        // The line can open with a quote or list marker that `code` leaves out.
+        let end = rest
+            .match_indices(' ')
+            .map(|(at, _)| at)
+            .chain([rest.len()])
+            .take_while(|&at| at <= line.len())
+            .filter(|&at| line.ends_with(&rest[..at]))
+            .max();
+        if let Some(end) = end {
+            text.push_str(&rest[..end]);
+            rest = rest.get(end + 1..).unwrap_or_default();
+        }
+        text.push('\n');
+    }
+    text + rest
+}
+
 /// The body text rich mode shows, less reference definitions and the text on
 /// `skip_line`. Link destinations and images show as no text in the editor,
 /// so a hit on them could never be found in the note. A definition shows as
@@ -1476,8 +1498,10 @@ fn readable_text(body: &str, skip_line: Option<usize>) -> ReadableText {
                     text.push(&part, line_of(range.start));
                 }
             }
-            Event::Text(part) | Event::Code(part) if images == 0 => {
-                text.push(&part, line_of(range.start));
+            Event::Text(part) if images == 0 => text.push(&part, line_of(range.start)),
+            Event::Code(part) if images == 0 => {
+                let line = line_of(range.start);
+                text.push(&with_line_breaks(&part, &body[range]), line);
             }
             Event::End(
                 TagEnd::Emphasis
