@@ -260,7 +260,6 @@ mod tests {
 
 /// Read where the pasted text came from, only while the native clipboard still matches it.
 #[tauri::command]
-#[specta::specta]
 pub fn read_clipboard_source(text: String) -> Result<Option<ClipboardSource>, CommandError> {
     #[cfg(target_os = "macos")]
     {
@@ -275,7 +274,6 @@ pub fn read_clipboard_source(text: String) -> Result<Option<ClipboardSource>, Co
 
 /// The clipboard's plain text, if it holds any.
 #[tauri::command]
-#[specta::specta]
 pub fn read_clipboard_text() -> Result<Option<String>, CommandError> {
     match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
         Ok(text) => Ok(Some(text)),

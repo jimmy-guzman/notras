@@ -53,7 +53,6 @@ pub(crate) fn emit_changed<R: Runtime>(app: &AppHandle<R>, generation: u64, path
 /// Read a note from the active library. If supplied, the expected directory
 /// must match under the same library guard as the read.
 #[tauri::command]
-#[specta::specta]
 pub async fn read_note<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -71,7 +70,6 @@ pub async fn read_note<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn attach_file<R: Runtime>(
     app: AppHandle<R>,
     source: String,
@@ -99,7 +97,6 @@ fn open_host_path<R: Runtime>(app: &AppHandle<R>, host: &Path) -> Result<(), Com
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn open_linked_file<R: Runtime>(
     app: AppHandle<R>,
     from: String,
@@ -117,7 +114,6 @@ pub async fn open_linked_file<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn open_external_file<R: Runtime>(
     app: AppHandle<R>,
     document: String,
@@ -131,7 +127,6 @@ pub async fn open_external_file<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn resolve_external_link<R: Runtime>(
     app: AppHandle<R>,
     document: String,
@@ -149,7 +144,6 @@ pub async fn resolve_external_link<R: Runtime>(
 /// Where a csv or code link in a note leads, by the absolute host path it
 /// folds to: a tab, or the system app.
 #[tauri::command]
-#[specta::specta]
 pub async fn resolve_linked_file<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -163,7 +157,6 @@ pub async fn resolve_linked_file<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn attach_image<R: Runtime>(
     app: AppHandle<R>,
     base64_data: String,
@@ -177,13 +170,11 @@ pub async fn attach_image<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn list_images<R: Runtime>(app: AppHandle<R>) -> Result<ImageList, CommandError> {
     run_blocking(move || app.state::<AppState>().library.list_images()).await
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn list_notes<R: Runtime>(
     app: AppHandle<R>,
     filters: NoteFilters,
@@ -196,7 +187,6 @@ pub async fn list_notes<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn list_folders<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -206,7 +196,6 @@ pub async fn list_folders<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, 
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn list_tags<R: Runtime>(app: AppHandle<R>) -> Result<Vec<CountedTag>, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -216,7 +205,6 @@ pub async fn list_tags<R: Runtime>(app: AppHandle<R>) -> Result<Vec<CountedTag>,
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn search_notes<R: Runtime>(
     app: AppHandle<R>,
     search: NoteSearch,
@@ -229,7 +217,6 @@ pub async fn search_notes<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 /// How one note connects: itself, its neighbors, and what joins them.
 pub async fn read_connections<R: Runtime>(
     app: AppHandle<R>,
@@ -251,7 +238,6 @@ pub struct CreatedNote {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn create_note<R: Runtime>(
     app: AppHandle<R>,
     options: CreateNote,
@@ -277,7 +263,6 @@ pub async fn create_note<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn save_note<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -308,7 +293,6 @@ pub async fn save_note<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn move_note<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -333,7 +317,6 @@ pub async fn move_note<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_note<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -353,7 +336,6 @@ pub async fn delete_note<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn reindex_all<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -367,13 +349,11 @@ pub async fn reindex_all<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, C
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn read_external(path: String) -> Result<NoteFile, CommandError> {
     run_blocking(move || notras_core::read_external(Path::new(&path))).await
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn read_csv_if_moved(
     path: String,
     known: Option<String>,
@@ -382,7 +362,6 @@ pub async fn read_csv_if_moved(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn read_csv_rows(
     path: String,
     revision: String,
@@ -392,7 +371,6 @@ pub async fn read_csv_rows(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn open_csv<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), CommandError> {
     run_blocking(move || {
         let host = notras_core::csv_file(Path::new(&path))?;
@@ -402,7 +380,6 @@ pub async fn open_csv<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(),
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn read_code_if_moved(
     path: String,
     known: Option<String>,
@@ -411,7 +388,6 @@ pub async fn read_code_if_moved(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn open_code<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), CommandError> {
     run_blocking(move || {
         let host = notras_core::code_file(Path::new(&path))?;
@@ -422,7 +398,6 @@ pub async fn open_code<R: Runtime>(app: AppHandle<R>, path: String) -> Result<()
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn write_external<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -449,7 +424,6 @@ fn conflicts_dir<R: Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, C
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn stash_conflict<R: Runtime>(
     app: AppHandle<R>,
     kind: OpenKind,
@@ -461,7 +435,6 @@ pub async fn stash_conflict<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn read_conflict<R: Runtime>(
     app: AppHandle<R>,
     kind: OpenKind,
@@ -471,7 +444,6 @@ pub async fn read_conflict<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn clear_conflict<R: Runtime>(
     app: AppHandle<R>,
     kind: OpenKind,
@@ -481,7 +453,6 @@ pub async fn clear_conflict<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn get_notes_dir<R: Runtime>(app: AppHandle<R>) -> Result<String, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
@@ -492,7 +463,6 @@ pub async fn get_notes_dir<R: Runtime>(app: AppHandle<R>) -> Result<String, Comm
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn index_status<R: Runtime>(app: AppHandle<R>) -> Result<IndexStatus, CommandError> {
     run_blocking(move || Ok(app.state::<AppState>().library.status())).await
 }
@@ -596,7 +566,6 @@ fn switch_notes_dir<R: Runtime>(
 
 /// Switch the notes folder and classify open host paths against the installed library.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_notes_dir<R: Runtime>(
     app: AppHandle<R>,
     path: String,
@@ -611,7 +580,6 @@ pub async fn set_notes_dir<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn classify_open_paths<R: Runtime>(
     app: AppHandle<R>,
     paths: Vec<String>,
@@ -625,7 +593,6 @@ pub async fn classify_open_paths<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn pending_open_files<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<PendingOpen>, CommandError> {
@@ -641,7 +608,6 @@ pub async fn pending_open_files<R: Runtime>(
 /// Answer the quit handshake: this window has flushed its pending writes. The
 /// app exits or restarts once the main and capture windows have answered.
 #[tauri::command]
-#[specta::specta]
 pub fn quit_app<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, AppState>) {
     if let Some(ending) = state.quit.answer(window.label()) {
         crate::end_quit(window.app_handle(), ending);
@@ -651,7 +617,6 @@ pub fn quit_app<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, Ap
 /// Restart into an installed update once the main and capture windows have
 /// flushed their pending writes, through the same handshake as a quit.
 #[tauri::command]
-#[specta::specta]
 pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
     crate::begin_quit(&app, crate::state::Ending::Restart);
 }
@@ -659,7 +624,6 @@ pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
 /// Cancel the quit handshake when a pending write fails, and show the window
 /// that reports it.
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_quit<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, AppState>) {
     state.quit.cancel();
     #[cfg(target_os = "macos")]
@@ -708,7 +672,7 @@ mod tests {
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let (sender, changes) = mpsc::channel();
         app.listen("notes-changed", move |event| {
             sender

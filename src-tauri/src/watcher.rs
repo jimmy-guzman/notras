@@ -93,7 +93,7 @@ mod tests {
             })
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        contract.mount_events(&app);
+        contract.mount_events(&app).unwrap();
         let (sender, events) = mpsc::channel();
         app.listen("notes-changed", move |event| {
             sender.send(event.payload().to_owned()).unwrap();

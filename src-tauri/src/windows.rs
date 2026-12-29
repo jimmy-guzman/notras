@@ -87,14 +87,12 @@ pub(crate) fn tauri_error(error: tauri::Error) -> CommandError {
 
 /// Open quick capture, or focus its existing window.
 #[tauri::command]
-#[specta::specta]
 pub fn show_capture<R: Runtime>(app: AppHandle<R>) {
     crate::open_capture(&app);
 }
 
 /// Open the settings window, or focus its existing one.
 #[tauri::command]
-#[specta::specta]
 // Async, since a synchronous command that builds a window deadlocks on Windows.
 pub async fn show_settings<R: Runtime>(app: AppHandle<R>) -> Result<(), CommandError> {
     crate::open_settings(&app)
@@ -111,7 +109,6 @@ pub(crate) struct PendingJots(Mutex<Vec<JotContinued>>);
 
 /// Bring up the main window and queue a saved jot for it to open.
 #[tauri::command]
-#[specta::specta]
 pub fn continue_jot<R: Runtime>(
     app: AppHandle<R>,
     pending: State<'_, PendingJots>,
@@ -133,7 +130,6 @@ pub fn continue_jot<R: Runtime>(
 
 /// Drain saved jots even if the main window was still starting at handoff.
 #[tauri::command]
-#[specta::specta]
 pub fn take_pending_jots<R: Runtime>(
     window: WebviewWindow<R>,
     pending: State<'_, PendingJots>,
@@ -178,7 +174,6 @@ impl SearchOrigin {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn dismiss_search<R: Runtime>(window: WebviewWindow<R>) -> Result<(), CommandError> {
     if window.label() != "search" {
         return Err("Only the search window can dismiss search".into());
@@ -205,7 +200,6 @@ pub struct SearchSelection {
 pub(crate) struct PendingSearchResults(Mutex<Vec<SearchSelection>>);
 
 #[tauri::command]
-#[specta::specta]
 pub fn open_search_result<R: Runtime>(
     window: WebviewWindow<R>,
     state: State<'_, AppState>,
@@ -251,7 +245,6 @@ pub fn open_search_result<R: Runtime>(
 
 /// Drain once even if the main webview was loading when the picker submitted.
 #[tauri::command]
-#[specta::specta]
 pub fn pending_search_results<R: Runtime>(
     window: WebviewWindow<R>,
     pending: State<'_, PendingSearchResults>,
@@ -265,7 +258,6 @@ pub fn pending_search_results<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_appearance<R: Runtime>(app: AppHandle<R>) -> Result<Appearance, CommandError> {
     app.state::<Settings>().appearance()
 }
@@ -275,7 +267,6 @@ pub fn get_appearance<R: Runtime>(app: AppHandle<R>) -> Result<Appearance, Comma
 /// the whole app on every window it creates and every desktop change, so a
 /// forced appearance does not hold there.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_appearance<R: Runtime>(
     app: AppHandle<R>,
     appearance: Appearance,
@@ -321,7 +312,6 @@ pub async fn set_appearance<R: Runtime>(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_theme<R: Runtime>(app: AppHandle<R>) -> Result<Theme, CommandError> {
     app.state::<Settings>().theme()
 }
@@ -329,7 +319,6 @@ pub fn get_theme<R: Runtime>(app: AppHandle<R>) -> Result<Theme, CommandError> {
 /// Save the theme, then repaint every window with it. A choice the next launch
 /// would forget is not applied.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_theme<R: Runtime>(app: AppHandle<R>, theme: Theme) -> Result<(), CommandError> {
     let store_app = app.clone();
     crate::notes::run_blocking(move || store_app.state::<Settings>().save_theme(theme)).await?;
