@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a75d0d9e9c 100644
+index 07e48db7b776a4fb588331e3ec0021077e535fc5..acb8132569e500d98591216e56c095d96295b619 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -213,8 +213,8 @@ function expelMarkWhitespace(nodes) {
+@@ -260,8 +260,8 @@ function expelMarkWhitespace(nodes) {
  		for (const piece of orderedPieces) {
  			var _node$marks2, _node$text;
  			const { node } = piece;
@@ -13,7 +13,7 @@ index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a7
  				continuing = marks;
  				continue;
  			}
-@@ -929,20 +929,18 @@ var MarkdownManager = class {
+@@ -974,20 +974,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -44,7 +44,7 @@ index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a7
  			};
  		});
  	}
-@@ -1261,29 +1259,26 @@ var MarkdownManager = class {
+@@ -1307,29 +1305,26 @@ var MarkdownManager = class {
  				});
  				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
@@ -92,7 +92,7 @@ index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a7
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1348,6 +1343,14 @@ var MarkdownManager = class {
+@@ -1394,6 +1389,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -108,10 +108,10 @@ index 362597153e1c8de46ca9016652d8997135fc43bb..df3c72d4049e3346385a7087433ef2a7
  	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/dist/index.js b/dist/index.js
-index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b174256383b 100644
+index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..3017db8bdb00c3a11159fe566221861e1dd955cd 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -212,8 +212,8 @@ function expelMarkWhitespace(nodes) {
+@@ -259,8 +259,8 @@ function expelMarkWhitespace(nodes) {
  		for (const piece of orderedPieces) {
  			var _node$marks2, _node$text;
  			const { node } = piece;
@@ -122,7 +122,7 @@ index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b17
  				continuing = marks;
  				continue;
  			}
-@@ -928,20 +928,18 @@ var MarkdownManager = class {
+@@ -973,20 +973,18 @@ var MarkdownManager = class {
  	*/
  	applyMarkToContent(markType, content, attrs) {
  		return content.map((node) => {
@@ -153,7 +153,7 @@ index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b17
  			};
  		});
  	}
-@@ -1260,29 +1258,26 @@ var MarkdownManager = class {
+@@ -1306,29 +1304,26 @@ var MarkdownManager = class {
  				});
  				result.set(index, ((_result$get = result.get(index)) !== null && _result$get !== void 0 ? _result$get : "") + leadingWhitespace + textContent);
  			} else {
@@ -201,7 +201,7 @@ index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b17
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1347,6 +1342,14 @@ var MarkdownManager = class {
+@@ -1393,6 +1388,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -217,12 +217,12 @@ index 1e896b96ba0e4be96aca8218eec0e275ceccb42f..42b76063975d7066c3f912909c019b17
  	* Get the closing markdown syntax for a mark type.
  	*/
 diff --git a/src/MarkdownManager.ts b/src/MarkdownManager.ts
-index fbf6944fd41cb784020a06fc7ac8276f3f0a7a26..58bdcfc2a17b257d3dc34140a3d8de4bce4ce509 100644
+index 09b28dde480edf9a8309adcce7f665cfab324e05..2dbd1f817aeada116372ba3779ec8c13188a0870 100644
 --- a/src/MarkdownManager.ts
 +++ b/src/MarkdownManager.ts
-@@ -24,13 +24,11 @@ import {
- import { type Lexer, type Token, type TokenizerExtension, type TokenizerThis, marked } from 'marked'
+@@ -25,13 +25,11 @@ import type { Lexer, Token, TokenizerExtension, TokenizerThis, marked } from 'ma
  
+ import { createMarkedInstance } from './createMarkedInstance.js'
  import {
 -  closeMarksBeforeNode,
    extractAbsorbedBlankLines,
@@ -234,7 +234,7 @@ index fbf6944fd41cb784020a06fc7ac8276f3f0a7a26..58bdcfc2a17b257d3dc34140a3d8de4b
    wrapInMarkdownBlock,
  } from './utils.js'
  import { collectMarkSpanTexts } from './utils/collectMarkSpanTexts.js'
-@@ -890,20 +888,20 @@ export class MarkdownManager {
+@@ -891,20 +889,20 @@ export class MarkdownManager {
     */
    private applyMarkToContent(markType: string, content: JSONContent[], attrs?: any): JSONContent[] {
      return content.map(node => {
@@ -262,7 +262,7 @@ index fbf6944fd41cb784020a06fc7ac8276f3f0a7a26..58bdcfc2a17b257d3dc34140a3d8de4b
        }
      })
    } /**
-@@ -1459,53 +1457,66 @@ export class MarkdownManager {
+@@ -1465,53 +1463,66 @@ export class MarkdownManager {
  
          result.set(index, (result.get(index) ?? '') + leadingWhitespace + textContent)
        } else {
@@ -372,7 +372,7 @@ index fbf6944fd41cb784020a06fc7ac8276f3f0a7a26..58bdcfc2a17b257d3dc34140a3d8de4b
  
          result.set(index, beforeMarkdown + nodeContent + afterMarkdown)
        }
-@@ -1541,6 +1552,30 @@ export class MarkdownManager {
+@@ -1547,6 +1558,30 @@ export class MarkdownManager {
      return markdown
    }
  

@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index de695776f6c22e98eac23f94b0e48e7a65177c15..baafae16a0e299918608e9304ea65ff17bd19308 100644
+index 040cf658f8983369098a3458f9ae71edce2c5edf..70fe035e075c596bab6d80941bb188b1c3de156a 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -142,14 +142,19 @@ var PureEditorContent = class extends react.default.Component {
@@ -36,10 +36,10 @@ index de695776f6c22e98eac23f94b0e48e7a65177c15..baafae16a0e299918608e9304ea65ff1
  		editor.contentComponent = null;
  		try {
 diff --git a/dist/index.js b/dist/index.js
-index ad2281b2e1260919ece4f7daf985e965ae41cbee..39cd6e3bb3bf10e5ee0ef044e3b40f376aec0ba9 100644
+index 5bce3f04ae4bdce95eb952a1f16a3d1fa27aefe7..e099a0a2835e4d520050180a344d744a1cb38bae 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -118,14 +118,19 @@ var PureEditorContent = class extends React.Component {
+@@ -119,14 +119,19 @@ var PureEditorContent = class extends React.Component {
  	init() {
  		var _editor$view$dom;
  		const editor = this.props.editor;
@@ -64,7 +64,7 @@ index ad2281b2e1260919ece4f7daf985e965ae41cbee..39cd6e3bb3bf10e5ee0ef044e3b40f37
  			editor.registerPlugin(new Plugin({
  				key: mobileEnterPluginKey,
  				props: { handleDOMEvents: { beforeinput: (_view, event) => handleMobileEnter(editor, event) } }
-@@ -140,7 +145,6 @@ var PureEditorContent = class extends React.Component {
+@@ -141,7 +146,6 @@ var PureEditorContent = class extends React.Component {
  		editor.isEditorContentInitialized = false;
  		if (!editor.isDestroyed) {
  			editor.unregisterPlugin(mobileEnterPluginKey);
@@ -73,10 +73,10 @@ index ad2281b2e1260919ece4f7daf985e965ae41cbee..39cd6e3bb3bf10e5ee0ef044e3b40f37
  		editor.contentComponent = null;
  		try {
 diff --git a/src/EditorContent.tsx b/src/EditorContent.tsx
-index 56bd2e7d26be992197a90023ddaefd1d5d8f8039..bccc9b4bd58459b850b5e07b12fbfc1b8942965c 100644
+index 4036ff25be912336fad8fc624467243c0d9693a8..fbd649a81575030e194693adb272bfb61e598572 100644
 --- a/src/EditorContent.tsx
 +++ b/src/EditorContent.tsx
-@@ -125,26 +125,34 @@ export class PureEditorContent extends React.Component<
+@@ -131,26 +131,34 @@ export class PureEditorContent extends React.Component<
    init() {
      const editor = this.props.editor as EditorWithContentComponent | null
  
@@ -121,7 +121,7 @@ index 56bd2e7d26be992197a90023ddaefd1d5d8f8039..bccc9b4bd58459b850b5e07b12fbfc1b
  
        editor.registerPlugin(
          new Plugin({
-@@ -174,9 +182,6 @@ export class PureEditorContent extends React.Component<
+@@ -180,9 +188,6 @@ export class PureEditorContent extends React.Component<
  
      if (!editor.isDestroyed) {
        editor.unregisterPlugin(mobileEnterPluginKey)

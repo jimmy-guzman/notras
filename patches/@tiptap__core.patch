@@ -1,8 +1,8 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index c21a1a98e10e50dac0d34ac5255d450cdee907b0..a68d1f57d4ee2971d9af9b0edf5e56c1b06f47b7 100644
+index 247ad8228a9660ea906e03f3bc10324b3abbe456..c58f20d23ebf6b61d142e38a15c0187431f6fdec 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -1240,7 +1240,7 @@ function findParentNode(predicate) {
+@@ -1173,7 +1173,7 @@ function findParentNode(predicate) {
  * @returns The field value
  */
  function getExtensionField(extension, field, context) {
@@ -12,10 +12,10 @@ index c21a1a98e10e50dac0d34ac5255d450cdee907b0..a68d1f57d4ee2971d9af9b0edf5e56c1
  		...context,
  		parent: extension.parent ? getExtensionField(extension.parent, field, context) : null
 diff --git a/dist/index.js b/dist/index.js
-index 23ffc4b09b793ccda67f38209fe4f00de92ffd41..0039bc4616386a93cd9586c3016f9b1578e1619d 100644
+index d08e982d51f01c99c50437369abae28e584bc49d..d2686f6a4910bf84c3a3e41ab52bbd2372ebfe3e 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -1228,7 +1228,7 @@ function findParentNode(predicate) {
+@@ -1162,7 +1162,7 @@ function findParentNode(predicate) {
  * @returns The field value
  */
  function getExtensionField(extension, field, context) {
