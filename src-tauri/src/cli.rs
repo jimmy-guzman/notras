@@ -99,10 +99,6 @@ struct SearchArgs {
 }
 
 #[derive(Args)]
-#[command(
-    after_help = "A mention is a note's title in another note's text, outside links and code. \
-                  notras search finds it in code too."
-)]
 struct LinksArgs {
     /// The note's title, filename or path
     note: String,
