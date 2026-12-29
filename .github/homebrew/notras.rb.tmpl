@@ -11,6 +11,7 @@ cask "notras" do
   depends_on macos: :tahoe
 
   app "notras.app"
+  binary "#{appdir}/notras.app/Contents/MacOS/notras"
 
   caveats <<~CAVEATS
     notras is not yet signed with an Apple Developer ID, so macOS quarantines it

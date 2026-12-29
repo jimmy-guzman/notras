@@ -1368,7 +1368,61 @@ pub(crate) fn resolve_title(parsed: &frontmatter::Parsed<'_>, rel_path: &str) ->
 /// which the index already holds as the title. A hit there is a title hit, and
 /// counting it again would mark every title search as a body hit too.
 pub(crate) fn search_text(body: &str) -> String {
-    readable_text(body, body_title(body).map(|title| title.line))
+    readable_text(body, body_title(body).map(|title| title.line)).text
+}
+
+/// The line of `body`, from 1, that each line of its [`search_text`] starts on.
+pub(crate) fn search_text_lines(body: &str) -> Vec<usize> {
+    readable_text(body, body_title(body).map(|title| title.line)).lines
+}
+
+/// Text put together from parts of a body.
+struct ReadableText {
+    /// The line of the body each line of `text` starts on, from 1.
+    lines: Vec<usize>,
+    text: String,
+}
+
+impl ReadableText {
+    /// Add `part`, which starts on `line` of the body.
+    fn push(&mut self, part: &str, line: usize) {
+        for (passed, piece) in part.split_inclusive('\n').enumerate() {
+            if self.text.is_empty() || self.text.ends_with('\n') {
+                self.lines.push(line + passed);
+            }
+            self.text.push_str(piece);
+        }
+    }
+
+    fn trimmed(mut self) -> Self {
+        let blank = self.text.len() - self.text.trim_start_matches('\n').len();
+        self.lines.drain(..blank);
+        self.text = self.text.trim_matches('\n').to_owned();
+        self.lines.truncate(self.text.split('\n').count());
+        self
+    }
+}
+
+/// `code` with the line breaks of its `source`, which the parser reads as spaces.
+fn with_line_breaks(code: &str, source: &str) -> String {
+    let mut text = String::new();
+    let mut rest = code;
+    for line in source.lines().take(source.matches('\n').count()) {
+        // The line can open with a quote or list marker that `code` leaves out.
+        let end = rest
+            .match_indices(' ')
+            .map(|(at, _)| at)
+            .chain([rest.len()])
+            .take_while(|&at| at <= line.len())
+            .filter(|&at| line.ends_with(&rest[..at]))
+            .max();
+        if let Some(end) = end {
+            text.push_str(&rest[..end]);
+            rest = rest.get(end + 1..).unwrap_or_default();
+        }
+        text.push('\n');
+    }
+    text + rest
 }
 
 /// The body text rich mode shows, less reference definitions and the text on
@@ -1376,11 +1430,14 @@ pub(crate) fn search_text(body: &str) -> String {
 /// so a hit on them could never be found in the note. A definition shows as
 /// code, but it holds a link's destination, so it is left out the way an inline
 /// link's destination is. `link:` finds the destinations links use.
-fn readable_text(body: &str, skip_line: Option<usize>) -> String {
+fn readable_text(body: &str, skip_line: Option<usize>) -> ReadableText {
     let starts = line_starts(body);
-    let on_skip_line =
-        |at: usize| skip_line == Some(starts.partition_point(|&start| start <= at) - 1);
-    let mut text = String::new();
+    let line_of = |at: usize| starts.partition_point(|&start| start <= at);
+    let on_skip_line = |at: usize| skip_line == Some(line_of(at) - 1);
+    let mut text = ReadableText {
+        lines: Vec::new(),
+        text: String::new(),
+    };
     let mut images = 0_usize;
     // An HTML block arrives one line per event, and whether rich mode draws it
     // as an image is a question about the whole block.
@@ -1390,11 +1447,27 @@ fn readable_text(body: &str, skip_line: Option<usize>) -> String {
         // Rich mode draws a callout's marker as its type's label.
         markers.pass(&event, &range, body);
         if let Some(label) = markers.label() {
-            text.push_str(label);
-            text.push('\n');
+            text.push(label, line_of(range.start));
+            text.push("\n", line_of(range.start));
         }
         if markers.covers(&range) {
             continue;
+        }
+        // A tight list item has no paragraph to end before the block nested in it.
+        if matches!(
+            event,
+            Event::Start(
+                Tag::BlockQuote(_)
+                    | Tag::CodeBlock(_)
+                    | Tag::Heading { .. }
+                    | Tag::HtmlBlock
+                    | Tag::List(_)
+                    | Tag::Table(_)
+            )
+        ) && !text.text.is_empty()
+            && !text.text.ends_with('\n')
+        {
+            text.push("\n", line_of(range.start));
         }
         match event {
             Event::InlineHtml(_) | Event::Text(_) | Event::Code(_) if on_skip_line(range.start) => {
@@ -1403,15 +1476,15 @@ fn readable_text(body: &str, skip_line: Option<usize>) -> String {
             // Find reads an image as a line break, so it splits words here too.
             Event::End(TagEnd::Image) => {
                 images -= 1;
-                text.push('\n');
+                text.push("\n", line_of(range.start));
             }
             Event::Start(Tag::HtmlBlock) => html_block = Some(String::new()),
             Event::End(TagEnd::HtmlBlock) => {
                 let block = html_block.take().unwrap_or_default();
                 if !is_image_tag(block.trim_end()) {
-                    text.push_str(&block);
+                    text.push(&block, line_of(range.start));
                 }
-                text.push('\n');
+                text.push("\n", line_of(range.start));
             }
             Event::Html(part) => {
                 if let Some(block) = html_block.as_mut() {
@@ -1420,13 +1493,15 @@ fn readable_text(body: &str, skip_line: Option<usize>) -> String {
             }
             Event::InlineHtml(part) if images == 0 => {
                 if is_image_tag(&part) {
-                    text.push('\n');
+                    text.push("\n", line_of(range.start));
                 } else {
-                    text.push_str(&part);
+                    text.push(&part, line_of(range.start));
                 }
             }
-            Event::Text(part) | Event::Code(part) if images == 0 => {
-                text.push_str(&part);
+            Event::Text(part) if images == 0 => text.push(&part, line_of(range.start)),
+            Event::Code(part) if images == 0 => {
+                let line = line_of(range.start);
+                text.push(&with_line_breaks(&part, &body[range]), line);
             }
             Event::End(
                 TagEnd::Emphasis
@@ -1436,11 +1511,13 @@ fn readable_text(body: &str, skip_line: Option<usize>) -> String {
                 | TagEnd::Superscript
                 | TagEnd::Subscript,
             ) => {}
-            Event::SoftBreak | Event::HardBreak | Event::End(_) => text.push('\n'),
+            Event::SoftBreak | Event::HardBreak | Event::End(_) => {
+                text.push("\n", line_of(range.start));
+            }
             _ => {}
         }
     }
-    text.trim_matches('\n').to_owned()
+    text.trimmed()
 }
 
 /// Kept in parity with the editor's tokenizer: `should_find_the_wikilinks_the_editor_renders`
@@ -1822,7 +1899,8 @@ mod tests {
              word![inline](x.png)next\n\n\
              [ref]: https://also.hidden/definition\n",
             None,
-        );
+        )
+        .text;
 
         assert!(text.contains("roadmap"));
         assert!(!text.contains("wordnext"), "{text:?}");
@@ -1853,7 +1931,8 @@ mod tests {
              <img src=\"y.png\">\ncaption\n\n\
              <img src=\"z.png\" style=\"width: 1px\">\n",
             None,
-        );
+        )
+        .text;
 
         assert!(!text.contains("shot") && !text.contains("400"), "{text:?}");
         assert!(!text.contains("wordnext"), "{text:?}");
@@ -1868,7 +1947,8 @@ mod tests {
              | left | right |\n| --- | --- |\n| cell | other |\n\n\
              <kbd>raw</kbd>\n\n```ts\nconst fenced = 1;\n```\n",
             None,
-        );
+        )
+        .text;
 
         assert!(text.contains("Ada Lovelace"), "{text:?}");
         for shown in ["notes", "[[Atlas]]", "<kbd>raw</kbd>", "const fenced = 1;"] {
@@ -1878,13 +1958,25 @@ mod tests {
     }
 
     #[test]
+    fn should_keep_a_tight_list_item_apart_from_the_block_nested_in_it() {
+        for (body, expected) in [
+            ("- one\n  - two\n", "one\ntwo"),
+            ("- one\n  > two\n", "one\ntwo"),
+            ("- one\n  ```\n  two\n  ```\n", "one\ntwo"),
+            ("- one\n  # two\n", "one\ntwo"),
+        ] {
+            assert_eq!(readable_text(body, None).text, expected, "{body}");
+        }
+    }
+
+    #[test]
     fn should_read_a_callout_marker_as_its_label() {
         assert_eq!(
-            readable_text("> [!WARNING]\n> body\n\n> \\[!TIP\\]\n> kept\n", None),
+            readable_text("> [!WARNING]\n> body\n\n> \\[!TIP\\]\n> kept\n", None).text,
             "warning\nbody\n\n[!TIP]\nkept"
         );
         assert_eq!(
-            readable_text("> [!NOTE]\n> body\n\n[!note]: https://example.com", None),
+            readable_text("> [!NOTE]\n> body\n\n[!note]: https://example.com", None).text,
             "!NOTE\nbody"
         );
     }

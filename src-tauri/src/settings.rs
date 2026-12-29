@@ -1,6 +1,6 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use notras_core::CommandError;
@@ -88,6 +88,32 @@ fn notes_dir(values: &Map<String, Value>) -> Result<Option<PathBuf>, CommandErro
         .transpose()
 }
 
+/// The saved settings, unchecked. Only an absent file permits defaults.
+fn read(path: &Path) -> Result<Map<String, Value>, CommandError> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+            CommandError::with_source(
+                format!("The settings file {} is invalid", path.display()),
+                error,
+            )
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // A dangling symlink is an existing, unreadable setting, not a first launch.
+            match fs::symlink_metadata(path) {
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+                Ok(_) => Err(io_error(error)),
+                Err(metadata_error) => Err(io_error(metadata_error)),
+            }
+        }
+        Err(error) => Err(io_error(error)),
+    }
+}
+
+/// The notes folder saved at `path`, without checking any other setting.
+pub(crate) fn saved_notes_dir(path: &Path) -> Result<Option<PathBuf>, CommandError> {
+    notes_dir(&read(path)?)
+}
+
 /// Owns the settings snapshot. A failed publication leaves the snapshot and destination intact.
 pub(crate) struct Settings {
     path: PathBuf,
@@ -137,23 +163,7 @@ impl Settings {
 
     /// Read and validate existing settings without writing. Only an absent file permits defaults.
     pub(crate) fn load(path: PathBuf) -> Result<Self, CommandError> {
-        let values = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
-                CommandError::with_source(
-                    format!("The settings file {} is invalid", path.display()),
-                    error,
-                )
-            })?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // A dangling symlink is an existing, unreadable setting, not a first launch.
-                match fs::symlink_metadata(&path) {
-                    Err(missing) if missing.kind() == io::ErrorKind::NotFound => Map::new(),
-                    Ok(_) => return Err(io_error(error)),
-                    Err(metadata_error) => return Err(io_error(metadata_error)),
-                }
-            }
-            Err(error) => return Err(io_error(error)),
-        };
+        let values = read(&path)?;
         appearance(&values)?;
         theme(&values)?;
         shortcuts(&values)?;
@@ -217,6 +227,19 @@ mod tests {
         assert_eq!(settings.notes_dir().unwrap(), None);
         drop(settings);
         assert!(!path.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn should_read_the_notes_folder_beside_a_setting_that_is_wrong() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        fs::write(&path, br#"{ "notesDir": "/notes", "shortcuts": 1 }"#).unwrap();
+
+        assert!(Settings::load(path.clone()).is_err());
+        assert_eq!(
+            saved_notes_dir(&path).unwrap(),
+            Some(PathBuf::from("/notes"))
+        );
     }
 
     #[test]

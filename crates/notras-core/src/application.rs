@@ -118,6 +118,14 @@ impl From<index::IndexError> for CommandError {
     fn from(error: index::IndexError) -> Self {
         match error {
             index::IndexError::Io(error) => error.into(),
+            index::IndexError::Unreadable { path, error } => {
+                let reason = if error.kind() == io::ErrorKind::InvalidData {
+                    "This file is not UTF-8 text".to_owned()
+                } else {
+                    Self::io_reason(&error)
+                };
+                Self::with_source(format!("{reason}: {path}"), error)
+            }
             index::IndexError::Db(error) => error.into(),
             index::IndexError::Prose(error) => {
                 Self::with_source("The index holds a line that cannot be read", error)

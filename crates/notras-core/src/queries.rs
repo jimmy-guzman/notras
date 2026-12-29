@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::LazyLock;
 
+use cap_std::{ambient_authority, fs::Dir};
 use regex::Regex;
 use rusqlite::{Connection, OpenFlags, ToSql};
 use serde::{Deserialize, Serialize};
@@ -8,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::application::CommandError;
 use crate::index;
 use crate::relationships::{self, NoteGraph, NoteLink};
+use crate::scan::Scan;
 use crate::Library;
 
 /// A read-only transaction containing one complete indexed library version.
@@ -33,6 +36,30 @@ impl Library {
             row.get::<_, i64>(0)
         })?;
         Ok(ReadView { conn })
+    }
+}
+
+impl ReadView {
+    /// Read the notes in a folder that exists, saving nothing. A note or folder
+    /// that cannot be read fails the whole view, as a partial answer reads as a
+    /// complete one.
+    pub fn of_folder(notes_dir: &Path) -> Result<Self, CommandError> {
+        let root = Dir::open_ambient_dir(notes_dir, ambient_authority()).map_err(|error| {
+            index::IndexError::Unreadable {
+                path: notes_dir.display().to_string(),
+                error,
+            }
+        })?;
+        let conn = Connection::open_in_memory()?;
+        // SQLite sorts a large library in a temporary file otherwise.
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        index::ensure_schema(&conn)?;
+        let mut scan = Scan::new(notes_dir, true);
+        while !scan.step(&conn, &root)? {}
+        match scan.finish().failures.into_iter().next() {
+            Some(error) => Err(error.into()),
+            None => Ok(Self { conn }),
+        }
     }
 }
 
@@ -92,7 +119,66 @@ pub struct CountedTag {
     pub tag: String,
 }
 
-fn fts_match(query: &str) -> Option<String> {
+/// A search the app has no use for, so its options stay out of [`NoteSearch`],
+/// which generates the TypeScript client.
+#[derive(Default)]
+pub struct LibrarySearch {
+    pub filters: Vec<SearchFilter>,
+    pub limit: Option<u32>,
+    /// Paths of notes the results have written links to.
+    pub linking_to: Vec<String>,
+    /// Phrases the results hold in their prose, as [`NoteGraph`] finds mentions.
+    pub mentioning: Vec<String>,
+    /// Order by last change alone, ignoring pins and relevance.
+    pub newest_first: bool,
+    /// The earliest last change to include, in Unix milliseconds.
+    pub since: Option<i64>,
+    pub text: String,
+}
+
+/// A line of a note that a search matched, by its number in the file.
+#[derive(Clone)]
+pub struct FoundLine {
+    pub line: usize,
+    pub text: String,
+}
+
+pub struct FoundNote {
+    /// In reading order, one per line. Empty when only the title, the path or a
+    /// tag matched.
+    pub lines: Vec<FoundLine>,
+    pub note: NoteMeta,
+}
+
+pub struct Found {
+    pub notes: Vec<FoundNote>,
+    /// How many notes matched before the limit.
+    pub total: usize,
+}
+
+/// One side of an `OR`, in FTS5 terms.
+#[derive(Default)]
+struct Side<'a> {
+    asked: Vec<String>,
+    typed: Vec<&'a str>,
+}
+
+/// Search text as FTS5 expressions.
+struct TextMatch {
+    /// Matches each note that holds what some side asks for.
+    asked: Option<String>,
+    /// Matches each note that holds a left-out word.
+    left_out: Option<String>,
+    /// Matches any asked word, to mark where a note holds one.
+    marks: Option<String>,
+    /// The words without their quotes, which one title can equal.
+    title: Option<String>,
+    /// The whole text, which a title that holds quotes or symbols can equal.
+    typed: String,
+}
+
+/// The words of `text` as FTS5 splits them.
+fn words(text: &str) -> Vec<&str> {
     static NON_WORD: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"[^\p{L}\p{N}\p{M}_]+").expect("valid FTS normalization pattern")
     });
@@ -102,46 +188,203 @@ fn fts_match(query: &str) -> Option<String> {
     // Combining marks stay in the term: unicode61 folds Latin accents into
     // their letter but splits on other marks, and only FTS5 tokenizing the
     // quoted term the way it tokenized the note agrees with both.
-    let terms: Vec<_> = NON_WORD
-        .split(query)
+    NON_WORD
+        .split(text)
         .filter(|term| WORD.is_match(term))
-        // Quoted, so a term like `NOT` reads as a word and not an operator.
-        .map(|term| format!("\"{term}\"*"))
-        .collect();
-    (!terms.is_empty()).then(|| terms.join(" AND "))
+        .collect()
 }
 
-fn select_notes(
+/// A word or phrase of search text.
+struct Part<'a> {
+    leaves_out: bool,
+    /// Its last word may be unfinished, so it matches from its start.
+    open: bool,
+    quoted: bool,
+    /// Without its dash or quotes.
+    typed: &'a str,
+}
+
+/// The part `text` starts with, and the text after it.
+fn next_part(text: &str) -> (Part<'_>, &str) {
+    let left_out = text
+        .strip_prefix('-')
+        .filter(|after| !after.starts_with(|ch: char| ch == '-' || ch.is_whitespace()));
+    let undashed = left_out.unwrap_or(text);
+    let (typed, after, quoted, open) = match undashed.strip_prefix('"') {
+        Some(phrase) => match phrase.split_once('"') {
+            Some((phrase, after)) => (phrase, after, true, false),
+            None => (phrase, "", true, true),
+        },
+        None => {
+            let (word, after) =
+                undashed.split_at(undashed.find(char::is_whitespace).unwrap_or(undashed.len()));
+            (word, after, false, true)
+        }
+    };
+    let part = Part {
+        leaves_out: left_out.is_some(),
+        open,
+        quoted,
+        typed,
+    };
+    (part, after.trim_start())
+}
+
+/// Read search text: `OR` splits the whole search, `"two words"` is a phrase of
+/// whole words, and `-word` leaves notes out of every side. A quote still open runs to the
+/// end and its last word matches from its start, so typing keeps answering.
+/// `None` when no part holds a letter or digit.
+fn text_match(text: &str) -> Option<TextMatch> {
+    let mut left_out = Vec::new();
+    let mut sides = vec![Side::default()];
+    let mut rest = text.trim_start();
+    while !rest.is_empty() {
+        let (part, after) = next_part(rest);
+        rest = after;
+        if part.typed == "OR" && !part.quoted && !part.leaves_out {
+            sides.push(Side::default());
+            continue;
+        }
+        let found = words(part.typed);
+        if found.is_empty() {
+            continue;
+        }
+        // Quoted, so a term like `NOT` reads as a word and not an operator.
+        let phrase = format!(
+            "\"{}\"{}",
+            found.join(" "),
+            if part.open { "*" } else { "" }
+        );
+        if part.leaves_out {
+            left_out.push(phrase);
+            continue;
+        }
+        let side = sides.last_mut().expect("a search has a side");
+        side.typed.push(part.typed);
+        if part.quoted {
+            side.asked.push(phrase);
+        } else {
+            side.asked
+                .extend(found.iter().map(|word| format!("\"{word}\"*")));
+        }
+    }
+
+    let only_or = sides.len() > 1 && left_out.is_empty();
+    sides.retain(|side| !side.asked.is_empty());
+    if sides.is_empty() && only_or {
+        sides.push(Side {
+            asked: vec!["\"OR\"*".into()],
+            typed: vec!["OR"],
+        });
+    }
+    let any_of = |parts: Vec<String>| (!parts.is_empty()).then(|| parts.join(" OR "));
+    let matched = TextMatch {
+        asked: match sides.as_slice() {
+            [side] => Some(side.asked.join(" AND ")),
+            _ => any_of(
+                sides
+                    .iter()
+                    .map(|side| format!("({})", side.asked.join(" AND ")))
+                    .collect(),
+            ),
+        },
+        left_out: any_of(left_out),
+        marks: any_of(sides.iter().flat_map(|side| side.asked.clone()).collect()),
+        title: match sides.as_slice() {
+            [side] => Some(side.typed.join(" ")),
+            _ => None,
+        },
+        typed: text.trim().to_owned(),
+    };
+    (matched.asked.is_some() || matched.left_out.is_some()).then_some(matched)
+}
+
+/// Whether search text holds anything to look for or leave out.
+pub fn has_search_words(text: &str) -> bool {
+    text_match(text).is_some()
+}
+
+struct RankedNote {
+    id: i64,
+    path: String,
+}
+
+/// Every note that passes `filters` and `matches`, best first, before any limit.
+fn rank_notes(
     conn: &Connection,
     filters: &NoteFilters,
+    text: Option<&TextMatch>,
     matches: &[HashMap<String, Option<String>>],
-) -> Result<Vec<NoteMeta>, CommandError> {
-    let matched = filters.query.as_deref().and_then(fts_match);
-    let (source, condition) = if matched.is_some() {
-        (
-            "note JOIN note_fts ON note_fts.rowid = note.id",
-            "note_fts MATCH :query",
-        )
+    since: Option<i64>,
+    newest_first: bool,
+) -> Result<Vec<RankedNote>, CommandError> {
+    let order = if newest_first {
+        "note.updated_at DESC, note.path"
     } else {
-        ("note", ":query IS NULL")
+        "lower(note.title) IN (lower(:title), lower(:typed)) DESC, hit.titled DESC,
+         note.pinned DESC, hit.relevance, note.updated_at DESC, note.path"
     };
     // bm25 is negative on a hit and 0 without one, so weighting only the
-    // title column makes a title-hit tier.
-    let order = if matched.is_some() {
-        "lower(note.title) = lower(:text) DESC, bm25(note_fts, 0, 1, 0, 0, 0) < 0 DESC, note.pinned DESC,
-         bm25(note_fts), note.updated_at DESC, note.path"
-    } else {
-        "note.pinned DESC, note.updated_at DESC"
-    };
+    // title column makes a title-hit tier. MATCH fails on NULL and on an empty
+    // expression, while an empty phrase finds nothing.
     let sql = format!(
-        "SELECT note.id, note.path FROM {source}
+        r#"WITH hit AS MATERIALIZED (
+           SELECT rowid AS id, bm25(note_fts) AS relevance,
+                  bm25(note_fts, 0, 1, 0, 0, 0) < 0 AS titled
+           FROM note_fts WHERE note_fts MATCH coalesce(:asked, '""')
+         )
+         SELECT note.id, note.path
+         FROM note LEFT JOIN hit ON hit.id = note.id
          WHERE (:folder IS NULL OR note.folder = :folder)
          AND (:pinned = 0 OR note.pinned = 1)
          AND (:tag IS NULL OR note.path IN (SELECT path FROM note_tag WHERE tag = :tag))
-         AND {condition}
-         ORDER BY {order} LIMIT :limit"
+         AND (:since IS NULL OR note.updated_at >= :since)
+         AND (:asked IS NULL OR hit.id IS NOT NULL)
+         AND note.id NOT IN (
+           SELECT rowid FROM note_fts WHERE note_fts MATCH coalesce(:left_out, '""')
+         )
+         ORDER BY {order}"#
     );
+    let asked = text.and_then(|text| text.asked.as_ref());
+    let left_out = text.and_then(|text| text.left_out.as_ref());
+    let title = text.and_then(|text| text.title.as_ref());
+    let typed = text.map(|text| &text.typed);
+    let pinned_only = filters.pinned_only.unwrap_or(false);
+    let mut params: Vec<(&str, &dyn ToSql)> = vec![
+        (":asked", &asked),
+        (":folder", &filters.folder),
+        (":left_out", &left_out),
+        (":pinned", &pinned_only),
+        (":since", &since),
+        (":tag", &filters.tag),
+    ];
+    if !newest_first {
+        params.push((":title", &title));
+        params.push((":typed", &typed));
+    }
     let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(params.as_slice(), |row| {
+        Ok(RankedNote {
+            id: row.get(0)?,
+            path: row.get(1)?,
+        })
+    })?;
+    rows.filter(|row| match row {
+        Ok(note) => matches.iter().all(|found| found.contains_key(&note.path)),
+        Err(_) => true,
+    })
+    .collect::<rusqlite::Result<_>>()
+    .map_err(CommandError::from)
+}
+
+fn read_notes(
+    conn: &Connection,
+    ranked: &[RankedNote],
+    text: Option<&TextMatch>,
+    matches: &[HashMap<String, Option<String>>],
+    include_preview: bool,
+) -> Result<Vec<NoteMeta>, CommandError> {
+    let marks = text.and_then(|text| text.marks.as_ref());
     let mut metadata = conn.prepare(
         "SELECT created_at, folder, path, pinned, title, updated_at FROM note WHERE id = ?1",
     )?;
@@ -154,73 +397,109 @@ fn select_notes(
                 highlight(note_fts, 1, char(1), char(2))
          FROM note_fts WHERE note_fts MATCH ?1 AND rowid = ?2",
     )?;
-    let pinned_only = filters.pinned_only.unwrap_or(false);
-    let limit = filters
-        .limit
-        .filter(|_| matches.is_empty())
-        .map_or(-1, i64::from);
-    let mut params: Vec<(&str, &dyn ToSql)> = vec![
-        (":query", &matched),
-        (":folder", &filters.folder),
-        (":pinned", &pinned_only),
-        (":tag", &filters.tag),
-        (":limit", &limit),
-    ];
-    if matched.is_some() {
-        params.push((":text", &filters.query));
-    }
-    let rows = statement.query_map(params.as_slice(), |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-    })?;
-    rows.filter(|row| match row {
-        Ok((_, path)) => matches.iter().all(|found| found.contains_key(path)),
-        Err(_) => true,
-    })
-    .take(filters.limit.map_or(usize::MAX, |max| max as usize))
-    .map(|found_row| {
-        let (id, path) = found_row?;
-        let (context, marked_title) = match &matched {
-            Some(query) => {
-                snippet.query_row((query, id), |row| Ok((row.get(0)?, Some(row.get(1)?))))?
-            }
-            None => (
-                matches
-                    .iter()
-                    .find_map(|found| found.get(&path).cloned().flatten()),
-                None,
-            ),
-        };
-        let note_tags = tags
-            .query_map([&path], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let context = if context.is_none() && filters.include_preview == Some(true) {
-            let body: String = preview.query_row([id], |row| row.get(0))?;
-            crate::markdown::body_title(&body).and_then(|title| {
-                let remaining = body
-                    .split_inclusive('\n')
-                    .skip(title.line + 1)
-                    .collect::<String>();
-                crate::markdown::body_title(&remaining)
-                    .map(|line| line.text.chars().take(180).collect())
-            })
-        } else {
-            context
-        };
-        metadata.query_row([id], |row| {
-            Ok(NoteMeta {
-                created_at: row.get(0)?,
-                folder: row.get(1)?,
-                path: row.get(2)?,
-                pinned: row.get(3)?,
-                snippet: context,
-                tags: note_tags,
-                title: marked_title.map_or_else(|| row.get(4), Ok)?,
-                updated_at: row.get(5)?,
+    ranked
+        .iter()
+        .map(|RankedNote { id, path }| {
+            let (context, marked_title) = match marks {
+                Some(query) => {
+                    snippet.query_row((query, id), |row| Ok((row.get(0)?, Some(row.get(1)?))))?
+                }
+                None => (
+                    matches
+                        .iter()
+                        .find_map(|found| found.get(path).cloned().flatten()),
+                    None,
+                ),
+            };
+            let note_tags = tags
+                .query_map([path], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let context = if context.is_none() && include_preview {
+                let body: String = preview.query_row([id], |row| row.get(0))?;
+                crate::markdown::body_title(&body).and_then(|title| {
+                    let remaining = body
+                        .split_inclusive('\n')
+                        .skip(title.line + 1)
+                        .collect::<String>();
+                    crate::markdown::body_title(&remaining)
+                        .map(|line| line.text.chars().take(180).collect())
+                })
+            } else {
+                context
+            };
+            metadata.query_row([id], |row| {
+                Ok(NoteMeta {
+                    created_at: row.get(0)?,
+                    folder: row.get(1)?,
+                    path: row.get(2)?,
+                    pinned: row.get(3)?,
+                    snippet: context,
+                    tags: note_tags,
+                    title: marked_title.map_or_else(|| row.get(4), Ok)?,
+                    updated_at: row.get(5)?,
+                })
             })
         })
-    })
-    .collect::<rusqlite::Result<_>>()
-    .map_err(CommandError::from)
+        .collect::<rusqlite::Result<_>>()
+        .map_err(CommandError::from)
+}
+
+fn select_notes(
+    conn: &Connection,
+    filters: &NoteFilters,
+    matches: &[HashMap<String, Option<String>>],
+) -> Result<Vec<NoteMeta>, CommandError> {
+    let text = filters.query.as_deref().and_then(text_match);
+    let mut ranked = rank_notes(conn, filters, text.as_ref(), matches, None, false)?;
+    if let Some(limit) = filters.limit {
+        ranked.truncate(limit as usize);
+    }
+    let include_preview = filters.include_preview == Some(true);
+    read_notes(conn, &ranked, text.as_ref(), matches, include_preview)
+}
+
+/// The lines of the note at `id` that hold a word `marks` matches.
+fn marked_lines(conn: &Connection, id: i64, marks: &str) -> Result<Vec<FoundLine>, CommandError> {
+    let (content, text, above): (String, String, usize) = conn.query_row(
+        "SELECT content, highlight(note_fts, 2, char(1), char(2)), lines_above_body
+         FROM note_fts JOIN note ON note.id = note_fts.rowid
+         WHERE note_fts MATCH ?1 AND note_fts.rowid = ?2",
+        (marks, id),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let numbers = crate::markdown::search_text_lines(&content);
+    // One pair of marks holds a whole phrase, which can run over several lines.
+    let mut inside = false;
+    Ok(text
+        .split('\n')
+        .zip(numbers)
+        .filter_map(|(marked, number)| {
+            let at = if inside {
+                Some(0)
+            } else {
+                marked.find('\u{1}')
+            };
+            if let Some(last) = marked.rfind(['\u{1}', '\u{2}']) {
+                inside = marked[last..].starts_with('\u{1}');
+            }
+            let at = at?;
+            let shown = marked.replace(['\u{1}', '\u{2}'], "");
+            if shown.trim().is_empty() {
+                return None;
+            }
+            Some(FoundLine {
+                line: number + above,
+                text: crate::markdown::around(&shown, at).0.to_owned(),
+            })
+        })
+        .collect())
+}
+
+fn links_holding<'a>(links: &'a [NoteLink], text: &str) -> impl Iterator<Item = &'a NoteLink> + 'a {
+    let wanted = text.to_lowercase();
+    links
+        .iter()
+        .filter(move |link| link.target.to_lowercase().contains(&wanted))
 }
 
 fn select_links(conn: &Connection, destinations: bool) -> Result<Vec<NoteLink>, CommandError> {
@@ -292,10 +571,7 @@ fn filter_matches(
                 .map(|mention| (mention.path, mention.context)),
         )),
         SearchFilter::Link(value) => Ok(first_contexts(
-            links
-                .iter()
-                .filter(|link| link.target.to_lowercase().contains(&value.to_lowercase()))
-                .map(|link| (link.path.clone(), link.context.clone())),
+            links_holding(links, value).map(|link| (link.path.clone(), link.context.clone())),
         )),
         SearchFilter::To(value) => {
             let mentions = select_mentions(&core.conn, notes)?;
@@ -324,6 +600,69 @@ fn filter_matches(
             ))
         }
     }
+}
+
+/// The notes each filter of a [`LibrarySearch`] keeps, and the lines that made
+/// it keep them.
+fn filter_lines(
+    view: &ReadView,
+    search: &LibrarySearch,
+) -> Result<Vec<HashMap<String, Vec<FoundLine>>>, CommandError> {
+    fn by_note(
+        found: impl IntoIterator<Item = (String, usize, String)>,
+    ) -> HashMap<String, Vec<FoundLine>> {
+        let mut lines: HashMap<String, Vec<FoundLine>> = HashMap::new();
+        for (path, line, text) in found {
+            lines
+                .entry(path)
+                .or_default()
+                .push(FoundLine { line, text });
+        }
+        lines
+    }
+
+    let notes = select_notes(&view.conn, &NoteFilters::default(), &[])?;
+    let links = select_links(&view.conn, true)?;
+    let mut kept = Vec::new();
+    for filter in &search.filters {
+        kept.push(match filter {
+            SearchFilter::Link(value) => by_note(
+                links_holding(&links, value)
+                    .map(|link| (link.path.clone(), link.line, link.context.clone())),
+            ),
+            _ => filter_matches(view, filter, &notes, &links)?
+                .into_keys()
+                .map(|path| (path, Vec::new()))
+                .collect(),
+        });
+    }
+    if !search.linking_to.is_empty() {
+        let connections = relationships::graph(&notes, &links, &[]).connections;
+        for path in &search.linking_to {
+            let to_note = connections.iter().filter(|link| link.to == *path);
+            kept.push(by_note(to_note.flat_map(|link| {
+                link.lines
+                    .iter()
+                    .map(|line| (link.from.clone(), line.line, line.context.clone()))
+            })));
+        }
+    }
+    for phrase in &search.mentioning {
+        let titled: Vec<&str> = notes
+            .iter()
+            .filter(|note| note.title.to_lowercase() == phrase.to_lowercase())
+            .map(|note| note.path.as_str())
+            .collect();
+        kept.push(by_note(
+            index::scan_mentions(&view.conn, &[phrase], false)?
+                .into_iter()
+                // A note does not mention itself, but it can mention another
+                // note that shares its title.
+                .filter(|mention| titled != [mention.path.as_str()])
+                .map(|mention| (mention.path, mention.line, mention.context)),
+        ));
+    }
+    Ok(kept)
 }
 
 impl ReadView {
@@ -388,6 +727,80 @@ impl ReadView {
             .map(|filter| filter_matches(self, filter, &notes, &links))
             .collect::<Result<Vec<_>, _>>()?;
         select_notes(&self.conn, &filters, &matches)
+    }
+
+    /// When a day like `2026-12-28` starts where the reader is, in Unix
+    /// milliseconds. `None` when it is not a day.
+    pub fn day_start(&self, day: &str) -> Result<Option<i64>, CommandError> {
+        // SQLite reads 02-31 as 03-03, so the day has to come back unchanged.
+        Ok(self.conn.query_row(
+            "SELECT CASE WHEN date(?1) = ?1 THEN unixepoch(?1, 'utc') * 1000 END",
+            [day],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// The day a time falls on where the reader is, as `2026-12-28`.
+    pub fn local_date(&self, millis: i64) -> Result<String, CommandError> {
+        Ok(self.conn.query_row(
+            "SELECT date(?1 / 1000, 'unixepoch', 'localtime')",
+            [millis],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// A time as `2026-12-28T17:08:00Z`.
+    pub fn utc_time(&self, millis: i64) -> Result<String, CommandError> {
+        Ok(self.conn.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%SZ', ?1 / 1000, 'unixepoch')",
+            [millis],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Search with every matching line and the count before the limit. Titles
+    /// and lines carry no marks.
+    pub fn search(&self, search: &LibrarySearch) -> Result<Found, CommandError> {
+        let text = text_match(&search.text);
+        let kept = filter_lines(self, search)?;
+        let matches: Vec<HashMap<String, Option<String>>> = kept
+            .iter()
+            .map(|notes| notes.keys().map(|path| (path.clone(), None)).collect())
+            .collect();
+        let mut ranked = rank_notes(
+            &self.conn,
+            &NoteFilters::default(),
+            text.as_ref(),
+            &matches,
+            search.since,
+            search.newest_first,
+        )?;
+        let total = ranked.len();
+        if let Some(limit) = search.limit {
+            ranked.truncate(limit as usize);
+        }
+        let marks = text.as_ref().and_then(|found| found.marks.as_deref());
+        let notes = read_notes(&self.conn, &ranked, None, &[], false)?
+            .into_iter()
+            .zip(&ranked)
+            .map(|(note, RankedNote { id, path })| {
+                let mut lines = match marks {
+                    Some(marks) => marked_lines(&self.conn, *id, marks)?,
+                    None => Vec::new(),
+                };
+                lines.extend(
+                    kept.iter()
+                        .filter_map(|found| found.get(path))
+                        .flatten()
+                        .cloned(),
+                );
+                // A stable sort, so a line the text matched is cut around that match.
+                lines.sort_by_key(|line| line.line);
+                lines.dedup_by_key(|line| line.line);
+                Ok(FoundNote { lines, note })
+            })
+            .collect::<Result<_, CommandError>>()?;
+        Ok(Found { notes, total })
     }
 }
 
@@ -667,8 +1080,400 @@ mod tests {
             ("nai\u{308}ve", Some("\"nai\u{308}ve\"*")),
             ("-- ! :", None),
         ] {
-            assert_eq!(fts_match(query).as_deref(), expected);
+            let asked = text_match(query).and_then(|text| text.asked);
+            assert_eq!(asked.as_deref(), expected);
         }
+    }
+
+    #[test]
+    fn should_read_or_quotes_and_left_out_words() {
+        let (_directory, core) = library();
+        save(&core, "coffee.md", "# Coffee\nbeans for the morning", 6);
+        save(&core, "tea.md", "# Tea\nleaves for the morning", 5);
+        save(&core, "both.md", "# Drinks\ncoffee and tea", 4);
+        save(&core, "team.md", "# Team\nthe line of command", 3);
+        save(&core, "cli.md", "# Tool\na command line, or two", 2);
+        let view = core.read_view().unwrap();
+        let found = |query: &str| {
+            let mut paths: Vec<_> = view
+                .search_notes(NoteSearch {
+                    filters: vec![],
+                    incomplete: false,
+                    query: query.into(),
+                })
+                .unwrap()
+                .into_iter()
+                .map(|note| note.path.trim_end_matches(".md").to_owned())
+                .collect();
+            paths.sort();
+            paths.join(" ")
+        };
+
+        for (query, expected) in [
+            ("beans OR leaves", "coffee tea"),
+            ("coffee tea OR command two", "both cli"),
+            ("coffee or", ""),
+            ("two or", "cli"),
+            ("coffee OR", "both coffee"),
+            ("OR coffee", "both coffee"),
+            ("coffee OR ??", "both coffee"),
+            ("OR", "cli"),
+            ("\"OR\"", "cli"),
+            ("\"command line\"", "cli"),
+            ("\"line command\"", ""),
+            ("tea", "both tea team"),
+            ("\"tea\"", "both tea"),
+            ("\"command li", "cli"),
+            ("\"command", "cli team"),
+            ("morning -beans", "tea"),
+            ("command -\"command line\"", "team"),
+            ("command -\"command li", "team"),
+            ("-morning", "both cli team"),
+            ("-morning -coffee", "cli team"),
+            ("beans OR leaves -coffee", "tea"),
+            ("-coffee beans OR leaves", "tea"),
+            ("beans OR -coffee", ""),
+            ("OR -morning", "both cli team"),
+            ("--beans", "coffee"),
+            ("- beans", "coffee"),
+        ] {
+            assert_eq!(found(query), expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn should_leave_out_a_hyphenated_word_only_where_its_parts_meet() {
+        let (_directory, core) = library();
+        save(&core, "a.md", "# A\nsend an e-mail", 2);
+        save(&core, "b.md", "# B\nthe mail for e", 1);
+
+        let found = core.read_view().unwrap().search(&LibrarySearch {
+            text: "-e-mail".into(),
+            ..Default::default()
+        });
+
+        let notes = found.unwrap().notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note.path, "b.md");
+    }
+
+    #[test]
+    fn should_put_a_quoted_exact_title_first() {
+        let (_directory, core) = library();
+        save(&core, "exact.md", "# Pour over", 1);
+        save(
+            &core,
+            "longer.md",
+            "# Pour over tips\npour over, pour over",
+            9,
+        );
+        save(&core, "other.md", "---\npinned: true\n---\n# Kettle", 5);
+        let paths = |query: &str| {
+            let notes = core
+                .read_view()
+                .unwrap()
+                .search_notes(NoteSearch {
+                    filters: vec![],
+                    incomplete: false,
+                    query: query.into(),
+                })
+                .unwrap();
+            notes.into_iter().map(|note| note.path).collect::<Vec<_>>()
+        };
+
+        assert_eq!(paths("\"pour over\""), ["exact.md", "longer.md"]);
+    }
+
+    #[test]
+    fn should_put_an_exact_title_first_whatever_symbols_it_holds() {
+        for (title, longer) in [
+            ("Design - build", "Design build notes"),
+            ("Q & A", "Q A session"),
+            ("The \"big\" plan", "The big plan notes"),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "exact.md", &format!("# {title}"), 1);
+            save(
+                &core,
+                "pinned.md",
+                &format!("---\npinned: true\n---\n# {longer}"),
+                9,
+            );
+            let notes = core
+                .read_view()
+                .unwrap()
+                .search_notes(NoteSearch {
+                    filters: vec![],
+                    incomplete: false,
+                    query: title.into(),
+                })
+                .unwrap();
+            let paths: Vec<_> = notes.iter().map(|note| note.path.as_str()).collect();
+            assert_eq!(paths, ["exact.md", "pinned.md"], "{title}");
+        }
+    }
+
+    #[test]
+    fn should_number_a_match_in_a_wrapped_code_span_by_its_own_line() {
+        for (body, line) in [
+            ("some `foo\nkettle` after", 1),
+            ("some `foo\r\nkettle` after", 1),
+            ("some `\nfoo kettle\n` after", 1),
+            ("> some `a b\n> c\n> kettle on` after", 2),
+            ("- some `foo  \n  kettle`", 1),
+            ("some `foo kettle\nbar` after", 0),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "note.md", &format!("# Span\n\n{body}"), 1);
+            let found = core
+                .read_view()
+                .unwrap()
+                .search(&LibrarySearch {
+                    text: "kettle".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            let lines: Vec<_> = found.notes[0]
+                .lines
+                .iter()
+                .map(|found| found.line)
+                .collect();
+            assert_eq!(lines, [3 + line], "{body}");
+        }
+    }
+
+    #[test]
+    fn should_number_matching_lines_as_the_file_does() {
+        let (_directory, core) = library();
+        save(
+            &core,
+            "note.md",
+            "---\ntags: [x]\n---\n\n# Kettle\n\nA **kettle**\nand a kettle.\n\n![kettle](kettle.png)\n\n```sh\nboil\nkettle --on\n```\n\n- one\n  - kettle two\n\n| a | b |\n| - | - |\n| c | kettle |\n\n<div>\nkettle\n</div>\n\n> [!NOTE]\n> kettle\n\n[kettle]: https://kettle.test\n",
+            1,
+        );
+
+        let found = core
+            .read_view()
+            .unwrap()
+            .search(&LibrarySearch {
+                text: "kettle".into(),
+                ..Default::default()
+            })
+            .unwrap();
+
+        let lines: Vec<_> = found.notes[0]
+            .lines
+            .iter()
+            .map(|line| (line.line, line.text.as_str()))
+            .collect();
+        assert_eq!(found.notes[0].note.title, "Kettle");
+        assert_eq!(
+            lines,
+            [
+                (7, "A kettle"),
+                (8, "and a kettle."),
+                (14, "kettle --on"),
+                (18, "kettle two"),
+                (22, "kettle"),
+                (25, "kettle"),
+                (29, "kettle")
+            ]
+        );
+    }
+
+    #[test]
+    fn should_list_every_line_a_matched_phrase_runs_over() {
+        for (body, expected) in [
+            (
+                "a command\nline here",
+                &[(3, "a command"), (4, "line here")][..],
+            ),
+            ("command\n\nline", &[(3, "command"), (5, "line")]),
+            (
+                "command\nline, then command line\nafter",
+                &[(3, "command"), (4, "line, then command line")],
+            ),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "note.md", &format!("# Phrase\n\n{body}\n"), 1);
+            let found = core
+                .read_view()
+                .unwrap()
+                .search(&LibrarySearch {
+                    text: "\"command line\"".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            let lines: Vec<_> = found.notes[0]
+                .lines
+                .iter()
+                .map(|line| (line.line, line.text.as_str()))
+                .collect();
+            assert_eq!(lines, expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_cut_a_long_matching_line_around_the_match() {
+        let (_directory, core) = library();
+        let gap = "é ".repeat(400);
+        save(&core, "note.md", &format!("# Note\n{gap}kettle {gap}"), 1);
+
+        let found = core.read_view().unwrap().search(&LibrarySearch {
+            text: "kettle".into(),
+            ..Default::default()
+        });
+
+        let line = &found.unwrap().notes[0].lines[0];
+        assert!(line.text.contains("kettle"));
+        assert!(line.text.len() < 600, "{}", line.text.len());
+    }
+
+    #[test]
+    fn should_count_every_match_and_order_by_last_change_on_request() {
+        let (_directory, core) = library();
+        save(&core, "old.md", "---\npinned: true\n---\n# Old", 10);
+        save(&core, "mid.md", "# Mid", 20);
+        save(&core, "new.md", "# New", 30);
+        let search = |search: LibrarySearch| {
+            let found = core.read_view().unwrap().search(&search).unwrap();
+            let paths: Vec<_> = found
+                .notes
+                .into_iter()
+                .map(|found| found.note.path)
+                .collect();
+            (paths.join(" "), found.total)
+        };
+
+        assert_eq!(
+            search(LibrarySearch::default()),
+            ("old.md new.md mid.md".into(), 3)
+        );
+        assert_eq!(
+            search(LibrarySearch {
+                limit: Some(2),
+                newest_first: true,
+                ..Default::default()
+            }),
+            ("new.md mid.md".into(), 3)
+        );
+        assert_eq!(
+            search(LibrarySearch {
+                since: Some(20),
+                ..Default::default()
+            }),
+            ("new.md mid.md".into(), 2)
+        );
+    }
+
+    #[test]
+    fn should_read_a_day_and_refuse_one_no_calendar_has() {
+        let (_directory, core) = library();
+        let view = core.read_view().unwrap();
+
+        let start = view.day_start("2026-12-28").unwrap().unwrap();
+        assert_eq!(view.local_date(start).unwrap(), "2026-12-28");
+        assert_eq!(view.local_date(start - 1).unwrap(), "2026-12-27");
+        assert_eq!(
+            view.utc_time(1_798_477_680_000).unwrap(),
+            "2026-12-28T17:08:00Z"
+        );
+        for wrong in ["2026-02-31", "yesterday", "now", "12:00", "", "2026-1-2"] {
+            assert_eq!(view.day_start(wrong).unwrap(), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn should_split_written_links_to_a_note_from_mentions_of_it() {
+        let (_directory, core) = library();
+        save(&core, "atlas.md", "# Atlas\nAtlas is big", 9);
+        save(
+            &core,
+            "linked.md",
+            "# Linked\n\n[[Atlas]] once\n[again](atlas.md)",
+            8,
+        );
+        save(&core, "named.md", "# Named\nthe atlas", 7);
+        save(&core, "titled.md", "# Atlas of maps\n`Atlas`", 6);
+        let search = |search: LibrarySearch| {
+            let found = core.read_view().unwrap().search(&search).unwrap();
+            found
+                .notes
+                .into_iter()
+                .map(|found| {
+                    let lines = found.lines.iter().map(|line| line.line).collect::<Vec<_>>();
+                    (found.note.path, lines)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            search(LibrarySearch {
+                linking_to: vec!["atlas.md".into()],
+                ..Default::default()
+            }),
+            [("linked.md".into(), vec![3, 4])]
+        );
+        assert_eq!(
+            search(LibrarySearch {
+                mentioning: vec!["ATLAS".into()],
+                ..Default::default()
+            }),
+            [("named.md".into(), vec![2])]
+        );
+        assert_eq!(
+            search(LibrarySearch {
+                linking_to: vec!["atlas.md".into()],
+                mentioning: vec!["again".into()],
+                ..Default::default()
+            }),
+            []
+        );
+    }
+
+    #[test]
+    fn should_let_notes_that_share_a_title_mention_each_other() {
+        let (_directory, core) = library();
+        save(&core, "home/map.md", "# Map", 2);
+        save(&core, "work/map.md", "# Map\nthis map", 1);
+
+        let found = core.read_view().unwrap().search(&LibrarySearch {
+            mentioning: vec!["map".into()],
+            ..Default::default()
+        });
+
+        let notes = found.unwrap().notes;
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note.path, "work/map.md");
+    }
+
+    #[test]
+    fn should_read_a_folder_without_saving_an_index() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::create_dir(directory.path().join("work")).unwrap();
+        fs::write(directory.path().join("work/plan.md"), "# Plan\nship it").unwrap();
+
+        let view = ReadView::of_folder(directory.path()).unwrap();
+
+        let notes = view.list_notes(&NoteFilters::default()).unwrap();
+        assert_eq!(notes[0].path, "work/plan.md");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn should_refuse_a_folder_that_is_missing_or_holds_an_unreadable_note() {
+        let directory = tempfile::tempdir().unwrap();
+        let absent = directory.path().join("absent");
+        assert!(ReadView::of_folder(&absent).is_err());
+        assert!(!absent.exists());
+
+        let broken = directory.path().join("broken.md");
+        fs::write(&broken, [0xff]).unwrap();
+        let failure = ReadView::of_folder(directory.path()).err().unwrap();
+        assert_eq!(
+            failure.message,
+            format!("This file is not UTF-8 text: {}", broken.display())
+        );
     }
 
     #[test]

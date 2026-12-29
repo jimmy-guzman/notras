@@ -5,7 +5,7 @@ This document holds ownership and cross-module constraints: what must hold and w
 ## System map
 
 - `crates/notras-core/src/` owns filesystem operations, Markdown interpretation, and the derived SQLite index.
-- `src-tauri/src/` owns Tauri integration, native windows, events, and operating-system services.
+- `src-tauri/src/` owns Tauri integration, native windows, events, and operating-system services. It also owns the `notras` command. The app's own program is `notras-app`, which its icon starts.
 - `src/core/` owns platform-independent frontend logic.
 - `src/data/` owns frontend data operations and query definitions over the generated native client.
 - `src/components/` and `src/lib/` own the interface, editing sessions, and window state.
@@ -50,6 +50,8 @@ Indexing failure cannot undo a committed file operation or hide its warning. Ind
 
 The core answers how notes connect with one graph, and every surface that shows connections reads it. A link is written by a person, and a mention is a note's title found in another note's text, so the two stay separate connections. The index saves links as written and the text that mentions are found in. It cannot save a connection, since renaming another note would make it stale.
 
+The `notras` command must work beside a running app and where every write is blocked. It builds its own index in memory on each run. It cannot write a file, create the notes folder, or open the app's index.
+
 Poisoned mutexes cannot expose potentially interrupted state. Blocking-task panics must retain their original payload when propagated; non-panic task failures belong to the command error boundary.
 
 The shell owns settings validation, the settings path, and the cached values in one application state. Loading settings never writes; only an absent file permits defaults. Unknown JSON keys survive updates.
@@ -63,6 +65,8 @@ The settings window saves appearance and theme through their commands, and the s
 React component tests use Testing Library and happy-dom; shared setup owns cleanup and DOM matchers. Frontend integration tests fake IPC while retaining the real adapters, query cache, and editor. DOM tests cannot establish native IME behavior, layout, or selection feel.
 
 Engine tests use real SQLite and temporary note directories without a window dependency. Native IPC tests use the production command registry and Tauri's test runtime. Index failure injection belongs at the database boundary, without giving the shell access to the engine's connection.
+
+Tests of the `notras` command run the built program against a temporary notes folder.
 
 Native smoke instrumentation requires the explicit test feature and frontend build mode. Production builds cannot include it. Smoke coverage and manual verification requirements belong in `CONTRIBUTING.md` and `AGENTS.md`.
 

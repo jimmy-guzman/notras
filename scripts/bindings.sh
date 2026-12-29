@@ -13,7 +13,7 @@ bindings_tmp=$(mktemp -d "$PWD/target/bindings.XXXXXX")
 trap 'rm -rf "$bindings_tmp"' EXIT
 
 NOTRAS_BINDINGS_PATH="$bindings_tmp/bindings.ts" \
-  cargo test -p notras --locked bindings::tests::should_export_the_native_contract -- --exact
+  cargo test -p notras-app --locked bindings::tests::should_export_the_native_contract -- --exact
 
 if [[ "${1:-}" == "--check" ]]; then
   diff -u src/server/adapters/bindings.ts "$bindings_tmp/bindings.ts"

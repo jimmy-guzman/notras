@@ -181,6 +181,51 @@ jobs:
           # own comment calls that provisional. Attempts are the cheap half.
           retryAttempts: 5
 
+      # A failure here fails build, so verify never undrafts the release.
+      - name: 🔍 Verify macOS Bundle Command
+        if: runner.os == 'macOS'
+        run: |
+          set -euxo pipefail
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          cli="$mount/notras.app/Contents/MacOS/notras"
+          lipo "$cli" -verify_arch arm64
+          lipo "$cli" -verify_arch x86_64
+          [ "$("$cli" --version)" = "notras ${TAG#v}" ]
+
+      - name: 🔍 Verify Linux Bundle Commands
+        if: runner.os == 'Linux'
+        run: |
+          set -euxo pipefail
+          out=$(mktemp -d)
+          cd target/release/bundle
+          dpkg-deb -x deb/*.deb "$out/deb"
+          [ "$("$out/deb/usr/bin/notras" --version)" = "notras ${TAG#v}" ]
+          rpm -qlp rpm/*.rpm | grep -x /usr/bin/notras
+          appimage=$(realpath appimage/*.AppImage)
+          cd "$out"
+          "$appimage" --appimage-extract usr/bin/notras
+          test -x squashfs-root/usr/bin/notras
+
+      - name: 🔍 Verify Windows Bundle Commands
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bundle = "target/release/bundle"
+          $setup = (Get-ChildItem "$bundle/nsis/*-setup.exe").FullName
+          if (-not (7z l $setup | Select-String -SimpleMatch "notras.exe")) {
+            throw "the setup program has no notras.exe"
+          }
+          $msi = (Get-ChildItem "$bundle/msi/*.msi").FullName
+          $out = Join-Path $env:RUNNER_TEMP "msi"
+          Start-Process msiexec -Wait -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$out`""
+          $cli = Get-ChildItem $out -Recurse -Filter notras.exe | Select-Object -First 1
+          if (-not $cli) { throw "the msi has no notras.exe" }
+          $version = & $cli.FullName --version
+          if ($version -ne "notras $($env:TAG.TrimStart('v'))") { throw "wrong version: $version" }
+
   verify:
     needs: [release-please, gate, build]
     # Both, not either: build does not wait on gate, so this is where the two

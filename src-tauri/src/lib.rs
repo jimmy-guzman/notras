@@ -1,4 +1,5 @@
 mod bindings;
+mod cli;
 mod clipboard;
 mod external_image;
 mod library;
@@ -25,6 +26,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
+pub use crate::cli::run as run_cli;
 use crate::library::LibraryOwner;
 use crate::settings::Settings;
 use crate::state::{AppState, Ending, QuitHandshake};
@@ -402,6 +404,14 @@ fn tray_icon() -> tauri::Result<tauri::image::Image<'static>> {
     tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
 }
 
+/// The notes folder to read: the one saved in settings, or `notras` in `home`.
+pub(crate) fn notes_dir_or_default(
+    saved: Option<std::path::PathBuf>,
+    home: &std::path::Path,
+) -> std::path::PathBuf {
+    saved.unwrap_or_else(|| home.join("notras"))
+}
+
 /// Everything a launch needs. A failure here reaches the user as a dialog,
 /// since no window exists yet to say it in.
 fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -424,10 +434,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     use_compact_window_controls(&window);
 
-    let requested_dir = match settings.notes_dir()? {
-        Some(dir) => dir,
-        None => app.path().home_dir()?.join("notras"),
-    };
+    let requested_dir = notes_dir_or_default(settings.notes_dir()?, &app.path().home_dir()?);
     app.manage(settings);
 
     let library = Library::open(&requested_dir, &index_cache(app)?)?;
