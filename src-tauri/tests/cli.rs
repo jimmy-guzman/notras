@@ -676,6 +676,86 @@ fn should_name_a_folder_or_note_it_cannot_read() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn should_follow_a_linked_folder_as_the_file_system_does() {
+    use std::os::unix::fs::symlink;
+
+    let library = Library::new();
+    library.write("a.md", "# Root\n");
+    library.write("sub/a.md", "# Below\n");
+    library.write("sub/deep/c.md", "# Deep\n");
+    symlink(library.path("sub/deep"), library.path("alias")).unwrap();
+    symlink(library.directory.path(), library.path("out")).unwrap();
+
+    let run = library.run(&["links", "alias/../a.md"]);
+    assert_eq!(run.stderr, "Nothing links to or mentions Below.\n");
+    assert_eq!(
+        library.found(&["--folder", "alias/.."]),
+        ["sub/a.md", "sub/deep/c.md"]
+    );
+
+    fs::write(library.directory.path().join("a.md"), "# Outside\n").unwrap();
+    let outside = library.run(&["links", "out/a.md"]);
+    assert_eq!(outside.code, 1, "{}", outside.stdout);
+}
+
+#[cfg(unix)]
+#[test]
+fn should_print_a_path_on_one_line_whatever_its_name_holds() {
+    let library = Library::new();
+    let name = "odd\nname\u{1b}[31m.md";
+    library.write(name, "# Odd\n\nSee [[Plain]].\n");
+    library.write("plain.md", "# Plain\n");
+
+    for args in [
+        &["search", "odd"][..],
+        &["links", "odd"],
+        &["links", "plain"],
+        &["graph"],
+    ] {
+        let run = library.run(args);
+        assert!(
+            run.stdout.contains("odd name [31m.md"),
+            "{args:?}: {}",
+            run.stdout
+        );
+        assert!(!run.stdout.contains('\u{1b}'), "{args:?}");
+    }
+    assert_eq!(library.found(&["odd"]), [name]);
+
+    library.write("more/odd\nname\u{1b}[31m.md", "# Odd\n");
+    let shared = library.run(&["links", "odd"]);
+    assert_eq!(shared.stderr.lines().count(), 3, "{}", shared.stderr);
+    fs::write(library.path(name), b"\xff").unwrap();
+    let unreadable = library.run(&["search"]);
+    assert_eq!(
+        unreadable.stderr.lines().count(),
+        1,
+        "{}",
+        unreadable.stderr
+    );
+    assert!(!unreadable.stderr.contains('\u{1b}'));
+}
+
+#[cfg(unix)]
+#[test]
+fn should_refuse_a_notes_folder_whose_path_it_cannot_print() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let output = program()
+        .args(["search", "--notes"])
+        .arg(OsStr::from_bytes(b"/notes-\xff"))
+        .output();
+    let run = read(output.unwrap());
+    assert_eq!(run.code, 1);
+    assert_eq!(
+        run.stderr,
+        "The path to the notes folder is not UTF-8 text: /notes-\u{fffd}\n"
+    );
+}
+
 #[test]
 fn should_start_help_with_examples_and_print_the_app_version() {
     let help = read(program().output().unwrap());

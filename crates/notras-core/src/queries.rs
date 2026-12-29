@@ -468,14 +468,25 @@ fn marked_lines(conn: &Connection, id: i64, marks: &str) -> Result<Vec<FoundLine
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     let numbers = crate::markdown::search_text_lines(&content);
+    // One pair of marks holds a whole phrase, which can run over several lines.
+    let mut inside = false;
     Ok(text
         .split('\n')
         .zip(numbers)
         .filter_map(|(marked, number)| {
-            let at = marked.find('\u{1}')?;
-            // The first mark is the only one before `at`, so `at` holds without it.
+            let at = if inside {
+                Some(0)
+            } else {
+                marked.find('\u{1}')
+            };
+            if let Some(last) = marked.rfind(['\u{1}', '\u{2}']) {
+                inside = marked[last..].starts_with('\u{1}');
+            }
+            let at = at?;
             let shown = marked.replace(['\u{1}', '\u{2}'], "");
-            let at = at - marked[..at].matches('\u{2}').count();
+            if shown.trim().is_empty() {
+                return None;
+            }
             Some(FoundLine {
                 line: number + above,
                 text: crate::markdown::around(&shown, at).0.to_owned(),
@@ -1268,6 +1279,38 @@ mod tests {
                 (29, "kettle")
             ]
         );
+    }
+
+    #[test]
+    fn should_list_every_line_a_matched_phrase_runs_over() {
+        for (body, expected) in [
+            (
+                "a command\nline here",
+                &[(3, "a command"), (4, "line here")][..],
+            ),
+            ("command\n\nline", &[(3, "command"), (5, "line")]),
+            (
+                "command\nline, then command line\nafter",
+                &[(3, "command"), (4, "line, then command line")],
+            ),
+        ] {
+            let (_directory, core) = library();
+            save(&core, "note.md", &format!("# Phrase\n\n{body}\n"), 1);
+            let found = core
+                .read_view()
+                .unwrap()
+                .search(&LibrarySearch {
+                    text: "\"command line\"".into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            let lines: Vec<_> = found.notes[0]
+                .lines
+                .iter()
+                .map(|line| (line.line, line.text.as_str()))
+                .collect();
+            assert_eq!(lines, expected, "{body}");
+        }
     }
 
     #[test]

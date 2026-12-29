@@ -385,6 +385,7 @@ mod tests {
         );
     }
 
+    /// Root ignores the mode, so the assertion only runs where it bites.
     #[cfg(unix)]
     #[test]
     fn should_name_the_folder_a_scan_could_not_list() {
@@ -397,16 +398,19 @@ mod tests {
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
         let mut scan = library.begin_scan(false);
         while !library.advance_scan(&mut scan).unwrap() {}
-        let failure = library.finish_scan(scan).unwrap_err();
+        let finished = library.finish_scan(scan);
+        let blocked = fs::read_dir(&locked).is_err();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert_eq!(
-            failure.message,
-            format!(
-                "Permission denied: {}",
-                library.directory().join("locked").display()
-            )
-        );
+        if blocked {
+            assert_eq!(
+                finished.unwrap_err().message,
+                format!(
+                    "Permission denied: {}",
+                    library.directory().join("locked").display()
+                )
+            );
+        }
     }
 
     #[test]

@@ -125,7 +125,8 @@ enum Failure {
 
 impl From<CommandError> for Failure {
     fn from(error: CommandError) -> Self {
-        Self::Failed(error.message)
+        // The message can name a file, whose name can hold anything.
+        Self::Failed(flat(&error.message))
     }
 }
 
@@ -195,10 +196,15 @@ impl Notes {
         };
         let folder = std::path::absolute(&requested)
             .map_err(|error| Failure::Failed(CommandError::io_reason(&error)))?;
+        let shown = flat(&folder.display().to_string());
+        if folder.to_str().is_none() {
+            return Err(Failure::Failed(format!(
+                "The path to the notes folder is not UTF-8 text: {shown}"
+            )));
+        }
         if matches!(folder.try_exists(), Ok(false)) {
             return Err(Failure::Failed(format!(
-                "There is no notes folder at {}. Pass another with --notes.",
-                folder.display()
+                "There is no notes folder at {shown}. Pass another with --notes."
             )));
         }
         let view = ReadView::of_folder(&folder)?;
@@ -213,19 +219,19 @@ impl Notes {
             .to_string()
     }
 
-    /// `path` as the index names it, when it is in the notes folder.
+    /// `path` as the index names it, when it is in the notes folder. Only the
+    /// file system knows where `..` leads after a link, so a path is read as
+    /// text only when nothing is there.
     fn relative(&self, path: &Path) -> Option<String> {
         let inside = |target: &Path, root: &Path| {
             let parts = target.strip_prefix(root).ok()?.components();
             let parts: Option<Vec<_>> = parts.map(|part| part.as_os_str().to_str()).collect();
             Some(parts?.join("/"))
         };
-        inside(&normalized(path), &normalized(&self.folder)).or_else(|| {
-            inside(
-                &path.canonicalize().ok()?,
-                &self.folder.canonicalize().ok()?,
-            )
-        })
+        match (path.canonicalize(), self.folder.canonicalize()) {
+            (Ok(path), Ok(folder)) => inside(&path, &folder),
+            _ => inside(&normalized(path), &normalized(&self.folder)),
+        }
     }
 
     /// The note at `path`, or every note whose path differs only by case.
@@ -246,7 +252,7 @@ impl Notes {
         let ambiguous = |found: &[&NoteMeta]| {
             let mut paths: Vec<_> = found
                 .iter()
-                .map(|note| format!("\n  {}", self.full_path(&note.path)))
+                .map(|note| format!("\n  {}", flat(&self.full_path(&note.path))))
                 .collect();
             paths.sort();
             Failure::Failed(format!(
@@ -317,7 +323,7 @@ impl Notes {
                 Failure::Failed(format!(
                     "There is no folder \"{}\" in {}",
                     flat(name),
-                    self.folder.display()
+                    flat(&self.folder.display().to_string())
                 ))
             })
     }
@@ -342,7 +348,7 @@ impl Notes {
         let tags = note.tags.iter().map(|tag| format!("  #{}", flat(tag)));
         Ok(format!(
             "{}\n  {}  {}{}\n",
-            self.full_path(&note.path),
+            flat(&self.full_path(&note.path)),
             flat(&note.title),
             self.view.local_date(note.updated_at)?,
             tags.collect::<String>()
@@ -399,7 +405,10 @@ fn since(view: &ReadView, value: &str) -> Answered<i64> {
 /// What to try after a search that found nothing.
 fn next_step(args: &SearchArgs, text: &str, notes: &Notes) -> String {
     if notes.all.is_empty() {
-        return format!("There are no notes in {}.", notes.folder.display());
+        return format!(
+            "There are no notes in {}.",
+            flat(&notes.folder.display().to_string())
+        );
     }
     let written_filter = [
         ("tag:", "--tag"),
@@ -639,7 +648,7 @@ fn links(args: &LinksArgs, notes: &Notes, json: bool) -> Answered<Answer> {
         });
     }
 
-    let mut results = format!("{path}\n");
+    let mut results = format!("{}\n", flat(&path));
     for (heading, kind, incoming) in [
         ("links here", "link", true),
         ("mentioned in", "mention", true),
@@ -700,7 +709,10 @@ fn orphans(notes: &Notes, graph: &NoteGraph, json: bool) -> Answered<Answer> {
 fn graph(args: &GraphArgs, notes: &Notes, json: bool) -> Answered<Answer> {
     if notes.all.is_empty() {
         return Ok(Answer {
-            message: Some(format!("There are no notes in {}.", notes.folder.display())),
+            message: Some(format!(
+                "There are no notes in {}.",
+                flat(&notes.folder.display().to_string())
+            )),
             results: if json { json_text(&[]) } else { String::new() },
         });
     }

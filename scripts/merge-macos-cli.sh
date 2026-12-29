@@ -7,13 +7,15 @@ if [[ "${TAURI_ENV_TARGET_TRIPLE:-}" != "universal-apple-darwin" ]]; then
   exit 0
 fi
 
-cd "$(dirname "$0")/.."
+# Where Tauri runs Cargo, since a relative target folder starts there.
+cd "$(dirname "$0")/../src-tauri"
 
 profile=release
 if [[ "${TAURI_ENV_DEBUG:-}" == "true" ]]; then
   profile=debug
 fi
-built="${CARGO_TARGET_DIR:-target}"
+built=$(cargo metadata --no-deps --format-version 1 \
+  | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).target_directory')
 
 lipo -create \
   -output "$built/universal-apple-darwin/$profile/notras" \
