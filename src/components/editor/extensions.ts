@@ -111,6 +111,23 @@ const NoteHeading = Heading.extend({
       "Mod-Alt-6": () => this.editor.commands.toggleHeading({ level: 6 }),
     };
   },
+  renderMarkdown(node, helpers, context) {
+    if (!this.parent) {
+      throw new Error("Heading has no markdown renderer to extend");
+    }
+
+    // Upstream writes nothing for an empty heading, which loses it.
+    if (node.content === undefined) {
+      return "#".repeat(Number(node.attrs?.level));
+    }
+
+    // marked splits a heading at a carriage return, and reads none on a line
+    // with a Unicode line separator.
+    return this.parent(node, helpers, context).replaceAll(
+      /[\r\u2028\u2029]/gu,
+      " "
+    );
+  },
 });
 
 /** marked's GFM `del` takes one tilde or two; TipTap's rules take only two. */
@@ -832,6 +849,20 @@ function isEmphasized(json: JSONContent) {
   return json.marks?.some((mark) => EMPHASIS.has(mark.type)) === true;
 }
 
+/**
+ * Each character and inline node, counted once for every emphasis on it.
+ * Spaces are left out, since the serializer moves those at the edges of a text
+ * out of the emphasis.
+ */
+function emphasisLength(json: JSONContent): number {
+  const marks = (json.marks ?? []).filter((mark) => EMPHASIS.has(mark.type));
+
+  return (json.content ?? []).reduce(
+    (length, child) => length + emphasisLength(child),
+    marks.length * (json.text?.replaceAll(/\s/gu, "").length ?? 1)
+  );
+}
+
 /** The emphasized inline nodes that sit side by side, which share their delimiters. */
 function emphasizedRuns(inline: JSONContent[]) {
   return inline.flatMap((child, start) => {
@@ -853,27 +884,48 @@ function emphasizedRuns(inline: JSONContent[]) {
 }
 
 /**
- * The inline nodes whose emphasis leaves a delimiter as text. A candidate
- * counts when writing it plain leaves fewer of them.
+ * The inline nodes whose emphasis does not read back: it leaves a delimiter as
+ * text, or its delimiters pair with another run's and spread to the text
+ * between them. A candidate counts when writing it plain lowers the two
+ * together. A run can fail at both ends, where no single node clears it, so
+ * each node is tried alone and then each run whole. Two failing runs can pair
+ * their delimiters with each other, where clearing one leaves as many, so every
+ * run is tried together last, and a run that reads back is then taken out again.
  */
 function unreadableInlines(
-  candidates: JSONContent[][],
-  strayDelimiters: (plain: ReadonlySet<JSONContent>) => number
+  runs: JSONContent[][],
+  misreadsOf: (plain: ReadonlySet<JSONContent>) => number
 ) {
+  const candidates = [
+    ...runs.flat().map((inline) => [inline]),
+    ...runs.filter((run) => run.length > 1),
+    runs.flat(),
+  ];
+
   let plain: ReadonlySet<JSONContent> = new Set();
-  let stray = strayDelimiters(plain);
+  let misreads = misreadsOf(plain);
 
   for (const inlines of candidates) {
-    if (stray <= 0) {
+    if (misreads <= 0) {
       break;
     }
 
     const wider = new Set([...plain, ...inlines]);
-    const left = strayDelimiters(wider);
+    const left = misreadsOf(wider);
 
-    if (left < stray) {
+    if (left < misreads) {
       plain = wider;
-      stray = left;
+      misreads = left;
+    }
+  }
+
+  for (const run of runs) {
+    const narrower = new Set(
+      [...plain].filter((inline) => !run.includes(inline))
+    );
+
+    if (narrower.size < plain.size && misreadsOf(narrower) <= misreads) {
+      plain = narrower;
     }
   }
 
@@ -890,8 +942,7 @@ function unreadableInlines(
  *
  * Each paragraph is read back alone, since its delimiters meet only its own
  * content, and reading the whole block for every try took 1.2 seconds on a
- * list of 200 bold items. A run can fail at both ends, where no single node
- * clears it, so each node is tried alone and then each run whole.
+ * list of 200 bold items.
  */
 function withReadableEmphasis(
   manager: MarkdownConverter,
@@ -924,16 +975,16 @@ function withReadableEmphasis(
     ),
   });
 
-  const plain = unreadableInlines(
-    [
-      ...runs.flat().map((inline) => [inline]),
-      ...runs.filter((run) => run.length > 1),
-    ],
-    (inlines) =>
-      delimiterCount(
-        manager.parse(renderInDoc(manager, without(inlines), undefined))
-      ) - delimiterCount(json)
-  );
+  const plain = unreadableInlines(runs, (inlines) => {
+    const candidate = without(inlines);
+    const read = manager.parse(renderInDoc(manager, candidate, undefined));
+
+    return (
+      delimiterCount(read) -
+      delimiterCount(json) +
+      Math.max(0, emphasisLength(read) - emphasisLength(candidate))
+    );
+  });
 
   return plain.size === 0 ? json : without(plain);
 }

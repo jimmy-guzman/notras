@@ -104,6 +104,74 @@ const roundTrip = (markdown: string) => {
   return out;
 };
 
+describe("typed numbered lists", () => {
+  it.for<[string, string, string]>([
+    ["5. call", "orderedList", "5. call"],
+    ["123456789. call", "orderedList", "123456789. call"],
+    ["5551234567. call", "paragraph", "5551234567. call"],
+  ])(
+    "should reopen %j as the %s it was typed as",
+    ([typed, type, saved], { onTestFinished }) => {
+      const editor = new Editor({
+        content: "",
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      typeAt(editor, typed);
+
+      const markdown = serializeMarkdown(editor);
+
+      const reopened = new Editor({
+        content: markdown,
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        reopened.destroy();
+      });
+
+      expect(markdown.trimEnd()).toBe(saved);
+      expect(editor.state.doc.firstChild?.type.name).toBe(type);
+      expect(reopened.state.doc.firstChild?.type.name).toBe(type);
+    }
+  );
+
+  it.for<[string, number[]]>([
+    ["3. c", [3]],
+    ["7. c", [2, 1]],
+  ])(
+    "should join %s to a list that ends at 2 only when it continues it: %j items",
+    ([typed, items], { onTestFinished }) => {
+      const editor = new Editor({
+        content: "<ol><li><p>a</p></li><li><p>b</p></li></ol><p></p>",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      typeAt(editor, typed);
+
+      expect(
+        editor.state.doc.children
+          .filter((node) => node.type.name === "orderedList")
+          .map((node) => node.childCount)
+      ).toStrictEqual(items);
+    }
+  );
+});
+
 describe("raw html", () => {
   it("should keep a block comment and an html block byte for byte", () => {
     expect(roundTrip("before\n\n<!-- a comment -->\n\nafter")).toBe(

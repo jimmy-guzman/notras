@@ -77,11 +77,19 @@ A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline n
 - A space beside a marked inline node keeps the mark, since upstream drops a mark from a space unless it continues on both sides and reads a node as unmarked.
 - The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer reads each paragraph back instead and writes a text or an inline node without the emphasis that did not survive, which matches marked's flanking rules without restating them.
 
-The same patch has three changes of its own. A code span ends wherever the marks around it change: upstream keeps one span open across them and writes the next mark's syntax inside the backticks, so `` `a`[`b`](url) `` saved as `` `a[b](url)` ``. ueberdosis/tiptap#8662 fixes the same defect upstream, and the patch does not carry it because it also drops the marks from a text of only spaces. A code span keeps the spaces at its edges: upstream moves them out of every mark, which suits emphasis, whose delimiters cannot touch a space, but in a code span they are content. A tokenizer with no `start` is probed with the running lexer: upstream probes it with a new lexer, which takes over marked's shared tokenizer, so the running lexer loses the paragraph text it queues next.
+The same patch has three changes of its own:
+
+- A code span ends wherever the marks around it change. Upstream keeps one span open across them and writes the next mark's syntax inside the backticks, so `` `a`[`b`](url) `` saved as `` `a[b](url)` ``. ueberdosis/tiptap#8662 fixes the same defect upstream. The patch does not carry it because it also drops the marks from a text of only spaces.
+- A code span keeps the spaces at its edges, since they are content. Upstream moves them out of every mark, which suits only emphasis, whose delimiters cannot touch a space.
+- A tokenizer with no `start` is probed with the running lexer. Upstream probes it with a new lexer, which takes over marked's shared tokenizer, so the running lexer loses the paragraph text it queues next.
 
 A `@tiptap/extension-code` patch pads a code span that has a space at both ends, since CommonMark strips one space from each side of such a span.
 
-A `@tiptap/extension-list` patch keeps an ordered list that starts at 0. Upstream reads the start with `|| 1` at three sites, which takes 0 as missing. The patch changes all three in each bundle the package ships. The note editor replaces the tokenizer and the list parser, so it reaches only the marker in `ListItem.renderMarkdown`. The code span, numbering and tokenizer cases in `markdown-roundtrip.spec.ts` cover these three patches, and its mark combinations case saves each pairing of marks, text and neighbours and checks the text, code and links that come back.
+A `@tiptap/extension-list` patch keeps an ordered list that starts at 0. Upstream reads the start with `|| 1` at three sites, which takes 0 as missing. The patch changes each site in the source and in the bundles that contain it. The note editor replaces the tokenizer and the list parser, so it reaches only the marker in `ListItem.renderMarkdown`.
+
+A `@tiptap/extension-table` patch keeps runs of spaces in a cell. Upstream collapses them after the cell is written, which takes the padding off a code span and then its edge spaces. The patch still turns a carriage return or a Unicode line separator into a space, since marked ends a table row there.
+
+The code span, numbering and tokenizer cases in `markdown-roundtrip.spec.ts` cover the markdown, code, list and table patches. Its mark combinations case saves marked text and images beside different neighbours. It checks that the text, code and links come back and that no emphasis is added.
 
 A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockSyntax.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
 

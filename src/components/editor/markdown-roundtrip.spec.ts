@@ -265,6 +265,96 @@ describe("markdown round-trip", () => {
     );
   });
 
+  it.each([
+    ["a bullet", "- a\n\n  0. b\n  1. c"],
+    ["a numbered item", "1. a\n\n   5. b"],
+    ["a task", "- [ ] a\n\n  5. b"],
+    ["a second paragraph", "- a\n\n  b\n\n  5. c"],
+    ["an empty bullet", "-\n  5. b"],
+    ["an empty nested bullet", "- a\n\n  -\n    0. b"],
+    ["an empty nested numbered item", "- a\n\n  1.\n     5. b"],
+    ["an empty task", "- [ ] \n\n  5. b"],
+    ["two empty paragraphs", "- a\n\n  &nbsp;\n\n  &nbsp;\n\n  5. b"],
+  ])(
+    "should keep a list that does not start at 1 nested under %s",
+    (_name, markdown) => {
+      const editor = load(markdown);
+      const reopened = load(serializeMarkdown(editor));
+
+      expect(reopened.getJSON()).toStrictEqual(editor.getJSON());
+
+      editor.destroy();
+      reopened.destroy();
+    }
+  );
+
+  it.each([
+    ["a nested list that starts at 1", "- a\n  1. b"],
+    ["a list under a paragraph outside an item", "a\n\n5. b"],
+    ["a list under a heading in an item", "- a\n  # h\n  5. b"],
+  ])("should add no blank line before %s", (_name, markdown) => {
+    expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it.each(["&#13;", "&#8232;", "&#8233;"])(
+    "should keep a table whole when a cell holds %s",
+    (separator) => {
+      expect(roundtrip(`| h |\n| --- |\n| a${separator}b |\n| last |`)).toBe(
+        "| h    |\n| ---- |\n| a b  |\n| last |"
+      );
+    }
+  );
+
+  it.each(["&#13;", "&#8232;", "&#8233;"])(
+    "should keep a heading whole when it holds %s",
+    (separator) => {
+      expect(roundtrip(`# a${separator}b`)).toBe("# a b");
+    }
+  );
+
+  it.each([
+    ["between paragraphs", "a\n\n###\n\nb"],
+    ["at the start of a note", "#\n\na"],
+    ["in a quote", "> a\n>\n> ##\n>\n> b"],
+    ["in a list item", "- a\n  ###\n\n  b"],
+  ])("should keep an empty heading %s", (_name, markdown) => {
+    expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it.for<[string, string, string]>([
+    ["a bullet", "- a\n\n  b\n- c", "- &nbsp;\n\n  b\n- c"],
+    ["a numbered item", "1. a\n\n   b\n2. c", "1. &nbsp;\n\n   b\n2. c"],
+  ])(
+    "should keep the second paragraph in %s when the first is emptied",
+    ([_name, markdown, expected], { onTestFinished }) => {
+      const editor = load(markdown);
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      editor.view.dispatch(editor.state.tr.delete(3, 4));
+
+      const saved = serializeMarkdown(editor);
+      const reopened = load(saved);
+
+      onTestFinished(() => {
+        reopened.destroy();
+      });
+
+      expect(saved.trimEnd()).toBe(expected);
+      expect(reopened.state.doc.firstChild?.toJSON()).toStrictEqual(
+        editor.state.doc.firstChild?.toJSON()
+      );
+    }
+  );
+
+  it("should keep every item of a list whose numbers run past nine digits", () => {
+    expect(roundtrip("999999998. a\n1. b\n1. c\n   - d")).toBe(
+      "999999998. a\n999999999. b\n999999999. c\n           - d"
+    );
+  });
+
   it("should keep an empty numbered item", () => {
     expect(roundtrip("1. foo\n2. ")).toBe("1. foo\n2. ");
   });
@@ -581,8 +671,113 @@ describe("markdown round-trip", () => {
       ],
       "x` a` y",
     ],
+    [
+      "two bold code spans inside words",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+        { text: "y and z", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "bar",
+          type: "text",
+        },
+        { text: "w", type: "text" },
+      ],
+      "x`foo`y and z`bar`w",
+    ],
+    [
+      "two bold images inside words",
+      [
+        { text: "x", type: "text" },
+        {
+          attrs: { alt: "", src: "i.png" },
+          marks: [{ type: "bold" }],
+          type: "image",
+        },
+        { text: "y and z", type: "text" },
+        {
+          attrs: { alt: "", src: "i.png" },
+          marks: [{ type: "bold" }],
+          type: "image",
+        },
+        { text: "w", type: "text" },
+      ],
+      "x![](i.png)y and z![](i.png)w",
+    ],
+    [
+      "bold code on each side of a letter, which would turn bold",
+      [
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+      ],
+      "`q`x`foo`",
+    ],
+    [
+      "italic runs around bold code, which would turn italic",
+      [
+        { text: "a ", type: "text" },
+        {
+          marks: [{ type: "italic" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "y ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+        { marks: [{ type: "italic" }], text: "bar", type: "text" },
+      ],
+      "a `q`y `q`y*bar*",
+    ],
+    [
+      "bold code on each side of a letter, after emphasis that ends in spaces",
+      [
+        { marks: [{ type: "bold" }], text: "one ", type: "text" },
+        { text: "and ", type: "text" },
+        { marks: [{ type: "italic" }], text: "two ", type: "text" },
+        { text: "then ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+      ],
+      "**one** and *two* then `q`x`foo`",
+    ],
+    [
+      "italic runs around struck text, which would turn italic",
+      [
+        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
+        { marks: [{ type: "strike" }], text: "x", type: "text" },
+        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
+      ],
+      "(p)~~x~~*(p)*",
+    ],
   ])(
-    "should write no stray delimiters for %s",
+    "should write only the emphasis that reads back for %s",
     ([, content, saved], { onTestFinished }) => {
       const editor = new Editor({
         content: { content: [{ content, type: "paragraph" }], type: "doc" },
@@ -645,6 +840,27 @@ describe("markdown round-trip", () => {
         { text: "y", type: "text" },
       ],
       "**good** x`a` mid `b`y",
+    ],
+    [
+      "emphasis elsewhere beside two runs that fail together",
+      [
+        { marks: [{ type: "bold" }], text: "good", type: "text" },
+        { text: " then x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+        { text: "y and z", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "bar",
+          type: "text",
+        },
+        { text: "w ", type: "text" },
+        { marks: [{ type: "italic" }], text: "last", type: "text" },
+      ],
+      "**good** then x`foo`y and z`bar`w *last*",
     ],
     [
       "bold on linked code inside a word",
@@ -916,6 +1132,7 @@ describe("markdown round-trip", () => {
     ["only spaces inside bold", "**x`  `y**"],
     ["only spaces inside a link", "[x`  `y](https://e.com)"],
     ["a backtick at each end", "x`` `a` ``y"],
+    ["two spaces at each end in a table cell", "| x`  a  `y |\n| --------- |"],
   ])("should keep a code span that holds %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
   });
@@ -2555,13 +2772,13 @@ describe("mark combinations", () => {
   const link = { attrs: { href: "https://e.com" }, type: "link" };
   const strike = { type: "strike" };
 
-  const text = (value: string, marks: Marks = []): JSONContent => ({
+  const text = (value: string, marks: Marks = []) => ({
     marks,
     text: value,
     type: "text",
   });
 
-  const image = (marks: Marks): JSONContent => ({
+  const image = (marks: Marks) => ({
     attrs: { alt: "", src: "i.png" },
     marks,
     type: "image",

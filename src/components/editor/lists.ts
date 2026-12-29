@@ -4,7 +4,9 @@ import type {
   MarkdownRendererHelpers,
   MarkdownToken,
   MarkdownTokenizer,
+  RenderContext,
 } from "@tiptap/core";
+import { InputRule } from "@tiptap/core";
 import {
   BulletList,
   ListItem,
@@ -31,11 +33,23 @@ const NO_TOKENIZER: MarkdownTokenizer = {
  */
 const MARKER_LINE_SPACES = /(?<=^\S+) +(?=\n)/u;
 
+/** An item that opens with a blank line ends there, so its next text leaves the list. */
+const BLANK_FIRST_LINE = /(?<=^\S+) +(?=\n\s*\n)/u;
+
 /** Upstream writes every numbered marker with a period. */
 const MARKER_PERIOD = /^(?<marker>\S+)\. /u;
 
 /** The delimiter after the first marker, which GFM fixes for the whole list. */
 const LIST_DELIMITER = /^\s*\d+(?<delimiter>[.)])/u;
+
+/** marked reads a marker of up to nine digits, as GFM does. */
+const LAST_MARKER = 999_999_999;
+
+/** The integer HTML reads from `start`, when a marker can hold it. */
+const PASTED_START = /^\s*\+?(?<start>\d{1,9})(?!\d)/u;
+
+/** Upstream's pattern takes any number of digits. */
+const TYPED_MARKER = /^(?<start>\d{1,9})\.\s$/u;
 
 /** `- [ ]` alone is text to marked, an empty task to GitHub and to the app. */
 const BARE_CHECKBOX = /^\[(?<mark>[ xX])\] *$/u;
@@ -121,6 +135,25 @@ function listsOf(items: MarkdownToken[], helpers: MarkdownParseHelpers) {
 }
 
 /**
+ * The context with a list start that keeps this item's marker readable. GFM
+ * ignores the number on every item after the first, so a later one can repeat.
+ */
+function withReadableMarker(context: RenderContext): RenderContext {
+  const parentAttrs: unknown = context.meta?.parentAttrs;
+
+  if (!isAttrs(parentAttrs) || !hasNumber(parentAttrs, "start")) {
+    return context;
+  }
+
+  const start = Math.min(parentAttrs.start, LAST_MARKER - context.index);
+
+  return {
+    ...context,
+    meta: { ...context.meta, parentAttrs: { ...parentAttrs, start } },
+  };
+}
+
+/**
  * Upstream writes a paragraph's wrapped lines at the margin, where GFM reads
  * them lazily. The item's content column keeps them as typed.
  */
@@ -191,7 +224,7 @@ export const NoteListItem = ListItem.extend({
     }
 
     const rendered = withWrappedLines(
-      (item) => parent(item, helpers, context),
+      (item) => parent(item, helpers, withReadableMarker(context)),
       node,
       helpers,
       context.parentType === "orderedList"
@@ -205,7 +238,9 @@ export const NoteListItem = ListItem.extend({
       parentAttrs.delimiter === ")"
         ? rendered.replace(MARKER_PERIOD, "$<marker>) ")
         : rendered
-    ).replace(MARKER_LINE_SPACES, "");
+    )
+      .replace(BLANK_FIRST_LINE, " &nbsp;")
+      .replace(MARKER_LINE_SPACES, "");
   },
 });
 
@@ -220,14 +255,35 @@ export const NoteBulletList = BulletList.extend({
 });
 
 /**
+ * GFM reads a numbered list right under text as more of it, unless it starts
+ * at 1. An empty paragraph has text too in a task, which writes its checkbox,
+ * and where upstream writes `&nbsp;`, as in a nested item. Past the first block,
+ * the blank line also keeps a single empty paragraph.
+ */
+function readsAsText(
+  list: JSONContent,
+  { index, level, parentType, previousNode }: RenderContext
+) {
+  return (
+    (parentType === "listItem" || parentType === "taskItem") &&
+    previousNode?.type === "paragraph" &&
+    (previousNode.content !== undefined ||
+      parentType === "taskItem" ||
+      level > 1 ||
+      index > 1) &&
+    list.attrs?.start !== 1
+  );
+}
+
+/**
  * Upstream's tokenizer read letter markers as lists, "Mr. Smith" among them,
  * and saved that as "1. Smith". marked reads digits only, as GitHub does.
  */
 export const NoteOrderedList = OrderedList.extend({
-  // The element carries the delimiter so a pasted copy keeps it.
+  // Upstream's `type` is left out, since it saves the letter markers marked
+  // does not read. The element carries the delimiter so a pasted copy keeps it.
   addAttributes() {
     return {
-      ...this.parent?.(),
       delimiter: {
         default: ".",
         parseHTML: (element: HTMLElement) => element.dataset.delimiter ?? ".",
@@ -236,7 +292,21 @@ export const NoteOrderedList = OrderedList.extend({
             ? { "data-delimiter": ")" }
             : {},
       },
+      start: {
+        default: 1,
+        parseHTML: (element: HTMLElement) =>
+          Number(
+            PASTED_START.exec(element.getAttribute("start") ?? "")?.groups
+              ?.start ?? 1
+          ),
+      },
     };
+  },
+  addInputRules() {
+    return (this.parent?.() ?? []).map(
+      ({ handler, undoable }) =>
+        new InputRule({ find: TYPED_MARKER, handler, undoable })
+    );
   },
   // Upstream's only plugin turns numbered plain text into a list before
   // MarkdownPaste reads whether the copy came from a code editor, and
@@ -258,6 +328,15 @@ export const NoteOrderedList = OrderedList.extend({
       },
       helpers.parseChildren(token.items ?? [])
     );
+  },
+  renderMarkdown(node, helpers, context) {
+    if (!this.parent) {
+      throw new Error("OrderedList has no markdown renderer to extend");
+    }
+
+    const rendered = this.parent(node, helpers, context);
+
+    return readsAsText(node, context) ? `\n${rendered}` : rendered;
   },
 });
 
