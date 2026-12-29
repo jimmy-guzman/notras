@@ -7,30 +7,38 @@ describe("note document", () => {
   it("should rename a prose title and undo its saved filename", () => {
     const note = createNoteDocument("buy milk\n\nbody", "imported.md");
     note.edit("buy oat milk\n\nbody", { separate: true, titleEdited: true });
+
     expect(note.naming()).toStrictEqual({ kind: "content" });
+
     note.acknowledgeName(note.nameId(), "buy-oat-milk-2.md");
     note.undo();
+
     expect(note.content()).toBe("buy milk\n\nbody");
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "imported.md",
     });
+
     note.redo();
+
     expect(note.content()).toBe("buy oat milk\n\nbody");
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "buy-oat-milk-2.md",
     });
+
     note.destroy();
   });
 
   it("should preserve the filename when no content title remains", () => {
     const note = createNoteDocument("buy milk", "buy-milk.md");
     note.edit("![image](a.png)", { titleEdited: true });
+
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "buy-milk.md",
     });
+
     note.destroy();
   });
 
@@ -44,30 +52,39 @@ describe("note document", () => {
     note.editor.view.dispatch(
       note.editor.state.tr.insertText("b", tags, tags + 1)
     );
+
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "imported.md",
     });
+
     const title = note.content().indexOf("Old") + 1;
     note.editor.view.dispatch(
       note.editor.state.tr.insertText("New", title, title + 3)
     );
+
     expect(note.naming()).toStrictEqual({ kind: "content" });
+
     note.destroy();
   });
 
   it("should leave an imported filename alone until a heading edit", () => {
     const note = createNoteDocument("# Errands\n\nbody", "shopping.md");
+
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "shopping.md",
     });
+
     note.edit("# Errands\n\nmore body", { titleEdited: false });
+
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "shopping.md",
     });
+
     note.edit("# Errands\n\nmore body", { titleEdited: true });
+
     expect(note.naming()).toStrictEqual({ kind: "content" });
   });
 
@@ -75,14 +92,19 @@ describe("note document", () => {
     const note = createNoteDocument("# Errands\n\nbody", "shopping.md");
     note.rename("Weekend errands");
     note.acknowledgeName(note.nameId(), "weekend-errands-2.md");
+
     expect(note.content()).toBe("# Weekend errands\n\nbody");
+
     note.undo();
+
     expect(note.content()).toBe("# Errands\n\nbody");
     expect(note.naming()).toStrictEqual({
       kind: "filename",
       value: "shopping.md",
     });
+
     note.redo();
+
     expect(note.content()).toBe("# Weekend errands\n\nbody");
     expect(note.naming()).toStrictEqual({
       kind: "filename",
@@ -95,12 +117,14 @@ describe("note document", () => {
     note.edit("# Errands ", { titleEdited: true });
     note.acknowledgeName(note.nameId(), "errands-2.md");
     note.edit("# Errands", { titleEdited: true });
+
     expect(note.naming()).toStrictEqual({ kind: "content" });
   });
 
   it("should name the next readable line when the heading is removed", () => {
     const note = createNoteDocument("# Errands\n\nbody", "errands.md");
     note.edit("body", { titleEdited: true });
+
     expect(note.naming()).toStrictEqual({ kind: "content" });
   });
 
@@ -111,10 +135,13 @@ describe("note document", () => {
     );
 
     note.rename("Weekend errands");
+
     expect(note.content()).toBe(
       "---\ntitle: legacy\n---\n# Weekend errands\n\nbody"
     );
+
     note.undo();
+
     expect(note.content()).toBe("---\ntitle: legacy\n---\nbody");
   });
 
@@ -123,13 +150,19 @@ describe("note document", () => {
     note.edit("_hello_", { separate: true, titleEdited: false });
     const host = document.createElement("div");
     note.editor.mount(host);
+
     expect(host.textContent).toBe("_hello_");
     expect(note.editor.commands.undo()).toBeTruthy();
     expect(note.content()).toBe("*hello*");
+
     note.editor.unmount();
+
     expect(note.redo()).toBeTruthy();
+
     note.editor.mount(host);
+
     expect(host.textContent).toBe("_hello_");
+
     note.destroy();
   });
 
@@ -141,10 +174,12 @@ describe("note document", () => {
     note.editor.commands.setTextSelection(19);
     const surface = host.querySelector(".ProseMirror");
     note.replace("# Longer title\nbody typed", true);
+
     expect(host.querySelector(".ProseMirror")).toBe(surface);
     expect(note.selection()).toStrictEqual({ anchor: 25, head: 25 });
     expect(note.editor.commands.undo()).toBeFalsy();
     expect(note.content()).toBe("# Longer title\nbody typed");
+
     note.destroy();
   });
 
@@ -153,14 +188,20 @@ describe("note document", () => {
     const read = vi.fn<SelectionReader>(() => ({ anchor: 5, head: 5 }));
     note.deferSelection(read);
     note.edit("plainx body", { titleEdited: false });
+
     expect(read).toHaveBeenCalledOnce();
+
     note.deferSelection(read);
     note.edit("plainxy body", { titleEdited: false });
+
     expect(read).toHaveBeenCalledOnce();
+
     note.deferSelection(() => ({ anchor: 0, head: 0 }));
+
     expect(note.undo()).toBeTruthy();
     expect(note.content()).toBe("plain body");
     expect(note.selection()).toStrictEqual({ anchor: 5, head: 5 });
+
     note.destroy();
   });
 
@@ -169,9 +210,13 @@ describe("note document", () => {
     const read = vi.fn<SelectionReader>(() => ({ anchor: 12, head: 12 }));
     note.deferSelection(read);
     note.rename("Longer title");
+
     expect(read).toHaveBeenCalledOnce();
+
     note.undo();
+
     expect(note.selection()).toStrictEqual({ anchor: 12, head: 12 });
+
     note.destroy();
   });
 
@@ -182,10 +227,14 @@ describe("note document", () => {
     note.undo();
     note.deferSelection(() => ({ anchor: 7, head: 7 }));
     note.redo();
+
     expect(note.content()).toBe("plain body!");
     expect(note.selection()).toStrictEqual({ anchor: 2, head: 2 });
+
     note.undo();
+
     expect(note.selection()).toStrictEqual({ anchor: 7, head: 7 });
+
     note.destroy();
   });
 
@@ -193,9 +242,13 @@ describe("note document", () => {
     const note = createNoteDocument("body", "a.md");
     note.deferSelection(vi.fn<SelectionReader>());
     note.edit("body typed", { titleEdited: false });
+
     expect(note.content()).toBe("body typed");
+
     note.undo();
+
     expect(note.content()).toBe("body");
+
     note.destroy();
   });
 
@@ -205,9 +258,12 @@ describe("note document", () => {
     note.deferSelection(read);
     note.replace("new body", true);
     note.edit("new body typed", { titleEdited: false });
+
     expect(read).not.toHaveBeenCalled();
+
     note.deferSelection(read);
     note.destroy();
+
     expect(read).not.toHaveBeenCalled();
   });
 });

@@ -55,21 +55,11 @@ describe(resolveTitle, () => {
       // The native side hands a note over in line feeds alone.
       const content = onDisk.replaceAll(CR_ENDING, "\n");
       const parsed = parseNote(content);
+
       expect(resolveTitle(path, parsed.body, parsed.frontmatter.title)).toBe(
         expected
       );
       expect(bodyTitle(parsed.body)?.line ?? null).toBe(line);
-      const source = titleSource(content);
-      expect(source?.title).toBe(
-        line !== null || parsed.frontmatter.title !== undefined
-          ? expected
-          : undefined
-      );
-      expect(
-        source === undefined || line === null
-          ? null
-          : content.slice(source.from, source.to)
-      ).toBe(line === null ? null : parsed.body.split("\n")[line]);
     }
   );
 
@@ -87,6 +77,34 @@ describe(resolveTitle, () => {
     expect(resolveTitle("", "")).toBe("untitled");
     expect(resolveTitle(".md", "")).toBe("untitled");
   });
+});
+
+describe(titleSource, () => {
+  it.each(
+    titleCases.flatMap(({ line, ...titled }) =>
+      line === null ? [] : [{ ...titled, line }]
+    )
+  )(
+    "should span the line that titles $name",
+    ({ content: onDisk, expected, line }) => {
+      const content = onDisk.replaceAll(CR_ENDING, "\n");
+      const source = titleSource(content);
+
+      expect(source?.title).toBe(expected);
+      expect(content.slice(source?.from, source?.to)).toBe(
+        parseNote(content).body.split("\n")[line]
+      );
+    }
+  );
+
+  it.each(titleCases.filter(({ line }) => line === null))(
+    "should read only the frontmatter title for $name",
+    ({ content }) => {
+      expect(titleSource(content)?.title).toBe(
+        parseNote(content).frontmatter.title
+      );
+    }
+  );
 });
 
 describe(filenameFromTitle, () => {

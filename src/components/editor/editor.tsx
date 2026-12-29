@@ -346,7 +346,7 @@ function followLink(
     return;
   }
 
-  // oxlint-disable-next-line promise/prefer-await-to-then, promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- ProseMirror's click handler is synchronous, so the failure toast rides the rejection, whose value is unknown by the language
+  // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- ProseMirror's click handler is synchronous, so the failure toast rides the rejection, whose value is unknown by the language
   openUrl(href).catch((error: unknown) => {
     toast.add({
       description: reasonOf(error),

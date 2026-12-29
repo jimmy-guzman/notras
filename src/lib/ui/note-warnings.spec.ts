@@ -19,6 +19,7 @@ describe("note warnings", () => {
         { kind: "cleanup", message: "Permission denied", path: "old.md" },
       ]);
     });
+
     expect(
       screen.getByText("could not update search for inbox/jot.md")
     ).toBeInTheDocument();

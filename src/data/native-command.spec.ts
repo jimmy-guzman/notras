@@ -80,6 +80,7 @@ describe("native command", () => {
           warnings: [],
         };
       });
+
       await expect(
         createNote({ title: "Q3: planning" })
       ).resolves.toStrictEqual({
@@ -112,6 +113,7 @@ describe("native command", () => {
           },
         };
       });
+
       await expect(
         saveNote("a.md", "# saved", null, "r0")
       ).resolves.toStrictEqual({
@@ -147,6 +149,7 @@ describe("native command", () => {
           },
         };
       });
+
       await expect(
         saveNote("shopping.md", "# Weekend errands", { kind: "content" }, "r0")
       ).resolves.toMatchObject({
@@ -164,6 +167,7 @@ describe("native command", () => {
           kind: "conflict",
         };
       });
+
       await expect(
         saveNote("a.md", "# mine", null, "stale")
       ).resolves.toStrictEqual({
@@ -191,6 +195,7 @@ describe("native command", () => {
           kind: "conflict",
         };
       });
+
       await expect(
         writeExternalNote("/outside/a.md", "# mine", null, "stale")
       ).resolves.toStrictEqual({
@@ -223,6 +228,7 @@ describe("native command", () => {
           },
         };
       });
+
       await expect(
         writeExternalNote("/outside/a.md", "# external", null, "r0")
       ).resolves.toMatchObject({
@@ -268,6 +274,7 @@ describe("native command", () => {
       mockIPC((command, args) => {
         logged.push({ args, command });
       });
+
       await expect(
         nativeCommand(() => {
           throw new Error("internal invariant");

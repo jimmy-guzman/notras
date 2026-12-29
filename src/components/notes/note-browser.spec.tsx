@@ -166,12 +166,15 @@ describe("note browser", () => {
         pressed: false,
       })
     );
+
     expect(
       await screen.findByRole("complementary", { name: "browse notes" })
     ).toBeInTheDocument();
+
     await user.click(
       screen.getByRole("button", { name: "browse notes", pressed: true })
     );
+
     expect(
       screen.queryByRole("complementary", { name: "browse notes" })
     ).not.toBeInTheDocument();
@@ -753,6 +756,7 @@ describe("note browser", () => {
     await waitFor(() => {
       expect(browser.getByRole("button", { name: "Note 999" })).toHaveFocus();
     });
+
     expect(
       browser.getByRole("button", { name: "Note 999" }).closest("li")
     ).toHaveAttribute("aria-posinset", "5000");
@@ -1053,6 +1057,7 @@ describe("note browser", () => {
     await waitFor(() => {
       expect(browser.getByRole("button", { name: "Note 2999" })).toHaveFocus();
     });
+
     expect(browser.getByRole("button", { name: "Note 2999" })).toHaveAttribute(
       "aria-current",
       "page"
@@ -1117,18 +1122,29 @@ describe("note browser", () => {
       expect(getTabState().tabs).toHaveLength(2);
     });
     await user.keyboard("{End}");
+
     expect(list.getByRole("button", { name: "older 1" })).toHaveFocus();
+
     await user.keyboard("{ArrowRight}");
+
     expect(list.getByRole("button", { name: "Three" })).toBeVisible();
+
     await user.keyboard("{ArrowUp}");
+
     expect(list.getByRole("button", { name: "One" })).toHaveFocus();
+
     await user.keyboard("{Enter}");
+
     expect(
       list.getAllByRole("button").map((row) => row.textContent)
     ).toStrictEqual(["today2", "Two", "One", "older1", "Three"]);
+
     await user.keyboard("{Home}");
+
     expect(list.getByRole("button", { name: "today 2" })).toHaveFocus();
+
     await user.keyboard("{ArrowLeft}");
+
     expect(
       list.getAllByRole("button").map((row) => row.textContent)
     ).toStrictEqual(["today2", "older1", "Three"]);
@@ -1173,6 +1189,7 @@ describe("note browser", () => {
     act(() => {
       window.dispatchEvent(new Event("focus"));
     });
+
     expect(
       list.getAllByRole("button").map((row) => row.textContent)
     ).toStrictEqual(["yesterday1", "One"]);
@@ -1206,6 +1223,7 @@ describe("note browser", () => {
     await user.click(
       await screen.findByRole("button", { name: "browse history" })
     );
+
     expect(
       within(await screen.findByRole("list", { name: "history" }))
         .getAllByRole("button")
@@ -1215,6 +1233,7 @@ describe("note browser", () => {
     await user.click(screen.getByRole("button", { name: "browse notes" }));
     vi.setSystemTime(new Date(2026, 10, 24, 0, 1));
     await user.click(screen.getByRole("button", { name: "browse notes" }));
+
     expect(
       within(await screen.findByRole("list", { name: "history" }))
         .getAllByRole("button")
@@ -1404,9 +1423,13 @@ describe("note browser", () => {
       expect(browser.getByRole("button", { name: "Two" })).toHaveFocus();
     });
     await user.keyboard("{ArrowUp}");
+
     expect(work).toHaveFocus();
+
     await user.keyboard("{ArrowRight}{ArrowDown}");
+
     expect(browser.getByRole("button", { name: "One" })).toHaveFocus();
+
     await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(browser.getByRole("button", { name: "One" })).toHaveAttribute(
@@ -1414,18 +1437,25 @@ describe("note browser", () => {
         "page"
       );
     });
+
     expect(browser.getByRole("button", { name: "One" })).toHaveFocus();
+
     await user.keyboard("{ArrowUp}{ArrowLeft}");
+
     expect(
       browser.queryByRole("button", { name: "One" })
     ).not.toBeInTheDocument();
+
     await user.keyboard("{Escape}");
+
     expect(
       screen.queryByRole("complementary", { name: "browse notes" })
     ).not.toBeInTheDocument();
+
     await waitFor(() => {
       expect(document.activeElement).toHaveClass("ProseMirror");
     });
+
     expect(localStorage.getItem("note-browser-open")).toBe("false");
   });
 
@@ -1530,6 +1560,7 @@ describe("note browser", () => {
       expect(browser.contains(document.activeElement)).toBeTruthy();
     });
     await user.keyboard("{Escape}");
+
     expect(
       screen.queryByRole("complementary", { name: "browse notes" })
     ).not.toBeInTheDocument();
@@ -1678,6 +1709,7 @@ describe("note browser", () => {
           .findAll({ predicate: (query) => query.state.status === "error" })
       ).toStrictEqual([]);
     });
+
     expect(reads - before).toBe(1);
     expect(browser.getByText("One")).toBeVisible();
   });

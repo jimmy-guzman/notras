@@ -79,6 +79,7 @@ describe("markdown round-trip", () => {
 
       expect(reopened.getJSON()).toStrictEqual(before);
       expect(serializeMarkdown(reopened)).toBe(saved);
+
       reopened.destroy();
     }
   );
@@ -193,6 +194,7 @@ describe("markdown round-trip", () => {
 
       expect(embeds).toHaveLength(1);
       expect(embeds[0]?.node.marks).toStrictEqual([]);
+
       editor.destroy();
 
       const reopened = load(saved);
@@ -707,6 +709,7 @@ describe("markdown round-trip", () => {
     expect(item.type.name).toBe("listItem");
     expect(item.child(1).type.name).toBe(type);
     expect(serializeMarkdown(reopened)).toBe(saved);
+
     reopened.destroy();
   });
 
@@ -729,12 +732,14 @@ describe("markdown round-trip", () => {
       expect(item.child(item.childCount - 2).type.name).toBe(type);
       expect(item.lastChild?.type.name).toBe("paragraph");
       expect(item.lastChild?.textContent).toBe("more");
+
       editor.destroy();
 
       const reopened = load(saved);
 
       expect(reopened.getJSON()).toStrictEqual(before);
       expect(serializeMarkdown(reopened)).toBe(saved);
+
       reopened.destroy();
     }
   );
@@ -752,6 +757,7 @@ describe("markdown round-trip", () => {
       expect(item.child(1).type.name).toBe(type);
       expect(serializeMarkdown(editor)).toBe(saved);
       expect(roundtrip(saved)).toBe(saved);
+
       editor.destroy();
     }
   );
@@ -780,6 +786,7 @@ describe("markdown round-trip", () => {
     expect(types).toStrictEqual(["taskList", "bulletList", "taskList"]);
     expect(saved).toBe("- [ ] a\n\n- plain\n\n- [x] c");
     expect(roundtrip(saved)).toBe(saved);
+
     editor.destroy();
   });
 
@@ -809,6 +816,7 @@ describe("markdown round-trip", () => {
       );
       expect(doc.child(0).childCount).toBe(items);
       expect(serializeMarkdown(editor)).toBe(saved);
+
       editor.destroy();
     }
   );
@@ -824,6 +832,7 @@ describe("markdown round-trip", () => {
     expect(item.type.name).toBe("taskItem");
     expect(item.attrs.checked).toBe(checked);
     expect(item.textContent).toBe("");
+
     editor.destroy();
   });
 
@@ -839,6 +848,7 @@ describe("markdown round-trip", () => {
     expect(item.child(0).textContent).toBe("");
     expect(item.child(1).type.name).toBe(type);
     expect(roundtrip(saved)).toBe(saved);
+
     editor.destroy();
   });
 
@@ -849,6 +859,7 @@ describe("markdown round-trip", () => {
     expect(item.type.name).toBe("listItem");
     expect(item.textContent).toBe("[ ] x");
     expect(serializeMarkdown(editor)).toBe("1. [ ] x");
+
     editor.destroy();
   });
 
@@ -862,6 +873,7 @@ describe("markdown round-trip", () => {
     );
     expect(editor.state.doc.child(0).child(0).childCount).toBe(1);
     expect(saved).toBe(markdown);
+
     editor.destroy();
   });
 
@@ -875,6 +887,7 @@ describe("markdown round-trip", () => {
 
     expect(editor.state.doc.child(0).type.name).toBe("paragraph");
     expect(serializeMarkdown(editor)).toBe(markdown);
+
     editor.destroy();
   });
 
@@ -1127,6 +1140,7 @@ describe("image tags", () => {
       title: null,
       width: 300,
     });
+
     editor.destroy();
   });
 
@@ -1139,6 +1153,7 @@ describe("image tags", () => {
 
     expect(image?.type.name).toBe("image");
     expect(image?.attrs).toMatchObject({ alt: 'a "b"', width: 300 });
+
     editor.destroy();
   });
 
@@ -1151,6 +1166,7 @@ describe("image tags", () => {
 
     expect(editor.state.doc.firstChild?.type.name).toBe("htmlBlock");
     expect(roundtrip(markdown)).toBe(markdown);
+
     editor.destroy();
   });
 
@@ -1168,6 +1184,7 @@ describe("image tags", () => {
     editor.commands.updateAttributes("image", { width: null });
 
     expect(serializeMarkdown(editor)).toBe("![shot](attachments/x.png)");
+
     editor.destroy();
   });
 
@@ -1180,6 +1197,7 @@ describe("image tags", () => {
     expect(serializeMarkdown(editor)).toBe(
       '<img src="attachments/x.png" alt="a &quot;b&quot;" width="240">'
     );
+
     editor.destroy();
   });
 
@@ -1191,6 +1209,7 @@ describe("image tags", () => {
     expect(serializeMarkdown(editor)).toBe(
       'x<img src="attachments/x.png" alt="shot">'
     );
+
     editor.destroy();
   });
 });
@@ -1237,6 +1256,7 @@ describe("markdown the user did not touch", () => {
       const editor = open(markdown);
 
       expect(serializeMarkdown(editor)).toBe(markdown);
+
       editor.destroy();
     }
   );
@@ -1249,6 +1269,7 @@ describe("markdown the user did not touch", () => {
       editor.commands.insertContentAt(1, "x");
 
       expect(serializeMarkdown(editor)).toBe(`xfirst\n\n${markdown}\n\nlast\n`);
+
       editor.destroy();
     }
   );
@@ -1257,6 +1278,7 @@ describe("markdown the user did not touch", () => {
     const editor = open("\n# title\n\ntext\n");
 
     expect(serializeMarkdown(editor)).toBe("\n# title\n\ntext\n");
+
     editor.destroy();
   });
 
@@ -1266,6 +1288,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContentAt(1, "x");
 
     expect(serializeMarkdown(editor)).toBe("xfirst\n\n```\ncode\n```\n");
+
     editor.destroy();
   });
 
@@ -1275,6 +1298,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContentAt(1, "x");
 
     expect(serializeMarkdown(editor)).toBe("xfirst\n\n* one\n\n\n\n");
+
     editor.destroy();
   });
 
@@ -1286,6 +1310,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContent("two");
 
     expect(serializeMarkdown(editor)).toBe("a\n\n- one\n- two\n");
+
     editor.destroy();
   });
 
@@ -1298,6 +1323,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("a\n\n```\nx\n```\n");
+
     editor.destroy();
   });
 
@@ -1310,6 +1336,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("a\n\n```\nx\n```");
+
     editor.destroy();
   });
 
@@ -1319,6 +1346,7 @@ describe("markdown the user did not touch", () => {
     editor.chain().setTextSelection(1).setNode("heading", { level: 1 }).run();
 
     expect(serializeMarkdown(editor)).toBe("# a\n\n\n\n");
+
     editor.destroy();
   });
 
@@ -1332,6 +1360,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("- one\n");
+
     editor.destroy();
   });
 
@@ -1346,6 +1375,7 @@ describe("markdown the user did not touch", () => {
     const reopened = load(serializeMarkdown(editor));
 
     expect(reopened.state.doc.childCount).toBe(editor.state.doc.childCount);
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1359,6 +1389,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("# h\n\nnew\n\npara\n");
+
     editor.destroy();
   });
 
@@ -1366,6 +1397,7 @@ describe("markdown the user did not touch", () => {
     const editor = open("para\n\n    code\n");
 
     expect(serializeMarkdown(editor)).toBe("para\n\n```\ncode\n```\n");
+
     editor.destroy();
   });
 
@@ -1380,6 +1412,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "[a][r]\n\n* xone\n\n[r]: https://a.b\n"
     );
+
     editor.destroy();
   });
 
@@ -1389,6 +1422,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContentAt(2, "b");
 
     expect(serializeMarkdown(editor)).toBe("[ab][r]\n\n[r]: https://a.b\n");
+
     editor.destroy();
   });
 
@@ -1400,6 +1434,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       'xtext\n\n[r]: https://a.b "title"\n'
     );
+
     editor.destroy();
   });
 
@@ -1414,6 +1449,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "[xa][r]\n\n[r]: https://first.b\n\n[r]: https://second.b\n"
     );
+
     editor.destroy();
   });
 
@@ -1426,6 +1462,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "xfirst\n\n[r][] and [r]\n\n[r]: https://a.b\n"
     );
+
     editor.destroy();
   });
 
@@ -1438,6 +1475,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "one \n\n[a](https://a.b)\n\n[r]: https://a.b\n"
     );
+
     editor.destroy();
   });
 
@@ -1451,6 +1489,7 @@ describe("markdown the user did not touch", () => {
     expect(reopened.getHTML()).toBe(
       '<ol><li><p>one</p><pre data-definition="">[r]: https://a.b</pre></li><li><p>two</p></li></ol><p><a href="https://a.b">a</a></p>'
     );
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1466,6 +1505,7 @@ describe("markdown the user did not touch", () => {
 
     expect(editor.getHTML()).toBe("<p>[a][r]</p>");
     expect(serializeMarkdown(editor)).toBe("[a][r]\n");
+
     editor.destroy();
   });
 
@@ -1480,6 +1520,7 @@ describe("markdown the user did not touch", () => {
 
     expect(editor.getHTML()).toContain('href="https://a.bx"');
     expect(serializeMarkdown(editor)).toBe("[ab][r]\n\n[r]: https://a.bx\n");
+
     editor.destroy();
   });
 
@@ -1490,6 +1531,7 @@ describe("markdown the user did not touch", () => {
     const reopened = load(serializeMarkdown(editor));
 
     expect(reopened.getHTML()).toContain("<p>text[r]</p>");
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1501,6 +1543,7 @@ describe("markdown the user did not touch", () => {
     const reopened = load(serializeMarkdown(editor));
 
     expect(reopened.getHTML()).toContain('<p>see !<a href="https://a.b"');
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1514,6 +1557,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("first\n");
+
     editor.destroy();
   });
 
@@ -1534,6 +1578,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "> [a][r]\n>\n> [r]: https://a.bx\n\nend\n"
     );
+
     editor.destroy();
   });
 
@@ -1555,6 +1600,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toBe(
       "> [a][r]\n>\n> [r]: https://a.bxy\n\nend\n"
     );
+
     editor.destroy();
   });
 
@@ -1567,6 +1613,7 @@ describe("markdown the user did not touch", () => {
     );
 
     expect(serializeMarkdown(editor)).toBe("[r]: https://a.bx\npara [a][r]\n");
+
     editor.destroy();
   });
 
@@ -1585,6 +1632,7 @@ describe("markdown the user did not touch", () => {
     expect(reopened.getHTML()).toBe(
       '<ol><li><p></p><pre data-definition="">[r]: https://a.b</pre></li><li><p>two</p></li></ol><p><a href="https://a.b">a</a></p>'
     );
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1598,6 +1646,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContentAt(editor.state.doc.content.size - 5, "x");
 
     expect(serializeMarkdown(editor)).toBe(markdown.replace("para", "xpara"));
+
     editor.destroy();
   });
 
@@ -1614,6 +1663,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.undo();
 
     expect(serializeMarkdown(editor)).toBe(markdown);
+
     editor.destroy();
   });
 
@@ -1633,6 +1683,7 @@ describe("markdown the user did not touch", () => {
     expect(serializeMarkdown(editor)).toMatch(
       /^\[a\]\[r\]\n\n\* one\n\n\[r\] https:\/\/a\.b/u
     );
+
     editor.destroy();
   });
 
@@ -1651,11 +1702,13 @@ describe("markdown the user did not touch", () => {
 
     expect(editor.getHTML()).toContain('href="https://a.b"');
     expect(editor.getHTML()).toContain('href="https://c.d"');
+
     const reopened = load(serializeMarkdown(editor));
 
     expect(reopened.getHTML()).toContain(
       '<p><a href="https://a.b">a</a> and <a href="https://c.d">b</a></p>'
     );
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1677,6 +1730,7 @@ describe("markdown the user did not touch", () => {
     });
 
     expect(serializeMarkdown(editor)).toMatch(/\n\na & b \[x\]\n$/u);
+
     editor.destroy();
   });
 
@@ -1686,6 +1740,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.insertContentAt(1, "x");
 
     expect(serializeMarkdown(editor)).toBe("xa\n\n* b\n");
+
     editor.destroy();
   });
 });
@@ -1722,6 +1777,7 @@ describe("an edit in markdown written elsewhere", () => {
       editor.commands.insertContentAt(position, "x");
 
       expect(serializeMarkdown(editor)).toBe(expected);
+
       editor.destroy();
     }
   );
@@ -1732,6 +1788,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.commands.insertContentAt({ from: 3, to: 4 }, "x");
 
     expect(serializeMarkdown(editor)).toBe("-   xne\n- two\n");
+
     editor.destroy();
   });
 
@@ -1742,6 +1799,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.commands.insertContentAt(4, "y");
 
     expect(serializeMarkdown(editor)).toBe("* xyone\n* two\n");
+
     editor.destroy();
   });
 
@@ -1755,6 +1813,7 @@ describe("an edit in markdown written elsewhere", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe("* [x] a\n* [ ] b\n");
+
     editor.destroy();
   });
 
@@ -1771,6 +1830,7 @@ describe("an edit in markdown written elsewhere", () => {
     expect(serializeMarkdown(editor)).toBe(
       "first\n\n- one\n- two\n- three\n\n__last__\n"
     );
+
     editor.destroy();
   });
 
@@ -1794,6 +1854,7 @@ describe("an edit in markdown written elsewhere", () => {
 
       expect(saved).toBe(expected);
       expect(reopened.state.doc.toString()).toBe(before);
+
       reopened.destroy();
     }
   );
@@ -1823,6 +1884,7 @@ describe("an edit in markdown written elsewhere", () => {
           (node) => node.type.name === "codeBlock"
         )
       ).toStrictEqual([]);
+
       reopened.destroy();
     }
   );
@@ -1863,6 +1925,7 @@ describe("an edit in markdown written elsewhere", () => {
         editor.getJSON().content.slice(0, reopened.state.doc.childCount)
       );
       expect(serializeMarkdown(reopened)).toBe(saved.trimEnd());
+
       editor.destroy();
       reopened.destroy();
     }
@@ -1886,6 +1949,7 @@ describe("an edit in markdown written elsewhere", () => {
       }
 
       expect(serializeMarkdown(editor)).toBe(markdown);
+
       editor.destroy();
     }
   );
@@ -1898,6 +1962,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.view.dispatch(editor.state.tr.insertText("  "));
 
     expect(serializeMarkdown(editor)).toBe("xb\n\nc\n");
+
     editor.destroy();
   });
 
@@ -1910,6 +1975,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.commands.setHardBreak();
 
     expect(serializeMarkdown(editor)).toBe("x  \n\\\nb\n");
+
     editor.destroy();
   });
 
@@ -1921,6 +1987,7 @@ describe("an edit in markdown written elsewhere", () => {
 
     expect(reopened.state.doc.childCount).toBe(1);
     expect(reopened.getText()).toBe("a\n\nc");
+
     editor.destroy();
     reopened.destroy();
   });
@@ -1931,6 +1998,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.view.dispatch(editor.state.tr.delete(3, 4));
 
     expect(serializeMarkdown(editor)).toBe("a\n");
+
     editor.destroy();
   });
 
@@ -1942,6 +2010,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.commands.setHardBreak();
 
     expect(serializeMarkdown(editor)).toBe(`${image}\n`);
+
     editor.destroy();
   });
 
@@ -1959,6 +2028,7 @@ describe("an edit in markdown written elsewhere", () => {
     expect(serializeMarkdown(editor)).toBe(
       'a  \n<span\n    title="b">c</span>\n'
     );
+
     editor.destroy();
   });
 
@@ -1970,6 +2040,7 @@ describe("an edit in markdown written elsewhere", () => {
       editor.view.dispatch(editor.state.tr.insertText(text, 4, 5));
 
       expect(serializeMarkdown(editor)).toBe(`p\n\n${text}\n`);
+
       editor.destroy();
     }
   );
@@ -1980,6 +2051,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.view.dispatch(editor.state.tr.insertText("a\r# b", 4, 5));
 
     expect(serializeMarkdown(editor)).toBe("p\n\na\r\\# b\n");
+
     editor.destroy();
   });
 
@@ -1991,6 +2063,7 @@ describe("an edit in markdown written elsewhere", () => {
     expect(serializeMarkdown(editor)).toBe(
       "__first__\n\n|a|b|\n|-|-|\n|1|2x|\n"
     );
+
     editor.destroy();
   });
 
@@ -2000,6 +2073,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.chain().setTextSelection(2).setParagraph().run();
 
     expect(serializeMarkdown(editor)).toBe("h\n\npara\n");
+
     editor.destroy();
   });
 
@@ -2013,6 +2087,7 @@ describe("an edit in markdown written elsewhere", () => {
     expect(serializeMarkdown(editor)).toBe(
       "t_he snake\\_case name\n\n![notes \\].png](notes.png)\n"
     );
+
     editor.destroy();
   });
 });
@@ -2083,6 +2158,7 @@ describe("callouts", () => {
     const editor = load("> [!NOTE]\n> body");
 
     expect(editor.state.doc.firstChild?.textContent).toBe("body");
+
     editor.destroy();
   });
 

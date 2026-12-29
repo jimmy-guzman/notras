@@ -259,6 +259,7 @@ describe("native resolver parity", () => {
       // The native resolver answers null where this one answers undefined.
       const expected = fixture.expected ?? undefined;
       const notes = fixture.notes.map(({ path, title }) => meta(path, title));
+
       expect(
         linkResolver(notes).title(fixture.target, fixture.from)?.path
       ).toBe(expected);

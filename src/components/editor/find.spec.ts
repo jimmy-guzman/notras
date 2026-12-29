@@ -36,26 +36,34 @@ describe("find", () => {
       );
 
       find.setQuery("ada lovelace");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 2 });
       expect(
         editor.view.dom.querySelectorAll(".note-find-match").length
       ).toBeGreaterThan(1);
+
       find.restoreFocus();
+
       expect(find.selectionText()).toBe("Ada Lovelace");
     });
 
     it("should map a wikilink title to the atomic node and match adjacent prose", () => {
       const { editor, find } = mount("visit [[Atlas]] today");
       find.setQuery("atlas");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 1 });
       expect(
         editor.view.dom
           .querySelector('[data-wikilink="Atlas"]')
           ?.classList.contains("note-find-active")
       ).toBeTruthy();
+
       find.restoreFocus();
+
       expect(find.selectionText()).toBe("Atlas");
+
       find.setQuery("visit atlas today");
+
       expect(find.snapshot().total).toBe(1);
     });
 
@@ -63,15 +71,18 @@ describe("find", () => {
       const { find } = mount("visit [[a|shown]] today");
 
       find.setQuery("shown");
+
       expect(find.snapshot().total).toBe(1);
 
       find.setQuery("a|");
+
       expect(find.snapshot().total).toBe(0);
     });
 
     it("should match an embed's title", () => {
       const { find } = mount("visit ![[Atlas]] today");
       find.setQuery("atlas");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 1 });
     });
 
@@ -122,8 +133,11 @@ describe("find", () => {
     it("should keep prose matches aligned after a wikilink title with an astral character", () => {
       const { find } = mount("visit [[🙂 Atlas]] today");
       find.setQuery("today");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 1 });
+
       find.restoreFocus();
+
       expect(find.selectionText()).toBe("today");
     });
 
@@ -133,20 +147,30 @@ describe("find", () => {
       );
 
       find.setQuery("atlas");
+
       expect(find.snapshot().total).toBe(3);
+
       find.setQuery("Atlas atlas");
+
       expect(find.snapshot().total).toBe(0);
     });
 
     it("should wrap and match literal non-overlapping text", () => {
       const { find } = mount("aaa a.a A.A");
       find.setQuery("aa");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 1 });
+
       find.setQuery("a.a");
+
       expect(find.snapshot()).toStrictEqual({ current: 1, total: 2 });
+
       find.navigate(-1);
+
       expect(find.snapshot().current).toBe(2);
+
       find.navigate(1);
+
       expect(find.snapshot().current).toBe(1);
     });
 
@@ -159,13 +183,20 @@ describe("find", () => {
       find.setQuery("atlas");
       find.navigate(1);
       find.restoreFocus();
+
       expect(editor.getJSON()).toStrictEqual(content);
       expect(undoDepth(editor.state)).toBe(depth);
+
       editor.commands.undo();
+
       expect(find.snapshot().total).toBe(1);
+
       editor.commands.redo();
+
       expect(find.snapshot().total).toBe(2);
+
       find.setQuery(null);
+
       expect(editor.view.dom.querySelector(".note-find-match")).toBeNull();
       expect(editor.getJSON()).toStrictEqual(content);
     });
@@ -175,6 +206,7 @@ describe("find", () => {
       editor.commands.setTextSelection(3);
       find.setQuery("missing");
       find.restoreFocus();
+
       expect(editor.state.selection.from).toBe(3);
       expect(find.snapshot()).toStrictEqual({ current: 0, total: 0 });
     });
@@ -203,6 +235,7 @@ describe("find", () => {
       // Showing the bar adds 52px of room above the text and scrolls past it.
       find.setClearance(true);
       find.setQuery("atlas");
+
       expect(viewport.scrollTop).toBe(52 + 684);
 
       find.setQuery(null);
@@ -211,6 +244,7 @@ describe("find", () => {
       matchTop = 300;
       find.setClearance(true);
       find.setQuery("atlas");
+
       expect(viewport.scrollTop).toBe(52);
     });
 
@@ -298,6 +332,7 @@ describe("find", () => {
       expect(editor.view.dom.querySelectorAll(".note-find-match")).toHaveLength(
         3
       );
+
       viewport.remove();
     });
 
@@ -308,6 +343,7 @@ describe("find", () => {
       find.navigate(1);
       find.setQuery("other");
       find.restoreFocus();
+
       expect(find.alive()).toBeFalsy();
       expect(find.snapshot().total).toBe(0);
     });

@@ -167,6 +167,7 @@ describe("note panel tags", () => {
     const { user } = mountPanel();
 
     expect(await screen.findByText("the disk is busy")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "retry" }));
     await user.type(screen.getByRole("textbox", { name: "add a tag" }), "foo");
 
@@ -271,6 +272,7 @@ describe("note panel links", () => {
     const { user } = mountPanel();
 
     expect(await screen.findByText("the disk is busy")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "retry" }));
 
     expect(await screen.findByText("Bee")).toBeInTheDocument();
@@ -328,7 +330,9 @@ describe("note panel links", () => {
       const row = within(list).getByRole("button");
 
       expect(row).toHaveAccessibleName(name);
+
       await user.hover(row);
+
       expect(
         await screen.findByText(/^(?:link|mention)/u, {
           selector: '[data-slot="tooltip-content"]',
@@ -387,7 +391,9 @@ describe("note panel links", () => {
       }
     });
     await user.tab();
+
     expect(row).toHaveFocus();
+
     await user.keyboard("{Enter}");
 
     expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual([
@@ -435,6 +441,7 @@ describe("note panel links", () => {
         "bee.md",
       ]);
     });
+
     expect(restoredCaret(getTabState().activeId)).toBe("one\ntwo".length);
   });
 

@@ -24,6 +24,7 @@ describe("conflict stash", () => {
       });
 
       const stash = await readConflictStash("note", "a.md");
+
       expect(stash).toStrictEqual({
         base: {
           content: "# base",
@@ -38,6 +39,7 @@ describe("conflict stash", () => {
       }
 
       await stashConflict("note", "a.md", stash);
+
       expect(calls).toStrictEqual([
         { args: { kind: "note", path: "a.md" }, command: "read_conflict" },
         {
@@ -57,6 +59,7 @@ describe("conflict stash", () => {
 
   it("should return null when no conflict was stored", async () => {
     mockIPC(() => null);
+
     await expect(readConflictStash("note", "a.md")).resolves.toBeNull();
   });
 });

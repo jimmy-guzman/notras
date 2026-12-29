@@ -30,11 +30,13 @@ describe("index status", () => {
 
       await applyIndexStatus(client, { state: "ready" });
       read.resolve({ state: "scanning" });
+
       await expect(reading).rejects.toBeInstanceOf(CancelledError);
 
       expect(client.getQueryData(indexStatusQuery.queryKey)).toStrictEqual({
         state: "ready",
       });
+
       client.clear();
     });
 
@@ -47,6 +49,7 @@ describe("index status", () => {
         reason: "disk full",
         state: "failed",
       });
+
       client.clear();
     });
   });

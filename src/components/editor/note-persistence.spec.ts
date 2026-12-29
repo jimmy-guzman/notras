@@ -48,10 +48,12 @@ describe("note persistence", () => {
     await note.refresh();
     note.edit({ content: "# Errands\n\nfrom disk, typed", mode: "document" });
     note.applyHistory("undo");
+
     expect(observed).toStrictEqual([
       ["# Errands\n\nfrom disk", true],
       ["# Errands\n\nfrom disk", false],
     ]);
+
     await note.flush();
   });
 
@@ -89,10 +91,13 @@ describe("note persistence", () => {
     unsubscribePrevious();
     disk = { content: "# Updated", revision: "r1", updatedAt: new Date(1) };
     await note.refresh();
+
     expect(observed).toStrictEqual(["# Updated"]);
+
     unsubscribeCurrent();
     disk = { content: "# Later", revision: "r2", updatedAt: new Date(2) };
     await note.refresh();
+
     expect(observed).toStrictEqual(["# Updated"]);
   });
 
@@ -123,7 +128,9 @@ describe("note persistence", () => {
     note.edit({ content: "# Errands\n\nnewer typing", mode: "body" });
     disk = undefined;
     await note.refresh();
+
     expect(note.store.state.missing).toBeFalsy();
+
     held.resolve({
       kind: "committed",
       receipt: { path: "shopping.md", revision: "r1", updatedAt: new Date(1) },
@@ -131,6 +138,7 @@ describe("note persistence", () => {
     await saving;
     disk = undefined;
     await note.refresh();
+
     expect(note.store.state.missing).toBeTruthy();
     expect(note.store.state.content).toContain("newer typing");
   });
@@ -172,6 +180,7 @@ describe("note persistence", () => {
     });
 
     expect(note.store.state.content).toBe("# Weekend errands\n\nbody");
+
     await Promise.resolve();
     note.edit({
       content: "# Weekend errands\n\nbody with newer writing",
@@ -186,9 +195,12 @@ describe("note persistence", () => {
       },
     });
     await renaming;
+
     expect(note.store.state.status).toBe("dirty");
     expect(note.store.state.content).toContain("newer writing");
+
     await note.flush();
+
     expect(writes).toStrictEqual([
       {
         content: "# Weekend errands\n\nbody",
@@ -240,8 +252,10 @@ describe("note persistence", () => {
     });
 
     await Promise.resolve();
+
     expect(note.applyHistory("undo")).toBeTruthy();
     expect(note.store.state.content).toBe(initial.content);
+
     held.resolve({
       kind: "committed",
       receipt: {
@@ -252,6 +266,7 @@ describe("note persistence", () => {
     });
     await renaming;
     await note.flush();
+
     expect(writes.at(-1)).toStrictEqual({
       content: initial.content,
       name: { kind: "filename", value: "shopping.md" },
@@ -278,6 +293,7 @@ describe("note persistence", () => {
       stash: async () => {},
       write: async (_path, _content, name) => {
         expect(name).toStrictEqual({ kind: "content" });
+
         attempts += 1;
 
         return attempts === 1
@@ -334,7 +350,9 @@ describe("note persistence", () => {
     });
 
     await note.flush();
+
     expect(writes).toStrictEqual([]);
+
     disk = {
       content: "# Changed elsewhere\n\nbody",
       revision: "r1",
@@ -342,9 +360,12 @@ describe("note persistence", () => {
     };
     await note.refresh();
     await note.flush();
+
     expect(writes).toStrictEqual([]);
+
     note.edit({ content: "# Changed elsewhere\n\nnew body", mode: "body" });
     await note.flush();
+
     expect(writes).toStrictEqual([null]);
   });
 
@@ -376,6 +397,7 @@ describe("note persistence", () => {
       { titleEdited: true }
     );
     await note.flush();
+
     expect(writes).toStrictEqual([{ kind: "content" }]);
   });
 
@@ -412,6 +434,7 @@ describe("note persistence", () => {
     note.edit({ content: "# Errands\n\nnewer body", mode: "body" });
     await first;
     await second;
+
     expect(paths).toStrictEqual(["shopping.md", "one/shopping.md"]);
     expect(note.store.state).toMatchObject({
       content: "# Errands\n\nnewer body",
@@ -460,10 +483,13 @@ describe("note persistence", () => {
     });
     await pinning;
     await tagging;
+
     expect(writes.at(-1)).toBe(
       "---\npinned: true\ntags: [fresh]\ncustom: from source\n---\n# Errands\n\nnew body"
     );
+
     note.applyHistory("undo");
+
     expect(note.store.state.content).toBe(
       "---\npinned: true\ncustom: from source\n---\n# Errands\n\nnew body"
     );
@@ -504,8 +530,11 @@ describe("note persistence", () => {
     const externalContent = "---\ntags: [external]\n---\n# Errands\n\nbody";
     disk = { content: externalContent, revision: "r1", updatedAt: new Date(1) };
     await note.refresh();
+
     expect(note.store.state.content).toBe(externalContent);
+
     await note.flush();
+
     expect(writes).toStrictEqual([]);
     expect(observed).toStrictEqual([externalContent]);
   });
@@ -541,14 +570,18 @@ describe("note persistence", () => {
       updatedAt: new Date(2),
     };
     await note.refresh();
+
     expect(note.store.state.content).toContain("local edit");
+
     held.resolve({
       kind: "committed",
       receipt: { path: "shopping.md", revision: "r1", updatedAt: new Date(1) },
     });
     await saving;
+
     expect(note.store.state.content).toBe("# Errands\n\nexternal edit");
     expect(note.applyHistory("undo")).toBeFalsy();
+
     await release();
   });
 
@@ -587,12 +620,14 @@ describe("note persistence", () => {
       receipt: { path: "weekend.md", revision: "r1", updatedAt: new Date(1) },
     });
     await saving;
+
     expect(note.store.state).toMatchObject({
       missing: false,
       path: "weekend.md",
       status: "saved",
     });
     expect(closed).toBeFalsy();
+
     await release();
   });
 
@@ -631,13 +666,18 @@ describe("note persistence", () => {
     try {
       note.sourceEditor.commands.setTextSelection({ from: 3, to: 10 });
       note.sourceEditor.commands.insertContent("Weekend");
+
       expect(note.snapshot.state).toMatchObject({
         status: "dirty",
         title: "Weekend",
       });
+
       await vi.advanceTimersByTimeAsync(799);
+
       expect(writes).toStrictEqual([]);
+
       await vi.advanceTimersByTimeAsync(1);
+
       expect(writes).toStrictEqual([
         {
           content: "# Weekend\n\nbody",
@@ -646,13 +686,17 @@ describe("note persistence", () => {
         },
       ]);
       expect(note.snapshot.state.status).toBe("saved");
+
       note.sourceEditor.commands.undo();
+
       expect(note.store.state.content).toBe(initial.content);
       expect(note.snapshot.state).toMatchObject({
         status: "dirty",
         title: "Errands",
       });
+
       await note.flush();
+
       expect(writes.at(-1)).toStrictEqual({
         content: initial.content,
         name: { kind: "filename", value: "shopping.md" },
@@ -699,10 +743,13 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state.content).toBe("# Chores\n\nbody\n\nmine");
     expect(note.store.state.status).toBe("dirty");
     expect(note.store.state.base.revision).toBe("r1");
+
     await note.flush();
+
     expect(writes).toStrictEqual(["# Chores\n\nbody\n\nmine"]);
     expect(note.store.state.status).toBe("saved");
   });
@@ -742,8 +789,11 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.applyHistory("undo")).toBeFalsy();
+
     await note.flush();
+
     expect(names).toStrictEqual([null]);
   });
 
@@ -776,6 +826,7 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state.content).toBe("# Errands\n\nsame words");
     expect(note.store.state.status).toBe("dirty");
     expect(note.store.state.theirs).toBeUndefined();
@@ -813,6 +864,7 @@ describe("note persistence", () => {
       updatedAt: new Date(4),
     };
     await note.refresh();
+
     expect(note.store.state.content).toBe("# Errands\n\nsaved words, and more");
     expect(note.store.state.status).toBe("dirty");
     expect(note.store.state.updatedAt).toStrictEqual(new Date(4));
@@ -849,6 +901,7 @@ describe("note persistence", () => {
       updatedAt: new Date(3),
     };
     await note.refresh();
+
     expect(note.store.state.content).toBe("# Errands\n\nsaved words");
     expect(note.store.state.status).toBe("saved");
   });
@@ -891,6 +944,7 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state.status).toBe("conflict");
     expect(note.store.state.content).toBe("# Errands\n\nbody, mine");
     expect(note.store.state.theirs).toStrictEqual({
@@ -899,7 +953,9 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     });
     expect(note.store.state.base.revision).toBe("r0");
+
     note.edit({ content: "# Errands\n\nbody, mine, more", mode: "body" });
+
     expect(note.store.state.status).toBe("conflict");
     await expect(note.flush()).resolves.toBeTruthy();
     expect(writes).toStrictEqual([]);
@@ -961,6 +1017,7 @@ describe("note persistence", () => {
     };
     await note.refresh();
     await Promise.resolve();
+
     expect(note.store.state.reason).toBe("The disk is full");
     await expect(note.flush()).resolves.toBeFalsy();
     expect(note.store.state.status).toBe("conflict");
@@ -998,6 +1055,7 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     await expect(
       note.changePath({ folder: "archive", kind: "move" })
     ).rejects.toThrow("This note needs review before it can move");
@@ -1042,17 +1100,22 @@ describe("note persistence", () => {
       updatedAt: new Date(2),
     };
     await note.refresh();
+
     expect(note.store.state.changedAgain).toBeFalsy();
+
     disk = {
       content: "# Errands\n\nbody, on disk again",
       revision: "r2",
       updatedAt: new Date(3),
     };
     await note.refresh();
+
     expect(note.store.state.status).toBe("conflict");
     expect(note.store.state.changedAgain).toBeTruthy();
     expect(note.store.state.theirs?.revision).toBe("r2");
+
     await Promise.resolve();
+
     expect(stashes).toStrictEqual(["# Errands\n\nbody, mine"]);
   });
 
@@ -1101,9 +1164,12 @@ describe("note persistence", () => {
       updatedAt: new Date(2),
     };
     await note.refresh();
+
     expect(note.store.state.status).toBe("dirty");
     expect(note.store.state.content).toBe("# Chores\n\nbody, mine");
+
     await note.flush();
+
     expect(writes).toStrictEqual(["# Chores\n\nbody, mine"]);
     expect(cleared).toStrictEqual(["shopping.md"]);
     expect(note.store.state.status).toBe("saved");
@@ -1150,10 +1216,13 @@ describe("note persistence", () => {
       updatedAt: new Date(2),
     };
     await note.refresh();
+
     await expect(note.flush()).resolves.toBeTruthy();
     expect(note.store.state.status).toBe("saved");
     expect(note.store.state.reason).toBeUndefined();
+
     note.edit({ content: "# Chores\n\nbody, more", mode: "body" });
+
     await expect(note.flush()).resolves.toBeTruthy();
     expect(clears).toBe(2);
     await expect(note.flush()).resolves.toBeTruthy();
@@ -1181,14 +1250,17 @@ describe("note persistence", () => {
     });
 
     note.edit({ content: "# Errands\n\nbody, mine", mode: "body" });
+
     await expect(note.flush()).resolves.toBeFalsy();
     expect(note.store.state.status).toBe("failed");
+
     disk = {
       content: "# Chores\n\nbody",
       revision: "r1",
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state).toMatchObject({
       content: "# Chores\n\nbody, mine",
       reason: "Permission denied",
@@ -1229,6 +1301,7 @@ describe("note persistence", () => {
     };
     await note.refresh();
     await note.editMetadata(() => ({ pinned: true }));
+
     expect(note.store.state.status).toBe("conflict");
     expect(note.snapshot.state.pinned).toBeTruthy();
     expect(stashes.at(-1)).toBe(
@@ -1276,10 +1349,13 @@ describe("note persistence", () => {
     await note.refresh();
     await Promise.resolve();
     await note.resolve("# Errands\n\nbody, both");
+
     expect(note.store.state.content).toBe("# Errands\n\nbody, both");
     expect(note.store.state.theirs).toBeUndefined();
     expect(note.applyHistory("undo")).toBeFalsy();
+
     await note.flush();
+
     expect(writes).toStrictEqual(["# Errands\n\nbody, both"]);
     expect(cleared).toStrictEqual(["shopping.md"]);
     expect(note.store.state.status).toBe("saved");
@@ -1318,6 +1394,7 @@ describe("note persistence", () => {
     await note.flush();
     note.edit({ content: "# Errands\n\nsecond", mode: "body" });
     await note.flush();
+
     expect(sent).toStrictEqual(["r0", "r1"]);
     expect(note.store.state.base.revision).toBe("r2");
   });
@@ -1356,6 +1433,7 @@ describe("note persistence", () => {
 
     note.edit({ content: "# Errands\n\nbody, mine", mode: "body" });
     await note.flush();
+
     expect(writes).toStrictEqual([
       { content: "# Errands\n\nbody, mine", expected: "r0" },
       { content: "# Chores\n\nbody, mine", expected: "r1" },
@@ -1392,6 +1470,7 @@ describe("note persistence", () => {
     });
 
     note.edit({ content: "# Errands\n\nbody, mine", mode: "body" });
+
     await expect(note.flush()).resolves.toBeTruthy();
     expect(writes).toStrictEqual(["# Errands\n\nbody, mine"]);
     expect(note.store.state.status).toBe("conflict");
@@ -1424,6 +1503,7 @@ describe("note persistence", () => {
     });
 
     note.edit({ content: "# Errands\n\nbody, mine", mode: "body" });
+
     await expect(
       note.changePath({ folder: "archive", kind: "move" })
     ).rejects.toThrow("This note needs review before it can move");
@@ -1473,12 +1553,14 @@ describe("note persistence", () => {
 
     expect(note.store.state.content).toBe("# Errands\n\nbody, mine");
     expect(note.store.state.status).toBe("dirty");
+
     disk = {
       content: "# Errands\n\nbody, on disk",
       revision: "r1",
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state.status).toBe("conflict");
     expect(note.store.state.theirs?.revision).toBe("r1");
     expect(note.store.state.content).toBe("# Errands\n\nbody, mine");
@@ -1521,11 +1603,14 @@ describe("note persistence", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(800);
+
       expect(writes).toStrictEqual([]);
+
       const release = note.retain();
 
       try {
         await vi.advanceTimersByTimeAsync(800);
+
         expect(writes).toStrictEqual(["# Errands\n\nbody, mine"]);
       } finally {
         await release();
@@ -1588,8 +1673,11 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     };
     await note.refresh();
+
     expect(note.store.state.content).toBe("# Chores\n\nbody, mine");
+
     await note.flush();
+
     expect(writes).toStrictEqual([
       { content: "# Chores\n\nbody, mine", expected: "r1" },
     ]);
@@ -1635,6 +1723,7 @@ describe("note persistence", () => {
       new FileError({ kind: "not-found", message: "No such file" })
     );
     await early;
+
     expect(note.store.state).toMatchObject({
       missing: false,
       path: "shopping.md",
@@ -1679,6 +1768,7 @@ describe("note persistence", () => {
       updatedAt: new Date(5),
     });
     await older;
+
     expect(note.store.state.missing).toBeTruthy();
     expect(closed).toBeTruthy();
   });
@@ -1712,6 +1802,7 @@ describe("note persistence", () => {
       updatedAt: new Date(1),
     });
     await reading;
+
     expect(observed).toStrictEqual([]);
   });
 
@@ -1745,12 +1836,15 @@ describe("note persistence", () => {
     });
 
     await note.refresh();
+
     expect(note.store.state).toMatchObject({
       missing: false,
       unreadable: "Permission denied",
     });
+
     failure = undefined;
     await note.refresh();
+
     expect(note.store.state.unreadable).toBeUndefined();
   });
 
@@ -1778,6 +1872,7 @@ describe("note persistence", () => {
     );
 
     await note.refresh();
+
     expect(reads).toStrictEqual([]);
   });
 });

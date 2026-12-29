@@ -43,6 +43,7 @@ describe(headingAnchors, () => {
       });
 
       const anchors = headingAnchors(editor.state.doc.content);
+
       expect([...anchors.keys()]).toStrictEqual(expected);
 
       for (const position of anchors.values()) {

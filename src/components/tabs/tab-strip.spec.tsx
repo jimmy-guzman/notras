@@ -73,9 +73,12 @@ describe("tab strip", () => {
     clearMocks();
   });
 
-  it.each([false, true])(
-    "should count a tab click but leave history alone during a drag: %s",
-    async (drag) => {
+  it.each([
+    { drag: false, visits: ["a.md"] },
+    { drag: true, visits: [] },
+  ])(
+    "should count a tab click but leave history alone during a drag: $drag",
+    async ({ drag, visits }) => {
       for (const tab of getTabState().tabs) {
         closeTab(tab.id);
       }
@@ -110,6 +113,7 @@ describe("tab strip", () => {
         keys: "[MouseLeft>]",
         target,
       });
+
       expect(getTabState().activeId).toBe(first);
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
 
@@ -118,9 +122,8 @@ describe("tab strip", () => {
       }
 
       await user.pointer({ keys: "[/MouseLeft]", target });
-      expect([...readVisits("/notes").keys()]).toStrictEqual(
-        drag ? [] : ["a.md"]
-      );
+
+      expect([...readVisits("/notes").keys()]).toStrictEqual(visits);
     }
   );
 
@@ -156,9 +159,12 @@ describe("tab strip", () => {
           },
         ]
       );
+
       expect(await screen.findByRole("tab", { name: "TASTE" })).toBeVisible();
       expect(screen.getByRole("tab", { name: "Ideas" })).toBeVisible();
+
       await user.click(screen.getByRole("button", { name: "show tabs" }));
+
       expect(
         await screen.findByRole("menuitemradio", { name: "TASTE" })
       ).toBeVisible();
@@ -180,6 +186,7 @@ describe("tab strip", () => {
           )
         );
       });
+
       expect(screen.getByRole("tab", { name: "Live title" })).toBeVisible();
     });
 
@@ -188,8 +195,11 @@ describe("tab strip", () => {
       async (path) => {
         const user = userEvent.setup();
         await mountStrip([{ id: "draft", kind: "external", path }]);
+
         expect(screen.getByRole("tab", { name: "draft" })).toBeVisible();
+
         await user.click(screen.getByRole("button", { name: "show tabs" }));
+
         expect(
           await screen.findByRole("menuitemradio", { name: "draft" })
         ).toBeVisible();
@@ -211,6 +221,7 @@ describe("tab strip", () => {
             )
           );
         });
+
         expect(screen.getByRole("tab", { name: "Live title" })).toBeVisible();
         expect(
           screen.getByRole("menuitemradio", { name: "Live title" })
@@ -320,6 +331,7 @@ describe("tab strip", () => {
       await user.click(await screen.findByRole("menuitemradio", { name: "b" }));
 
       expect(getTabState().activeId).toBe("b");
+
       await waitFor(() => {
         expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       });
@@ -376,6 +388,7 @@ describe("tab strip", () => {
       await waitFor(() => {
         expect(screen.queryByRole("menu")).not.toBeInTheDocument();
       });
+
       expect(note).toHaveFocus();
     });
 
@@ -681,6 +694,7 @@ describe("tab strip", () => {
         { id: "b", kind: "note", path: "b.md" },
       ]);
       const tabs = screen.getAllByRole("tab");
+
       expect(tabs).toHaveLength(2);
 
       for (const tab of tabs) {
@@ -695,6 +709,7 @@ describe("tab strip", () => {
     it("should hand a lone tab's press to the window", async () => {
       await mountStrip([{ id: "a", kind: "note", path: "a.md" }]);
       const tab = screen.getByRole("tab");
+
       expect(tab).toHaveAttribute("data-tauri-drag-region", "deep");
       expect(tab.parentElement).not.toHaveAttribute("data-tauri-drag-region");
     });

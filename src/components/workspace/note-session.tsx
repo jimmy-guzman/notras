@@ -729,7 +729,6 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       embedFollowers.current.add(follow);
       show(shownFor(observer.getCurrentResult()));
 
-      // oxlint-disable-next-line react-doctor/effect-needs-cleanup -- the returned function releases it, and the node view calls that on destroy
       const unsubscribe = observer.subscribe((result) => {
         show(shownFor(result));
       });

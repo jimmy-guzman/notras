@@ -40,7 +40,7 @@ type OnChange = NonNullable<ComponentProps<typeof Editor>["onChange"]>;
  * instance TipTap attaches to the surface.
  */
 const mount = async (props: Partial<ComponentProps<typeof Editor>>) => {
-  const handles: EditorHandle[] = [];
+  const ready = Promise.withResolvers<EditorHandle>();
 
   const { container: host } = render(
     createElement(Editor, {
@@ -48,22 +48,16 @@ const mount = async (props: Partial<ComponentProps<typeof Editor>>) => {
       labelledBy: "tab",
       onChange: () => {},
       ...props,
-      onReady: (ready) => {
-        handles.push(ready);
-      },
+      onReady: ready.resolve,
     })
   );
 
-  await waitFor(() => {
-    expect(handles).toHaveLength(1);
-  });
-  const [handle] = handles;
+  const handle = await ready.promise;
   const scroller = host.firstElementChild;
   const surface = host.querySelector(".ProseMirror");
 
   if (
     !(scroller instanceof HTMLElement) ||
-    handle === undefined ||
     surface === null ||
     !("editor" in surface) ||
     !(surface.editor instanceof TiptapEditor)
@@ -451,6 +445,7 @@ describe("image viewer", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+
     expect(editor.view.hasFocus()).toBeTruthy();
   });
 
@@ -516,6 +511,7 @@ describe("image viewer", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+
     expect(editor.state.selection).toBeInstanceOf(NodeSelection);
     expect(editor.view.hasFocus()).toBeTruthy();
   });
@@ -784,8 +780,11 @@ describe("link clicks", () => {
     });
     const before = editor.state.selection.from;
     const pill = screen.getByText("#missing");
+
     expect(fireEvent.mouseDown(pill, { button: 0 })).toBeFalsy();
+
     await user.click(pill);
+
     expect(await screen.findByText("could not open link")).toBeVisible();
     expect(editor.state.selection.from).toBe(before);
   });
@@ -1089,9 +1088,11 @@ describe("embeds", () => {
     expect(embeddedSyntax()).not.toContain("1199");
 
     const windowAgain = handle.revealSyntax();
+
     expect(embeddedSyntax()).toContain("1199");
 
     windowAgain();
+
     expect(embeddedSyntax()).not.toContain("1199");
   });
 
@@ -1132,6 +1133,7 @@ describe("embeds", () => {
     });
 
     windowAgain();
+
     expect(embeddedSyntax()).not.toContain("1199");
   });
 
@@ -1168,6 +1170,7 @@ describe("embeds", () => {
     });
 
     expect(embeddedSyntax()).toContain("1199");
+
     windowAgain();
   });
 
@@ -1376,6 +1379,7 @@ describe("embeds", () => {
     expect(
       clickAt(editor, screen.getByText('No image is named "gone.png"'), 1, 1)
     ).toBeFalsy();
+
     act(() => {
       editor.commands.setTextSelection(1);
       editor.commands.keyboardShortcut("Mod-Shift-o");
@@ -1656,6 +1660,7 @@ describe("embeds", () => {
     await waitFor(() => {
       expect(screen.getByRole("table")).toBeInTheDocument();
     });
+
     expect(screen.getByRole("cell", { name: "two" })).toBeInTheDocument();
   });
 
@@ -1699,10 +1704,13 @@ describe("embeds", () => {
     });
 
     expect(screen.getByText("Atlas")).toBeInTheDocument();
+
     act(() => {
       shows[0]?.({ body: "arrived" });
     });
+
     expect(screen.getByText("arrived")).toBeInTheDocument();
+
     act(() => {
       editor.commands.setContent("gone", { contentType: "markdown" });
     });
@@ -1824,8 +1832,11 @@ describe("heading links", () => {
 
     const user = userEvent.setup();
     await user.click(screen.getByRole("textbox", { name: "outside" }));
+
     expect(editor.isFocused).toBeFalsy();
+
     await user.click(screen.getByRole("link"));
+
     expect(editor.isFocused).toBeTruthy();
     expect(editor.state.selection.$from.parent.textContent).toBe("Target");
     expect(editor.state.selection.$from.parentOffset).toBe(0);
@@ -1848,8 +1859,11 @@ describe("heading links", () => {
       scroller.scrollTop = 80;
       const before = editor.state.selection.from;
       const link = screen.getByRole("link");
+
       expect(fireEvent.mouseDown(link, { button: 0 })).toBeFalsy();
+
       await user.click(link);
+
       expect(await screen.findByText("could not open link")).toBeVisible();
       expect(editor.state.selection.from).toBe(before);
       expect(scroller.scrollTop).toBe(80);
@@ -1868,12 +1882,15 @@ describe("heading links", () => {
     const before = handle.getContent();
     const user = userEvent.setup();
     await user.click(screen.getByRole("link"));
+
     expect(editor.state.selection.$from.parent.textContent).toBe("Déjà Vu");
     expect(editor.state.selection.$from.parentOffset).toBe(0);
     expect(handle.getContent()).toBe(before);
+
     act(() => {
       editor.commands.undo();
     });
+
     expect(handle.getContent().trimEnd()).toBe(
       "[go](#d%C3%A9j%C3%A0-vu)\n\n## Old"
     );
@@ -1891,6 +1908,7 @@ describe("heading links", () => {
     });
     const user = userEvent.setup();
     await user.click(screen.getByRole("link"));
+
     expect(
       await screen.findByText(
         "The heading fragment has invalid percent encoding."
@@ -1919,6 +1937,7 @@ describe("heading links", () => {
       await (activation === "click"
         ? user.click(screen.getByRole("link"))
         : user.keyboard("{Control>}{Shift>}o{/Shift}{/Control}"));
+
       expect(editor.state.selection.$from.parent.textContent).toBe("Repeat");
       expect(editor.state.selection.from).toBe(13);
       expect(editor.state.selection.empty).toBeTruthy();
@@ -2095,6 +2114,7 @@ describe("heading links", () => {
       editor.view.focus();
     });
     await user.keyboard("{Control>}{Shift>}o{/Shift}{/Control}");
+
     expect(
       await screen.findByText('No heading matches "#missing".')
     ).toBeVisible();
@@ -2192,11 +2212,15 @@ describe("link hover", () => {
       });
 
       fireEvent.mouseOver(screen.getByText("note"));
+
       expect(screen.queryByRole("button", { name: "edit link" })).toBeNull();
+
       act(() => {
         vi.advanceTimersByTime(299);
       });
+
       expect(screen.queryByRole("button", { name: "edit link" })).toBeNull();
+
       act(() => {
         vi.advanceTimersByTime(1);
       });
@@ -2319,7 +2343,9 @@ describe("link hover", () => {
     await user.type(title, "Globe");
     await user.tab();
     await user.tab();
+
     expect(screen.getByRole("button", { name: "cancel" })).toHaveFocus();
+
     await user.keyboard("{Enter}");
 
     expect(title).not.toBeInTheDocument();
@@ -2367,7 +2393,9 @@ describe("link hover", () => {
         vi.advanceTimersByTime(elapsed);
       });
       fireEvent.mouseDown(anchor);
+
       expect(screen.queryByRole("button", { name: "edit link" })).toBeNull();
+
       act(() => {
         clickAt(editor, anchor, 3, 1);
       });
@@ -2393,14 +2421,20 @@ describe("link hover", () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
+
     expect(screen.getByText("first.md")).toBeVisible();
+
     fireEvent.mouseOut(first, { relatedTarget: second });
     fireEvent.mouseOver(second, { relatedTarget: first });
+
     expect(screen.queryByText("first.md")).toBeNull();
+
     act(() => {
       vi.advanceTimersByTime(299);
     });
+
     expect(screen.queryByRole("button", { name: "edit link" })).toBeNull();
+
     act(() => {
       vi.advanceTimersByTime(1);
     });
@@ -2428,9 +2462,11 @@ describe("link hover", () => {
     });
 
     expect(screen.getByRole("button", { name: "edit link" })).toBeVisible();
+
     act(() => {
       vi.advanceTimersByTime(150);
     });
+
     expect(screen.getByRole("button", { name: "edit link" })).toBeVisible();
   });
 
@@ -2451,12 +2487,16 @@ describe("link hover", () => {
     act(() => {
       vi.advanceTimersByTime(149);
     });
+
     expect(edit).toBeVisible();
+
     fireEvent.mouseOver(edit);
     act(() => {
       vi.advanceTimersByTime(300);
     });
+
     expect(edit).toBeVisible();
+
     vi.useRealTimers();
     const user = userEvent.setup();
     await user.click(edit);
@@ -2483,7 +2523,9 @@ describe("link hover", () => {
     act(() => {
       vi.advanceTimersByTime(149);
     });
+
     expect(screen.getByRole("button", { name: "edit link" })).toBeVisible();
+
     act(() => {
       vi.advanceTimersByTime(1);
     });
@@ -2590,7 +2632,9 @@ describe("link hover", () => {
       editor.commands.keyboardShortcut("Mod-Shift-k");
     });
     const text = screen.getByRole("textbox", { name: "link text" });
+
     expect(text).toHaveValue("note");
+
     fireEvent.keyDown(text, { key: "Escape" });
     act(() => {
       vi.advanceTimersByTime(300);
@@ -2632,13 +2676,16 @@ describe("document observation", () => {
     act(() => {
       handle.replaceContent("# a longer title\n\nbody plus typing");
     });
+
     expect(scroller.querySelector(".ProseMirror")).toBe(editor.view.dom);
     expect(handle.getContent()).toContain("# a longer title");
     expect(handle.getContent()).toContain("body plus typing");
     expect(editor.state.selection.$from.parentOffset).toBe(offset);
+
     act(() => {
       editor.commands.undo();
     });
+
     expect(handle.getContent()).toContain("# a longer title");
     expect(handle.getContent()).not.toContain("plus typing");
   });
@@ -2782,8 +2829,11 @@ describe("code block clipboard", () => {
 
     expect(language.value).toBe("mermaid");
     expect(language.options).toHaveLength(1);
+
     await user.hover(language);
+
     expect(language.options.length).toBeGreaterThan(1);
+
     await user.selectOptions(language, "typescript");
 
     expect(language.value).toBe("typescript");
@@ -2841,6 +2891,7 @@ describe("mermaid diagrams", () => {
     expect(clickAt(editor, diagram, pos + 1, pos)).toBeTruthy();
 
     expect(editor.state.selection.from).toBe(end);
+
     await waitFor(() => {
       expect(diagram.closest(".code-block-wrapper")).toHaveClass(
         "code-block-editing"
@@ -2959,6 +3010,7 @@ describe("mermaid diagrams", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+
     expect(editor.view.hasFocus()).toBeTruthy();
   });
 
@@ -3078,6 +3130,7 @@ describe("mermaid diagrams", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+
     expect(editor.state.selection.from).toBe(end);
   });
 
@@ -3132,10 +3185,12 @@ describe("mermaid diagrams", () => {
     expect(
       within(editor.view.dom).queryByRole("button", { name: "open diagram" })
     ).toBeNull();
+
     act(() => {
       editor.commands.setTextSelection(editor.state.doc.child(0).nodeSize + 1);
       editor.commands.keyboardShortcut("Mod-Shift-o");
     });
+
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -3742,6 +3797,7 @@ describe("copy", () => {
       );
 
       expect(serializeMarkdown(pasted).trimEnd()).toBe(markdown);
+
       pasted.destroy();
     }
   );
@@ -3800,6 +3856,7 @@ describe("image paste", () => {
     }
 
     const saved = saveImage(new File(["image"], "shot.png"));
+
     await expect(saved).rejects.toThrow(reason);
     await expect(saved).rejects.toSatisfy(
       (error) => error instanceof Error && error.cause === source
@@ -3989,6 +4046,7 @@ describe("image paste", () => {
     await waitFor(() => {
       expect(handle.getContent().trimEnd()).toBe("| a   |\n| --- |\n| b   |");
     });
+
     expect(invoke).not.toHaveBeenCalled();
   });
 });
@@ -4295,10 +4353,12 @@ describe("document selection mapping", () => {
 
     expect(handle.getContent().trimEnd()).toBe("new body");
     expect(scroller.querySelector(".ProseMirror")).toBe(editor.view.dom);
+
     failing.mockRestore();
     act(() => {
       handle.replaceContent("latest body", { anchor: 1, head: 4 });
     });
+
     expect(
       editor.state.doc.textBetween(
         editor.state.selection.from,
@@ -4313,10 +4373,13 @@ describe("document selection mapping", () => {
     onTestFinished(() => {
       invalid.mockRestore();
     });
+
     expect(() => {
       handle.replaceContent("unreadable", { anchor: 0, head: 0 });
     }).toThrow("cannot parse the document");
+
     invalid.mockRestore();
+
     expect(handle.getContent().trimEnd()).toBe("latest body");
   });
 
@@ -4347,14 +4410,18 @@ describe("document selection mapping", () => {
     act(() => {
       editor.commands.setTextSelection({ from: 1, to: 4 });
     });
+
     expect(serialize).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
+
     const moved = onSelect.mock.lastCall?.[0];
+
     expect(moved?.()).toStrictEqual({ anchor: 0, head: 3 });
 
     act(() => {
       editor.commands.insertContent("old");
     });
+
     expect(onChange).toHaveBeenCalledOnce();
     expect(onChange.mock.lastCall?.[0]).toContain("oldy");
     expect(onSelect.mock.lastCall?.[0]?.()).toStrictEqual({
@@ -4363,11 +4430,15 @@ describe("document selection mapping", () => {
     });
     expect(moved?.()).toStrictEqual({ anchor: 0, head: 3 });
 
-    onSelect.mockClear();
-    cleanup();
-    await waitFor(() => {
-      expect(onSelect).toHaveBeenLastCalledWith(undefined);
+    const cleared = Promise.withResolvers<undefined>();
+    onSelect.mockImplementation((read) => {
+      if (read === undefined) {
+        cleared.resolve(undefined);
+      }
     });
+    cleanup();
+
+    await expect(cleared.promise).resolves.toBeUndefined();
   });
 });
 
@@ -4410,7 +4481,8 @@ describe("code block shape", () => {
 
 describe("editor teardown", () => {
   it("should retain code-block controls through StrictMode replay", async () => {
-    const ready = vi.fn<(handle: EditorHandle) => void>();
+    const mounted = Promise.withResolvers<EditorHandle>();
+    const ready = vi.fn<(handle: EditorHandle) => void>(mounted.resolve);
     const change = vi.fn<OnChange>();
     render(
       createElement(
@@ -4424,10 +4496,11 @@ describe("editor teardown", () => {
         })
       )
     );
-    await waitFor(() => {
-      expect(ready).toHaveBeenCalledOnce();
-    });
+    await mounted.promise;
+
+    expect(ready).toHaveBeenCalledOnce();
     expect(change).not.toHaveBeenCalled();
+
     const user = userEvent.setup();
     const language = screen.getByRole("combobox", { name: "code language" });
 
@@ -4462,6 +4535,7 @@ describe("editor teardown", () => {
     expect(mutations.flatMap((record) => [...record.addedNodes])).toHaveLength(
       0
     );
+
     await waitFor(() => {
       expect(editor.isDestroyed).toBeTruthy();
     });
@@ -4613,7 +4687,8 @@ describe("caret on mount", () => {
   });
 
   it("should keep a restored caret when StrictMode replays the mount", async () => {
-    const handles: EditorHandle[] = [];
+    const mounted = Promise.withResolvers<EditorHandle>();
+    const ready = vi.fn<(handle: EditorHandle) => void>(mounted.resolve);
 
     const { container } = render(
       createElement(
@@ -4625,16 +4700,15 @@ describe("caret on mount", () => {
           initialContent: "# title\n\nbody",
           labelledBy: "tab",
           onChange: () => {},
-          onReady: (ready) => {
-            handles.push(ready);
-          },
+          onReady: ready,
         })
       )
     );
 
-    await waitFor(() => {
-      expect(handles).toHaveLength(1);
-    });
+    await mounted.promise;
+
+    expect(ready).toHaveBeenCalledOnce();
+
     const surface = container.querySelector(".ProseMirror");
 
     if (
@@ -5873,12 +5947,15 @@ describe("outline", () => {
     const user = userEvent.setup();
 
     await user.keyboard("{Control>}{ArrowDown}{/Control}");
+
     expect(editor.state.selection.$from.parent.textContent).toBe("One");
 
     await user.keyboard("{Control>}{ArrowDown}{/Control}");
+
     expect(editor.state.selection.$from.parent.textContent).toBe("Two");
 
     await user.keyboard("{Control>}{ArrowUp}{/Control}");
+
     expect(editor.state.selection.$from.parent.textContent).toBe("One");
     expect(editor.state.selection.$from.parentOffset).toBe(0);
   });
@@ -6078,9 +6155,11 @@ describe("outline", () => {
     const user = userEvent.setup();
 
     await user.keyboard("{Control>}{ArrowUp}{/Control}");
+
     expect(editor.state.selection.$from.parent.textContent).toBe("One");
 
     await user.keyboard("{Control>}{ArrowUp}{/Control}");
+
     expect(editor.state.selection.$from.parent.textContent).toBe("One");
   });
 });

@@ -270,9 +270,11 @@ describe("README screenshots", () => {
       await press(browser, "1", "Digit1", { meta: true });
       const editor = browser.$('[contenteditable="true"]');
       await editor.waitForDisplayed({ timeout: 10_000 });
+
       await expect
         .poll(async () => await editor.getText(), { timeout: 10_000 })
         .toContain("A 15g dose");
+
       // The embedded driver's action keys do not edit contenteditable elements.
       await browser.execute(() => {
         const paragraph = document.querySelector('[contenteditable="true"] p');
@@ -313,11 +315,13 @@ describe("README screenshots", () => {
       await capture(browser, window, "review");
 
       await runAction(browser, "quick capture");
+
       await expect
         .poll(async () => await windowNumber(pid, "quick capture"), {
           timeout: 10_000,
         })
         .toBeGreaterThan(0);
+
       await browser.tauri.switchWindow("capture");
       // WebKit reports no focused element until the switched window is key again.
       await focusWindow(browser);

@@ -123,9 +123,13 @@ describe("palette note views", () => {
 
     expect(host.textContent).not.toContain("notes root");
     expect(host.textContent).not.toContain("new folder");
+
     const selected = screen.getByRole("option", { selected: true });
+
     expect(selected.textContent).toContain("Client Work");
+
     await user.click(selected);
+
     expect(moved).toStrictEqual(["Client Work"]);
   });
 
@@ -198,15 +202,23 @@ describe("palette note views", () => {
     );
 
     expect(host.textContent).not.toContain("new folder");
+
     const selected = screen.getByRole("option", { selected: true });
+
     expect(selected.textContent).toBe("inbox");
+
     await user.click(selected);
+
     expect(moved).toStrictEqual(["inbox"]);
   });
 
-  it.each(["available", "pending", "failed"])(
-    "should expose tag attachment and edit tags with %s suggestions",
-    async (state) => {
+  it.each([
+    { option: "work 2", selected: "false", state: "available" },
+    { option: "work", selected: "true", state: "pending" },
+    { option: "work", selected: "true", state: "failed" },
+  ])(
+    "should expose tag attachment and edit tags with $state suggestions",
+    async ({ option, selected, state }) => {
       const vocabulary = Promise.withResolvers<[]>();
       const writes: string[] = [];
       mockIPC(async (command, args) => {
@@ -315,28 +327,27 @@ describe("palette note views", () => {
       });
       const user = userEvent.setup();
 
-      const attached = screen.getByRole("option", {
-        name: state === "available" ? "work 2" : "work",
-      });
+      const attached = screen.getByRole("option", { name: option });
 
       expect(attached.textContent).toContain("work");
-      expect(attached).toHaveAttribute(
-        "aria-selected",
-        state === "available" ? "false" : "true"
-      );
+      expect(attached).toHaveAttribute("aria-selected", selected);
       expect(attached).toHaveAttribute("aria-checked", "true");
+
       await user.click(attached);
       await act(async () => {
         await flushPendingWrites();
       });
+
       expect(
         writes.map((content) => parseNote(content).frontmatter.tags)
       ).toStrictEqual([[]]);
+
       rerender(view("newtag"));
       await user.click(screen.getByRole("option", { name: 'add "newtag"' }));
       await act(async () => {
         await flushPendingWrites();
       });
+
       expect(
         writes.map((content) => parseNote(content).frontmatter.tags)
       ).toStrictEqual([[], ["newtag"]]);
@@ -361,8 +372,11 @@ describe("palette note views", () => {
       client
     );
     const selected = screen.getByRole("option", { selected: true });
+
     expect(selected.textContent).toBe("cancel");
+
     await user.click(selected);
+
     expect(actions).toStrictEqual(["cancel"]);
   });
 });

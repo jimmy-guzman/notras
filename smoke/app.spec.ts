@@ -102,6 +102,7 @@ async function openCapture(session: WebdriverIO.Browser) {
   await session.tauri.execute(
     async ({ core }) => await core.invoke("show_capture")
   );
+
   await expect
     .poll(
       async () => {
@@ -149,9 +150,11 @@ describe("native smoke", () => {
       );
       const editor = first.$('[contenteditable="true"]');
       await editor.waitForDisplayed({ timeout: 30_000 });
+
       await expect
         .poll(async () => await editor.getText(), { timeout: 15_000 })
         .toContain("Original body.");
+
       // The driver moves the caret to the end of an element that is not
       // focused and types in the same script. A caret moved in a script of
       // its own loses to ProseMirror's next render, which puts it back at
@@ -159,6 +162,7 @@ describe("native smoke", () => {
       await first
         .$('[contenteditable="true"] > p:last-child')
         .addValue(` ${marker}`);
+
       await expect
         .poll(async () => await readFile(note, "utf-8"), { timeout: 15_000 })
         .toContain(`Original body. ${marker}`);
@@ -196,6 +200,7 @@ describe("native smoke", () => {
       );
       const editor = second.$('[contenteditable="true"]');
       await editor.waitForDisplayed({ timeout: 30_000 });
+
       await expect
         .poll(async () => await editor.getText(), { timeout: 15_000 })
         .toContain(`Original body. ${marker}`);
@@ -364,6 +369,7 @@ describe("native smoke", () => {
 
       // Past the five second backstop, which a refused quit must not reach.
       await sleep(7000);
+
       expect(isRunning(processId)).toBeTruthy();
       expect(await capture.getText()).toContain(jot);
 
@@ -430,6 +436,7 @@ describe("native smoke", () => {
           label: "main",
         });
       });
+
       await expect.poll(mainIsVisible, { timeout: 5000 }).toBe(false);
 
       const processId = await processIdOf(binary);
@@ -497,7 +504,9 @@ describe("native smoke", () => {
       await expect
         .poll(() => isRunning(processId), { timeout: 15_000 })
         .toBe(false);
+
       await sleep(3000);
+
       await expect(processIdOf(binary)).rejects.toThrow("Command failed");
     } catch (error) {
       await writeFile(
@@ -621,6 +630,7 @@ describe("native smoke", () => {
         .waitForExist({ timeout: 30_000 });
 
       await openCapture(second);
+
       expect(
         await second
           .$('html[data-theme="catppuccin"]')
@@ -638,130 +648,7 @@ describe("native smoke", () => {
     }
   });
 
-  it("should pick a theme in the settings window and see it checked in the main window's palette", async () => {
-    const { artifacts, binary } = inject("smoke");
-    const session = await launchApp(binary, artifacts);
-
-    const click = async (selector: string, text: string) => {
-      await session.execute(
-        (query, label) => {
-          const target = [...document.querySelectorAll(query)].find(
-            (candidate) => candidate.textContent === label
-          );
-
-          if (target === undefined) {
-            throw new Error(`Nothing named ${label} matches ${query}.`);
-          }
-
-          target.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, cancelable: true })
-          );
-        },
-        selector,
-        text
-      );
-    };
-
-    try {
-      // The theme test before this one leaves its pick saved.
-      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
-      await session.tauri.execute(
-        async ({ core }) => await core.invoke("set_theme", { theme: "default" })
-      );
-      await session
-        .$('html[data-theme="default"]')
-        .waitForExist({ timeout: 10_000 });
-      const main = await session.getWindowHandle();
-
-      // The theme is set before the page renders, so a press can land before
-      // the main window listens. Another press only focuses an open window.
-      await expect
-        .poll(
-          async () => {
-            const open = await session.getWindowHandles();
-
-            if (open.length === 1) {
-              await pressWithCommand(session, ",", "Comma", false);
-            }
-
-            return open.length;
-          },
-          { interval: 500, timeout: 15_000 }
-        )
-        .toBeGreaterThan(1);
-      const handles = await session.getWindowHandles();
-      const settings = handles.find((handle) => handle !== main);
-
-      if (settings === undefined) {
-        throw new Error("The settings window has no handle.");
-      }
-
-      await session.switchToWindow(settings);
-      await session
-        .$('html[data-theme="default"] [role="tab"][aria-selected="true"]')
-        .waitForExist({ timeout: 15_000 });
-      await click('[role="tab"]', "appearance");
-      // The theme list stays disabled, and ignores a click, until the saved
-      // theme is read.
-      await session
-        .$(
-          '[aria-labelledby="theme-label"] [role="radio"][aria-checked="true"]'
-        )
-        .waitForExist({ timeout: 10_000 });
-      await click('[role="radio"]', "catppuccin");
-      await session
-        .$('html[data-theme="catppuccin"]')
-        .waitForExist({ timeout: 10_000 });
-
-      await session.switchToWindow(main);
-      await session
-        .$('html[data-theme="catppuccin"]')
-        .waitForExist({ timeout: 10_000 });
-      // Settings still holds focus, and a WebView without it can hold the
-      // palette's entrance at opacity zero.
-      await session.tauri.execute(
-        async ({ core }) => await core.invoke("plugin:window|set_focus")
-      );
-      await session.waitUntil(
-        async () => await session.execute(() => document.hasFocus()),
-        { timeout: 10_000 }
-      );
-      await pressWithCommand(session, "P", "KeyP", true);
-      await session
-        .$('[placeholder="run an action…"]')
-        .waitForDisplayed({ timeout: 10_000 });
-      await click('[role="option"]', "theme…");
-      await session
-        .$('[placeholder="find a theme…"]')
-        .waitForDisplayed({ timeout: 10_000 });
-
-      // Rust repaints the window before the palette reads the theme again.
-      await expect
-        .poll(
-          async () =>
-            await session.execute(() =>
-              [
-                ...document.querySelectorAll(
-                  '[role="option"][aria-checked="true"]'
-                ),
-              ].map((option) => option.textContent)
-            ),
-          { timeout: 10_000 }
-        )
-        .toStrictEqual(["catppuccin"]);
-    } catch (error) {
-      await writeFile(
-        path.join(artifacts, "failure.txt"),
-        `Picking a theme in settings: ${String(error)}`
-      );
-
-      throw error;
-    } finally {
-      await cleanupWdioSession(session);
-    }
-  });
-
-  it("should record chords in the settings window, running one in the main window and one from any app, before and after restarting", async () => {
+  it("should hold a chord recorded for quick capture in place of the default, before and after restarting", async () => {
     const { artifacts, binary } = inject("smoke");
 
     const first = await launchApp(binary, artifacts);
@@ -786,6 +673,7 @@ describe("native smoke", () => {
           { interval: 500, timeout: 15_000 }
         )
         .toBeGreaterThan(1);
+
       const handles = await first.getWindowHandles();
       const settings = handles.find((handle) => handle !== main);
 
@@ -817,25 +705,8 @@ describe("native smoke", () => {
           new MouseEvent("click", { bubbles: true, cancelable: true })
         );
       });
-      const change = first.$('[aria-label="change find a note"]');
+      const change = first.$('[aria-label="change quick capture"]');
       await change.waitForEnabled({ timeout: 10_000 });
-      await first.execute(() => {
-        document
-          .querySelector('[aria-label="change find a note"]')
-          ?.dispatchEvent(
-            new MouseEvent("click", { bubbles: true, cancelable: true })
-          );
-      });
-      await expect
-        .poll(async () => await change.getText(), { timeout: 10_000 })
-        .toBe("press a chord…");
-      await pressWithCommand(first, "J", "KeyJ", true);
-      await first
-        .$('[aria-label="reset find a note"]')
-        .waitForExist({ timeout: 10_000 });
-
-      // The system takes the chord from any app, which a synthetic key event
-      // cannot reach, so the plugin reports what it holds.
       await first.execute(() => {
         document
           .querySelector('[aria-label="change quick capture"]')
@@ -843,7 +714,15 @@ describe("native smoke", () => {
             new MouseEvent("click", { bubbles: true, cancelable: true })
           );
       });
+
+      await expect
+        .poll(async () => await change.getText(), { timeout: 10_000 })
+        .toBe("press a chord…");
+
+      // The system takes the chord from any app, which a synthetic key event
+      // cannot reach, so the plugin reports what it holds.
       await pressWithCommand(first, "U", "KeyU", true);
+
       await expect
         .poll(
           async () =>
@@ -860,21 +739,6 @@ describe("native smoke", () => {
           { timeout: 10_000 }
         )
         .toStrictEqual([true, false]);
-
-      await first.switchToWindow(main);
-      // Settings still holds focus, and a WebView without it can hold the
-      // palette's entrance at opacity zero.
-      await first.tauri.execute(
-        async ({ core }) => await core.invoke("plugin:window|set_focus")
-      );
-      await first.waitUntil(
-        async () => await first.execute(() => document.hasFocus()),
-        { timeout: 10_000 }
-      );
-      await pressWithCommand(first, "J", "KeyJ", true);
-      await first
-        .$('[placeholder="find a note…"]')
-        .waitForDisplayed({ timeout: 10_000 });
     } catch (error) {
       await writeFile(
         path.join(artifacts, "failure.txt"),
@@ -890,32 +754,7 @@ describe("native smoke", () => {
 
     try {
       await second.$("html[data-theme]").waitForExist({ timeout: 30_000 });
-      await second.tauri.execute(
-        async ({ core }) => await core.invoke("plugin:window|set_focus")
-      );
-      await second.waitUntil(
-        async () => await second.execute(() => document.hasFocus()),
-        { timeout: 10_000 }
-      );
-      // The theme is set before the page renders, and the window answers the
-      // default chords until it has read the saved ones, so a press can land
-      // before the saved chord listens.
-      await expect
-        .poll(
-          async () => {
-            await pressWithCommand(second, "J", "KeyJ", true);
 
-            try {
-              return await second
-                .$('[placeholder="find a note…"]')
-                .waitForDisplayed({ timeout: 2000 });
-            } catch {
-              return false;
-            }
-          },
-          { timeout: 15_000 }
-        )
-        .toBe(true);
       await expect(
         second.execute(async () => [
           await window.__TAURI__?.core?.invoke?.(

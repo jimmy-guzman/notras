@@ -61,6 +61,7 @@ describe("queries", () => {
       const calls: unknown[] = [];
       mockIPC((command, args) => {
         expect(command).toBe("list_notes");
+
         calls.push(args);
 
         return [];
@@ -102,6 +103,7 @@ describe("queries", () => {
           updatedAt: 1000,
         };
       });
+
       await expect(getNote("a.md")).resolves.toStrictEqual({
         content: "# file bytes",
         revision: "r1",
@@ -113,11 +115,13 @@ describe("queries", () => {
           command: "read_note",
         },
       ]);
+
       mockIPC(
         vi
           .fn<Parameters<typeof mockIPC>[0]>()
           .mockRejectedValue({ kind: "not-found", message: "No such file" })
       );
+
       await expect(getNote("missing.md")).rejects.toMatchObject({
         kind: "not-found",
         message: "No such file",
@@ -151,6 +155,7 @@ describe("queries", () => {
         ];
       });
       const result = await client.query(noteQueries.search(search));
+
       expect(result[0]).toMatchObject({
         createdAt: new Date(0),
         path: "work/a.md",
@@ -160,6 +165,7 @@ describe("queries", () => {
       expect(calls).toStrictEqual([
         { args: { search }, command: "search_notes" },
       ]);
+
       client.clear();
     });
 
@@ -187,6 +193,7 @@ describe("queries", () => {
       await client.query(noteQueries.related("atlas.md"));
       await client.query(noteQueries.tags());
       await client.invalidateQueries({ queryKey: noteQueries.index });
+
       expect(
         client.getQueryState(noteQueries.related("atlas.md").queryKey)
           ?.isInvalidated
@@ -199,6 +206,7 @@ describe("queries", () => {
           tabOpeningQuery("tab-1", "note", "atlas.md").queryKey
         )?.isInvalidated
       ).toBeFalsy();
+
       client.clear();
     });
   });

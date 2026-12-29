@@ -112,6 +112,7 @@ describe("palette search states", () => {
 
     expect(screen.getByText("loading suggestions…")).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /work/u })).toBeNull();
+
     await act(async () => {
       notes.resolve([
         {
@@ -218,12 +219,16 @@ describe("palette search states", () => {
     );
 
     const view = render(search("old"));
+
     expect(screen.getByRole("option", { name: "Old" })).toBeInTheDocument();
+
     view.rerender(search(""));
+
     expect(screen.getByRole("option", { name: "Old" })).toHaveAttribute(
       "aria-disabled",
       "true"
     );
+
     act(() => {
       held.resolve([
         {
@@ -238,6 +243,7 @@ describe("palette search states", () => {
         },
       ]);
     });
+
     expect(
       await screen.findByRole("option", { name: "Fresh" })
     ).toBeInTheDocument();
@@ -279,6 +285,7 @@ describe("palette search states", () => {
     await userEvent
       .setup()
       .click(await screen.findByRole("button", { name: "retry" }));
+
     expect(
       await screen.findByRole("option", { name: "Fresh" })
     ).toBeInTheDocument();
@@ -329,8 +336,11 @@ describe("palette search states", () => {
 
   it("should offer creation only for a completed unfiltered empty result", () => {
     const { host, rerender } = mount("budget");
+
     expect(host.textContent).toContain('create "budget"');
+
     rerender("other");
+
     expect(host.textContent).not.toContain("searching notes");
     expect(host.textContent).not.toContain("nothing found");
     expect(host.textContent).not.toContain("create");
@@ -382,23 +392,27 @@ describe("palette search states", () => {
     expect(container.textContent).toContain("indexing notes");
     expect(container.textContent).not.toContain("nothing found");
     expect(container.textContent).not.toContain("create");
+
     act(() => {
       client.setQueryData(indexStatusQuery.queryKey, { state: "ready" });
     });
     await waitFor(() => {
       expect(container.textContent).not.toContain("indexing notes");
     });
+
     expect(container.textContent).not.toContain("nothing found");
   });
 
   it("should show incomplete input without offering creation", () => {
     const { host } = mount("folder:");
+
     expect(host.textContent).toContain("incomplete filter");
     expect(host.textContent).not.toContain("create");
   });
 
   it("should show an unresolved filter as empty without offering creation", () => {
     const { host } = mount("folder:missing");
+
     expect(host.textContent).toContain("nothing found");
     expect(host.textContent).not.toContain("create");
   });
@@ -408,6 +422,7 @@ describe("palette search states", () => {
     await waitFor(() => {
       expect(host.textContent).toContain("could not search notes");
     });
+
     expect(host.textContent).toContain("index unavailable");
     expect(host.textContent).not.toContain("create");
   });
@@ -466,12 +481,16 @@ describe("palette search", () => {
 
     expect(await screen.findByText("index unavailable")).toBeInTheDocument();
     expect(screen.getAllByText("could not search notes")).toHaveLength(1);
+
     const row = screen.getByRole("option", { name: "Budget" });
+
     expect(row).toHaveAttribute("aria-disabled", "false");
     expect(
       screen.queryByRole("option", { name: /create/u })
     ).not.toBeInTheDocument();
+
     await user.click(row);
+
     expect(select).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ path: "budget.md" })
     );

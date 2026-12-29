@@ -138,6 +138,7 @@ describe("code block highlighting", () => {
       content: [{ text: "const b = 2;", type: "text" }],
       type: "codeBlock",
     });
+
     expect(coloredText(editor, "syntax-keyword")).toBe("const const ");
 
     editor.commands.insertContentAt(0, {
@@ -145,9 +146,11 @@ describe("code block highlighting", () => {
       type: "paragraph",
     });
     editor.commands.setTextSelection(1);
+
     expect(coloredText(editor, "syntax-keyword")).toBe("const const ");
 
     editor.commands.insertContentAt({ from: 8, to: 13 }, "let");
+
     expect(coloredText(editor, "syntax-keyword")).toBe("let const ");
   });
 
@@ -170,10 +173,12 @@ describe("code block highlighting", () => {
     onTestFinished(() => {
       editor.destroy();
     });
+
     expect(coloredText(editor, "syntax-keyword")).toBe("const ");
 
     editor.commands.setTextSelection(1);
     editor.commands.setParagraph();
+
     expect(editor.view.dom.querySelector(".syntax-token")).toBeNull();
     expect(editor.commands.undo()).toBeTruthy();
     expect(coloredText(editor, "syntax-keyword")).toBe("const ");
@@ -239,7 +244,9 @@ describe("code block highlighting", () => {
     onTestFinished(() => {
       editor.destroy();
     });
+
     expect(coloredText(editor, "syntax-keyword")).toBe("const ");
+
     // An attribute step keeps the block in place, unlike `updateAttributes`,
     // which replaces the node.
     editor.view.dispatch(editor.state.tr.setNodeAttribute(0, "language", ""));
@@ -347,6 +354,7 @@ describe("code block highlighting", () => {
     await vi.waitFor(() => {
       expect(coloredText(editor, "syntax-number")).toContain(String(lines - 1));
     });
+
     expect(
       coloredText(editor, "syntax-keyword").length / "const ".length
     ).toBeLessThan(lines);
@@ -442,14 +450,17 @@ describe("code block highlighting", () => {
     onTestFinished(() => {
       editor.destroy();
     });
+
     expect(coloredText(editor, "syntax-keyword")).not.toBe(
       "const ".repeat(lines)
     );
 
     const windowAgain = revealSyntax(editor.view);
+
     expect(coloredText(editor, "syntax-keyword")).toBe("const ".repeat(lines));
 
     windowAgain();
+
     expect(coloredText(editor, "syntax-keyword")).not.toBe(
       "const ".repeat(lines)
     );
@@ -536,6 +547,7 @@ describe("code block highlighting", () => {
     }
 
     const idle = measure.mock.calls.length;
+
     expect(idle).toBeLessThan(3);
 
     top = 100;
@@ -566,6 +578,7 @@ describe("code block highlighting", () => {
 
     // The first measure narrows the window to the top of the block.
     vi.advanceTimersToNextFrame();
+
     expect(coloredText(editor, "syntax-number")).not.toContain(
       String(lines - 1)
     );
@@ -577,6 +590,7 @@ describe("code block highlighting", () => {
     expect(coloredText(editor, "syntax-keyword")).toBe("const ".repeat(lines));
 
     windowAgain();
+
     expect(coloredText(editor, "syntax-number")).toContain(String(lines - 1));
     expect(coloredText(editor, "syntax-number")).not.toContain("1000");
   });
@@ -670,7 +684,9 @@ describe("code block highlighting", () => {
     const { plugins } = editor.state;
 
     editor.view.updateState(editor.state.reconfigure({ plugins: [] }));
+
     expect(editor.view.dom.querySelector(".syntax-token")).toBeNull();
+
     editor.view.updateState(editor.state.reconfigure({ plugins }));
 
     expect(coloredText(editor, "syntax-keyword")).toBe("const ");

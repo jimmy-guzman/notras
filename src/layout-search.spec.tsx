@@ -163,10 +163,12 @@ describe("global search delivery", () => {
       }
 
       await screen.findByText("Plan", { selector: "h1" });
+
       expect(reads[0]).toStrictEqual({
         expectedNotesDir: "/old",
         path: "plan.md",
       });
+
       await waitFor(() => {
         expect(view.querySelector(".note-find-active")).toHaveTextContent(
           "itinerary"
@@ -392,6 +394,7 @@ describe("global search delivery", () => {
     expect(drains).toBe(1);
     expect(fileDrains).toBe(1);
     expect(newLibraryReads).toBe(0);
+
     await act(async () => {
       classification.resolve({
         directory: "/new",
@@ -404,14 +407,19 @@ describe("global search delivery", () => {
         { outcome: "done", request: "r1" },
       ]);
     });
+
     expect(
       await screen.findByText("Open With note", { selector: "h1" })
     ).toBeVisible();
+
     await user.keyboard("{Control>}{Alt>}{ArrowLeft}{/Alt}{/Control}");
+
     expect(
       await screen.findByText("New plan", { selector: "h1" })
     ).toBeVisible();
+
     await user.keyboard("{Control>}{Alt>}{ArrowLeft}{/Alt}{/Control}");
+
     expect(
       await screen.findByText("Old plan", { selector: "h1" })
     ).toBeVisible();
@@ -475,6 +483,7 @@ describe("global search delivery", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "copy path" })
     );
+
     expect(await navigator.clipboard.readText()).toBe("/vault/sub/plan.md");
   });
 
@@ -521,9 +530,11 @@ describe("global search delivery", () => {
     expect(
       await screen.findByText("The notes folder is unavailable")
     ).toBeVisible();
+
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "retry" }));
+
     expect(await screen.findByText("Plan", { selector: "h1" })).toBeVisible();
   });
 
@@ -640,6 +651,7 @@ describe("global search delivery", () => {
       jots.push({ caret: 4, hostPath: "/old/jot.md" });
       await emit("jot-queued");
     });
+
     expect(screen.queryByRole("button", { name: "browse notes" })).toBeNull();
 
     await act(async () => {
@@ -649,9 +661,11 @@ describe("global search delivery", () => {
     expect(
       await screen.findByText("saved while starting", { selector: "p" })
     ).toBeVisible();
+
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(4);
     });
+
     expect(reads[0]).toStrictEqual({
       expectedNotesDir: "/old",
       path: "jot.md",
@@ -697,6 +711,7 @@ describe("global search delivery", () => {
     });
 
     expect(await screen.findByText("An unexpected error")).toBeVisible();
+
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "retry" }));
 
@@ -750,6 +765,7 @@ describe("global search delivery", () => {
     }, false);
 
     expect(await screen.findByText("An unexpected error")).toBeVisible();
+
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "retry" }));
@@ -836,6 +852,7 @@ describe("global search delivery", () => {
     });
 
     expect(classified).toStrictEqual([]);
+
     await act(async () => {
       installed = "/new";
       change.resolve({ directory: installed, files: [] });
@@ -848,11 +865,13 @@ describe("global search delivery", () => {
         { outcome: "done", request: "r1" },
       ]);
     });
+
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
     ).toBeVisible();
     expect(screen.queryByText("new unrelated jot")).not.toBeInTheDocument();
     expect(classified).toStrictEqual([{ paths: ["/old/jot.md"] }]);
+
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(4);
     });
@@ -954,11 +973,13 @@ describe("global search delivery", () => {
         { outcome: "done", request: "r1" },
       ]);
     });
+
     expect(
       await screen.findByText("old jot stays here", { selector: "p" })
     ).toBeVisible();
     expect(screen.queryByText("new unrelated jot")).not.toBeInTheDocument();
     expect(classified).toStrictEqual([{ paths: ["/old/jot.md"] }]);
+
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(4);
     });
@@ -1051,6 +1072,7 @@ describe("global search delivery", () => {
       jots.push({ caret: 8, hostPath: "/old/jot.md" });
       await emit("jot-queued");
     });
+
     expect(classifications).toBe(3);
 
     await act(async () => {
@@ -1065,6 +1087,7 @@ describe("global search delivery", () => {
       await screen.findByText("old jot stays here", { selector: "p" })
     ).toBeVisible();
     expect(getTabState().activeId).toBe(tabId);
+
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(8);
     });
@@ -1130,6 +1153,7 @@ describe("global search delivery", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "retry" }));
+
     expect(
       await screen.findByText("saved and retried", { selector: "p" })
     ).toBeVisible();
@@ -1169,6 +1193,7 @@ describe("global search delivery", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: "retry" }));
+
     expect(
       await screen.findByText("Recovered plan", { selector: "h1" })
     ).toBeVisible();
@@ -1210,7 +1235,9 @@ describe("global search delivery", () => {
       jots.push({ caret: 8, hostPath: "/old/jot.md" });
       await emit("jot-queued");
     });
+
     expect(getTabState().activeId).toBe(oldId);
+
     await waitFor(() => {
       expect(document.getSelection()?.anchorOffset).toBe(8);
     });
@@ -1283,14 +1310,17 @@ describe("global search delivery", () => {
         { outcome: "done", request: "r1" },
       ]);
     });
+
     expect(getTabState().tabs[0]).toMatchObject({
       kind: "note",
       openingNotesDir: "/old/nested",
       path: "plan.md",
     });
+
     await act(async () => {
       old.reject({ kind: "failed", message: "The notes folder changed." });
     });
+
     expect(
       await screen.findByText("Updated plan", { selector: "h1" })
     ).toBeVisible();

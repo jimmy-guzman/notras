@@ -293,6 +293,7 @@ async function mountConflict(
 
 describe(NoteSession, () => {
   let reads = 0;
+
   beforeEach(() => {
     reads = 0;
     localStorage.removeItem("recent-notes:/notes");
@@ -325,9 +326,12 @@ describe(NoteSession, () => {
     clearMocks();
   });
 
-  it.each(["move", "retitle"] as const)(
-    "should carry history when a %s finishes after its tab closes",
-    async (kind) => {
+  it.each([
+    { kind: "move", path: "folder/original.md" },
+    { kind: "retitle", path: "renamed.md" },
+  ] as const)(
+    "should carry history when a $kind finishes after its tab closes",
+    async ({ kind, path }) => {
       const started = Promise.withResolvers<null>();
       const held = Promise.withResolvers<unknown>();
       mockIPC(async (command) => {
@@ -386,7 +390,9 @@ describe(NoteSession, () => {
         </QueryClientProvider>
       );
       await editor(id);
+
       expect([...readVisits("/notes").keys()]).toStrictEqual(["original.md"]);
+
       rememberNote("/notes", "other.md");
       const { changePath } = sessionHandles(id);
 
@@ -423,17 +429,21 @@ describe(NoteSession, () => {
         );
         await changed;
       });
+
       expect(getTabState().tabs.some((entry) => entry.id === id)).toBeFalsy();
       expect([...readVisits("/notes").keys()]).toStrictEqual([
         "other.md",
-        kind === "move" ? "folder/original.md" : "renamed.md",
+        path,
       ]);
     }
   );
 
-  it.each(["retry", "refresh"])(
-    "should count a successful retry but not automatic recovery after a failed opening: %s",
-    async (recovery) => {
+  it.each([
+    { recovery: "retry", visits: ["read.md"] },
+    { recovery: "refresh", visits: [] },
+  ])(
+    "should count a successful retry but not automatic recovery after a failed opening: $recovery",
+    async ({ recovery, visits }) => {
       let readable = false;
       let attempts = 0;
       mockIPC((command) => {
@@ -486,7 +496,9 @@ describe(NoteSession, () => {
         </QueryClientProvider>
       );
       await screen.findByText("could not read this note");
+
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
+
       readable = true;
       await act(async () => {
         if (recovery === "retry") {
@@ -498,9 +510,9 @@ describe(NoteSession, () => {
         }
       });
       await editor(id);
-      expect([...readVisits("/notes").keys()]).toStrictEqual(
-        recovery === "retry" ? ["read.md"] : []
-      );
+
+      expect([...readVisits("/notes").keys()]).toStrictEqual(visits);
+
       rememberNote("/notes", "other.md");
       const before = attempts;
       act(() => {
@@ -509,9 +521,11 @@ describe(NoteSession, () => {
       await waitFor(() => {
         expect(attempts).toBeGreaterThan(before);
       });
-      expect([...readVisits("/notes").keys()]).toStrictEqual(
-        recovery === "retry" ? ["other.md", "read.md"] : ["other.md"]
-      );
+
+      expect([...readVisits("/notes").keys()]).toStrictEqual([
+        "other.md",
+        ...visits,
+      ]);
     }
   );
 
@@ -581,14 +595,19 @@ describe(NoteSession, () => {
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(writes).toHaveLength(1);
+
     act(() => {
       listed.resolve([]);
     });
+
     await expect(editor(tab.id)).resolves.toBe(liveEditor);
+
     act(() => {
       liveEditor.commands.undo();
     });
+
     expect(liveEditor.getText()).not.toContain("Typed");
   });
 
@@ -782,6 +801,7 @@ describe(NoteSession, () => {
         "clear_conflict:a.md",
       ]);
     });
+
     expect(screen.getByText("this note changed on disk")).toBeInTheDocument();
   });
 
@@ -1102,6 +1122,7 @@ describe(NoteSession, () => {
         { destination: "../docs/my%20spec.pdf", from: "projects/a.md" },
       ]);
     });
+
     expect(screen.queryByText("could not open file")).not.toBeInTheDocument();
   });
 
@@ -1158,6 +1179,7 @@ describe(NoteSession, () => {
       );
       liveEditor.commands.keyboardShortcut("Mod-Shift-o");
     });
+
     expect(await screen.findByText("could not open file")).toBeInTheDocument();
     expect(screen.getByText("No such file")).toBeInTheDocument();
   });
@@ -1218,6 +1240,7 @@ describe(NoteSession, () => {
         { destination: "./spec.pdf", document: path },
       ]);
     });
+
     expect(screen.queryByText("could not open file")).not.toBeInTheDocument();
   });
 
@@ -1288,6 +1311,7 @@ describe(NoteSession, () => {
         ["csv", "/notes/attachments/q3 sales.csv"],
       ]);
     });
+
     expect(getTabState().activeId).not.toBe(origin);
     expect(screen.queryByText("could not open file")).not.toBeInTheDocument();
   });
@@ -1362,6 +1386,7 @@ describe(NoteSession, () => {
         ["code", "/real/attachments/app config.json"],
       ]);
     });
+
     expect(resolved).toStrictEqual([
       { path: "/notes/attachments/app config.json" },
     ]);
@@ -1443,6 +1468,7 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(getTabState().tabs.map((entry) => entry.path)).toContain("p.md");
     });
+
     expect(screen.queryByText("could not open link")).not.toBeInTheDocument();
   });
 
@@ -1512,6 +1538,7 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(opened).toStrictEqual([{ path: "/real/build/app.wasm" }]);
     });
+
     expect(
       getTabState().tabs.map((entry) => [entry.kind, entry.path])
     ).toStrictEqual([["note", "projects/a.md"]]);
@@ -1634,6 +1661,7 @@ describe(NoteSession, () => {
         getTabState().tabs.map((entry) => [entry.kind, entry.path])
       ).toContainEqual(["csv", "/notes/q3.csv"]);
     });
+
     expect(resolved).toStrictEqual([{ path: "/notes/q3.csv" }]);
   });
 
@@ -1692,6 +1720,7 @@ describe(NoteSession, () => {
       );
       liveEditor.commands.keyboardShortcut("Mod-Shift-o");
     });
+
     expect(await screen.findByText("could not open file")).toBeInTheDocument();
     expect(screen.getByText(reason)).toBeInTheDocument();
     expect(
@@ -1823,6 +1852,7 @@ describe(NoteSession, () => {
         ["csv", "/Users/me/data.csv"],
       ]);
     });
+
     expect(resolved).toStrictEqual([
       { destination: "../data.csv", document: path },
     ]);
@@ -1892,6 +1922,7 @@ describe(NoteSession, () => {
         ["code", "/Users/me/src/cli.ts"],
       ]);
     });
+
     expect(resolved).toStrictEqual([
       { destination: "../src/cli.ts", document: path },
     ]);
@@ -1957,6 +1988,7 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(opened).toStrictEqual([{ path: "/Users/me/build/app.wasm" }]);
     });
+
     expect(
       getTabState().tabs.map((entry) => [entry.kind, entry.path])
     ).toStrictEqual([["external", path]]);
@@ -2027,6 +2059,7 @@ describe(NoteSession, () => {
         ["external", "/Users/me/other.md"],
       ]);
     });
+
     expect(getTabState().activeId).not.toBe(origin);
     expect(screen.queryByText("could not open note")).not.toBeInTheDocument();
     expect(resolved).toStrictEqual([
@@ -2082,6 +2115,7 @@ describe(NoteSession, () => {
         new ClipboardEvent("paste", { bubbles: true, clipboardData })
       );
     });
+
     expect(
       await screen.findByText("could not paste image")
     ).toBeInTheDocument();
@@ -2402,6 +2436,7 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(screen.getByText("first body")).toBeInTheDocument();
     });
+
     expect(screen.queryByText("title: Atlas")).toBeNull();
 
     disk.set("atlas.md", {
@@ -2880,6 +2915,7 @@ describe(NoteSession, () => {
         )
       ).toBeTruthy();
     });
+
     expect(
       screen.queryByText('No note is named "gone.png"')
     ).not.toBeInTheDocument();
@@ -3167,9 +3203,11 @@ describe(NoteSession, () => {
       </QueryClientProvider>
     );
     const liveEditor = await editor("t6");
+
     expect(screen.getByRole("img").getAttribute("src")).toBe(
       "external-image://localhost/?doc=%2FUsers%2Fme%2Fdocs%2Fnote.md&src=..%2Fmy+shot.png"
     );
+
     const sources: string[] = [];
     liveEditor.state.doc.descendants((node) => {
       if (node.type.name === "image") {
@@ -3178,6 +3216,7 @@ describe(NoteSession, () => {
 
       return true;
     });
+
     expect(sources).toStrictEqual(["../my%20shot.png"]);
   });
 
@@ -3255,6 +3294,7 @@ describe(NoteSession, () => {
           ?.path
       ).toBe("target.md");
     });
+
     expect(getTabState().tabs.map((entry) => entry.path)).toStrictEqual([
       "a.md",
       "target.md",
@@ -3315,13 +3355,16 @@ describe(NoteSession, () => {
       );
       liveEditor.commands.keyboardShortcut("Mod-Shift-o");
     });
+
     expect(
       screen.queryByText("No note is at target.md")
     ).not.toBeInTheDocument();
     expect(screen.queryByText("could not open note")).not.toBeInTheDocument();
+
     act(() => {
       listed.reject({ kind: "failed", message: "index unavailable" });
     });
+
     expect(await screen.findByText("could not open note")).toBeInTheDocument();
     expect(screen.getByText("index unavailable")).toBeInTheDocument();
     expect(
@@ -3331,15 +3374,15 @@ describe(NoteSession, () => {
   });
 
   it.each([
-    { change: "switching tabs", completion: "resolve" },
-    { change: "switching tabs", completion: "reject" },
-    { change: "switching away and back", completion: "resolve" },
-    { change: "switching away and back", completion: "reject" },
-    { change: "closing the session", completion: "resolve" },
-    { change: "closing the session", completion: "reject" },
+    { change: "switching tabs", completion: "resolve", open: ["chosen.md"] },
+    { change: "switching tabs", completion: "reject", open: ["chosen.md"] },
+    { change: "switching away and back", completion: "resolve", open: [] },
+    { change: "switching away and back", completion: "reject", open: [] },
+    { change: "closing the session", completion: "resolve", open: [] },
+    { change: "closing the session", completion: "reject", open: [] },
   ])(
     "should ignore a delayed link $completion after $change",
-    async ({ change, completion }) => {
+    async ({ change, completion, open }) => {
       const listed = Promise.withResolvers<unknown[]>();
       mockIPC(
         withDisk(async (command) => {
@@ -3436,29 +3479,38 @@ describe(NoteSession, () => {
           ]);
         }
       });
-      expect(getTabState().tabs.map((entry) => entry.path)).toStrictEqual(
-        change === "switching tabs" ? ["chosen.md"] : []
-      );
+
+      expect(getTabState().tabs.map((entry) => entry.path)).toStrictEqual(open);
       expect(screen.queryByText("lookup unavailable")).not.toBeInTheDocument();
     }
   );
 
   it.each([
-    { change: "closing a background tab", completion: "resolve" },
-    { change: "closing a background tab", completion: "reject" },
-    { change: "reordering tabs", completion: "resolve" },
-    { change: "reordering tabs", completion: "reject" },
     {
+      active: "target.md",
+      change: "closing a background tab",
+      completion: "resolve",
+    },
+    {
+      active: "a.md",
+      change: "closing a background tab",
+      completion: "reject",
+    },
+    { active: "target.md", change: "reordering tabs", completion: "resolve" },
+    { active: "a.md", change: "reordering tabs", completion: "reject" },
+    {
+      active: "target.md",
       change: "opening a tab while keeping the origin active",
       completion: "resolve",
     },
     {
+      active: "a.md",
       change: "opening a tab while keeping the origin active",
       completion: "reject",
     },
   ])(
     "should retain a pending link $completion after $change",
-    async ({ change, completion }) => {
+    async ({ active, change, completion }) => {
       openNote("background.md", true);
       const background = getTabState().activeId;
       openNote("a.md", true);
@@ -3554,7 +3606,7 @@ describe(NoteSession, () => {
           getTabState().tabs.find(
             (entry) => entry.id === getTabState().activeId
           )?.path
-        ).toBe(completion === "resolve" ? "target.md" : "a.md");
+        ).toBe(active);
       });
       await waitFor(() => {
         expect(screen.queryByText("lookup unavailable") !== null).toBe(
@@ -3706,7 +3758,9 @@ describe(NoteSession, () => {
       await act(async () => {
         await Promise.resolve();
       });
+
       expect(surface.state.doc.textContent).toContain("Weekend errands");
+
       act(() => {
         surface.commands.setTextSelection(surface.state.doc.content.size - 1);
         surface.commands.insertContent(" plus typing");
@@ -3724,14 +3778,18 @@ describe(NoteSession, () => {
         });
         await renaming;
       });
+
       await expect(editor()).resolves.toBe(surface);
       expect(surface.state.selection.from).toBe(selection);
       expect(surface.state.doc.textContent).toContain("plus typing");
+
       act(() => {
         surface.commands.undo();
       });
+
       expect(surface.state.doc.textContent).not.toContain("plus typing");
       expect(surface.state.doc.textContent).toContain("Weekend errands");
+
       act(() => {
         sessionHandles().setSource(!sourceMode);
       });
@@ -3739,21 +3797,27 @@ describe(NoteSession, () => {
       act(() => {
         other.commands.undo();
       });
+
       expect(other.state.doc.textContent).toContain("Errands");
       expect(other.state.doc.textContent).not.toContain("Weekend");
+
       await act(async () => {
         await expect(flushPendingWrites()).resolves.toBeTruthy();
       });
+
       expect(writes.at(-1)).toStrictEqual({
         content: "# Errands\n\nbody",
         expected: "r2",
         name: { kind: "filename", value: "a.md" },
         path: "weekend-errands-2.md",
       });
+
       act(() => {
         other.commands.redo();
       });
+
       expect(other.state.doc.textContent).toContain("Weekend errands");
+
       await act(async () => {
         await flushPendingWrites();
       });
@@ -3805,6 +3869,7 @@ describe(NoteSession, () => {
       await act(async () => {
         await flushPendingWrites();
       });
+
       expect(writes).toHaveLength(1);
       expect(writes[0]).toMatchObject({
         name: { kind: "content" },
@@ -3842,6 +3907,7 @@ describe(NoteSession, () => {
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(writes.at(-1)).toMatchObject({ name: { kind: "content" } });
   });
 
@@ -3884,13 +3950,16 @@ describe(NoteSession, () => {
       await act(async () => {
         await flushPendingWrites();
       });
+
       expect(writes).toMatchObject([{ name: null }]);
+
       act(() => {
         surface.commands.insertContentAt(5, "oat ");
       });
       await act(async () => {
         await flushPendingWrites();
       });
+
       expect(writes.at(-1)).toMatchObject({ name: { kind: "content" } });
     }
   );
@@ -3964,6 +4033,7 @@ describe(NoteSession, () => {
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(writes).toMatchObject([{ name: { kind: "content" }, path }]);
   });
 
@@ -4009,6 +4079,7 @@ describe(NoteSession, () => {
     await act(async () => {
       await expect(flushPendingWrites()).resolves.toBeTruthy();
     });
+
     expect(writes).toStrictEqual([
       {
         content: "---\ntags: [edited]\n---\nbody plus typing",
@@ -4017,12 +4088,14 @@ describe(NoteSession, () => {
         path: "a.md",
       },
     ]);
+
     act(() => {
       rich.commands.insertContent(" again");
     });
     await act(async () => {
       await expect(flushPendingWrites()).resolves.toBeTruthy();
     });
+
     expect(writes.at(-1)).toStrictEqual({
       content: "---\ntags: [edited]\n---\nbody plus typing again",
       expected: "r2",
@@ -4095,8 +4168,10 @@ describe(NoteSession, () => {
         kind: "committed",
         receipt: { path: tab.path, revision: "r2", updatedAt: 2, warnings: [] },
       });
+
       await expect(flushing).resolves.toBeTruthy();
     });
+
     expect(writes).toStrictEqual([
       {
         content: "---\ntags: [first]\n---\nbody",
@@ -4134,6 +4209,7 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(reads).toBe(2);
     });
+
     expect(panel()?.textContent).toContain("could not read this note");
   });
 
@@ -4180,17 +4256,22 @@ describe(NoteSession, () => {
       sessionHandles().setSource(true);
     });
     const remounted = await editor();
+
     expect(remounted.state.doc.textContent).toBe("_hello_");
+
     act(() => {
       remounted.commands.undo();
     });
+
     expect(remounted.state.doc.textContent).toBe("*hello*");
+
     act(() => {
       remounted.commands.redo();
     });
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(writes.at(-1)).toBe("_hello_");
   });
 
@@ -4221,23 +4302,30 @@ describe(NoteSession, () => {
     act(() => {
       liveEditor.commands.insertContent("B");
     });
+
     expect(liveEditor.state.doc.textContent).toBe("oneAtwoB");
+
     act(() => {
       liveEditor.commands.undo();
     });
+
     expect(liveEditor.state.doc.textContent).toBe("oneAtwo");
     expect(liveEditor.state.selection.from).toBe(endOfTwo());
+
     act(() => {
       liveEditor.commands.setTextSelection(1);
     });
     act(() => {
       liveEditor.commands.redo();
     });
+
     expect(liveEditor.state.doc.textContent).toBe("oneAtwoB");
     expect(liveEditor.state.selection.from).toBe(endOfTwo());
+
     act(() => {
       liveEditor.commands.undo();
     });
+
     expect(liveEditor.state.doc.textContent).toBe("oneAtwo");
     expect(liveEditor.state.selection.from).toBe(1);
   });
@@ -4260,10 +4348,12 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(liveEditor.getText()).toContain("Chores");
     });
+
     expect(liveEditor.getText()).toContain("bodyTyped");
     expect(
       screen.queryByText("this note changed on disk")
     ).not.toBeInTheDocument();
+
     client.clear();
   });
 
@@ -4285,8 +4375,10 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(screen.getByText("this note changed on disk")).toBeInTheDocument();
     });
+
     expect(liveEditor.getText()).toContain("bodyTyped");
     expect(liveEditor.getText()).not.toContain("on disk");
+
     client.clear();
   });
 
@@ -4322,20 +4414,25 @@ describe(NoteSession, () => {
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(
       screen.getByText("this note could not be saved")
     ).toBeInTheDocument();
     expect(screen.getByText("Permission denied")).toBeInTheDocument();
+
     denied = false;
     act(() => {
       typeAtEnd(liveEditor, "more ");
     });
+
     expect(
       screen.getByText("this note could not be saved")
     ).toBeInTheDocument();
+
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(
       screen.queryByText("this note could not be saved")
     ).not.toBeInTheDocument();
@@ -4374,9 +4471,11 @@ describe(NoteSession, () => {
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(
       screen.getByText("this note could not be saved")
     ).toBeInTheDocument();
+
     denied = false;
     await user.click(screen.getByRole("button", { name: "retry" }));
     await waitFor(() => {
@@ -4428,7 +4527,9 @@ describe(NoteSession, () => {
     );
 
     expect(review()).toHaveAttribute("inert");
+
     await user.click(screen.getByRole("button", { name: "review" }));
+
     expect(review()).not.toHaveAttribute("inert");
     expect(
       panel()?.querySelector(".ProseMirror")?.closest("[inert]")
@@ -4441,12 +4542,15 @@ describe(NoteSession, () => {
     expect(
       screen.getByRole("textbox", { name: "result for place 1" })
     ).toHaveFocus();
+
     await user.keyboard("{Escape}");
+
     expect(review()).toHaveAttribute("inert");
     expect(
       panel()?.querySelector(".ProseMirror")?.closest("[inert]")
     ).toBeNull();
     expect(screen.getByRole("button", { name: "review" })).toHaveFocus();
+
     client.clear();
   });
 
@@ -4465,11 +4569,13 @@ describe(NoteSession, () => {
     );
     await user.click(screen.getByRole("button", { name: "back" }));
     await user.click(screen.getByRole("button", { name: "review" }));
+
     expect(
       screen.getByRole("textbox", { name: "result for place 1" })
     ).toHaveValue("body, both");
     expect(screen.getByText("Every place has a result")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "resolve" })).toBeEnabled();
+
     client.clear();
   });
 
@@ -4477,17 +4583,23 @@ describe(NoteSession, () => {
     const user = userEvent.setup();
     const { client } = await mountConflict("# Errands\n\nbody", "# Errands\n");
     await user.click(screen.getByRole("button", { name: "review" }));
+
     expect(screen.getByText("nothing")).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "use this, mine" }));
     const result = screen.getByRole("textbox", { name: "result for place 1" });
+
     expect(result).toHaveValue("bodyTyped ");
     expect(result).toHaveFocus();
+
     await user.click(
       screen.getByRole("button", { name: "use this, the version on disk" })
     );
+
     expect(result).toHaveValue("");
     expect(screen.getByText("Every place has a result")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "resolve" })).toBeEnabled();
+
     client.clear();
   });
 
@@ -4500,7 +4612,9 @@ describe(NoteSession, () => {
     );
 
     await user.click(screen.getByRole("button", { name: "review" }));
+
     expect(review()).not.toHaveAttribute("inert");
+
     disk.set(tab.path, {
       content: "# Chores\n\nbody",
       revision: "r2",
@@ -4523,7 +4637,9 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(screen.getByText("this note changed on disk")).toBeInTheDocument();
     });
+
     expect(review()).toHaveAttribute("inert");
+
     client.clear();
   });
 
@@ -4539,12 +4655,15 @@ describe(NoteSession, () => {
     await user.click(
       screen.getByRole("button", { name: "10 unchanged lines" })
     );
+
     expect(screen.getByText(UNFOLDED_CONTEXT)).toBeInTheDocument();
+
     client.clear();
     cleanup();
 
     const heading = await mountConflict("# Errands", "# Chores");
     await user.click(screen.getByRole("button", { name: "review" }));
+
     expect(screen.getByText("# Chores")).toHaveAttribute("data-heading", "1");
     expect(screen.getByText("# ErrandsTyped")).toHaveAttribute(
       "data-heading",
@@ -4553,6 +4672,7 @@ describe(NoteSession, () => {
     expect(
       screen.getByRole("textbox", { name: "result for place 1" })
     ).toHaveAttribute("data-heading", "1");
+
     heading.client.clear();
   });
 
@@ -4591,20 +4711,24 @@ describe(NoteSession, () => {
       "body, both"
     );
     await user.keyboard("{Control>}{Enter}{/Control}");
+
     expect(review()).not.toBeInTheDocument();
     expect(
       screen.queryByText("this note changed on disk")
     ).not.toBeInTheDocument();
     expect(liveEditor.getText()).toContain("body, both");
     expect(liveEditor.getText()).not.toContain("on disk");
+
     await act(async () => {
       await flushPendingWrites();
     });
+
     expect(writes).toStrictEqual([
       expect.objectContaining({ content: "# Errands\n\nbody, both" }),
     ]);
     expect(calls.filter((call) => call === "clear_conflict")).toHaveLength(1);
     expect(liveEditor.isFocused).toBeTruthy();
+
     client.clear();
   });
 
@@ -4660,7 +4784,9 @@ describe(NoteSession, () => {
       )
     );
     const liveEditor = await editor(tab.id);
+
     expect(liveEditor.getText()).toContain("body, mine");
+
     await waitFor(() => {
       expect(screen.getByText("this note changed on disk")).toBeInTheDocument();
     });
@@ -4701,6 +4827,7 @@ describe(NoteSession, () => {
       </QueryClientProvider>
     );
     const opened = await editor(id);
+
     expect(opened.getText()).toContain("body, on disk");
 
     act(() => {
@@ -4722,8 +4849,11 @@ describe(NoteSession, () => {
     });
 
     expect(getTabState().activeId).toBe(id);
+
     const reopened = await editor(id);
+
     expect(reopened.getText()).toContain("body, mine");
+
     await waitFor(() => {
       expect(screen.getByText("this note changed on disk")).toBeInTheDocument();
     });
@@ -4795,7 +4925,9 @@ describe(NoteSession, () => {
     await act(async () => {
       expect(await flushPendingWrites()).toBeTruthy();
     });
+
     expect(writes).toMatchObject([{ content: "# Updated title\n\nmy body" }]);
+
     client.clear();
   });
 
@@ -4840,7 +4972,9 @@ describe(NoteSession, () => {
     await act(async () => {
       await asked.promise;
     });
+
     expect(panel(tab.id)).toBeNull();
+
     client.clear();
   });
 
@@ -4930,10 +5064,12 @@ describe(NoteSession, () => {
       </QueryClientProvider>
     );
     const surface = await editor(reopened);
+
     expect(surface.getText()).toContain("body, both");
     expect(
       screen.queryByText("this note changed on disk")
     ).not.toBeInTheDocument();
+
     client.clear();
   });
 
@@ -4986,8 +5122,10 @@ describe(NoteSession, () => {
     const liveEditor = await editor(tab.id);
     view.rerender(session("errands.md"));
     await Promise.resolve();
+
     expect(panel(tab.id)).not.toBeNull();
     await expect(editor(tab.id)).resolves.toBe(liveEditor);
+
     client.clear();
   });
 
@@ -5047,7 +5185,9 @@ describe(NoteSession, () => {
     await waitFor(() => {
       expect(diskReads.slice(beforeInto)).toStrictEqual([tab.path]);
     });
+
     expect(disk.has(tab.path)).toBeFalsy();
+
     await act(async () => {
       moved.resolve(null);
       await intoFolder;
@@ -5154,6 +5294,7 @@ describe(NoteSession, () => {
       });
 
       const surface = await editor(id);
+
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
 
       act(() => {
@@ -5168,16 +5309,21 @@ describe(NoteSession, () => {
       });
 
       expect([...readVisits("/notes").keys()]).toStrictEqual(["hello.md"]);
+
       rememberNote("/notes", "other.md");
+
       expect(creates).toStrictEqual([
         { options: { content: "# Hello", name: null } },
       ]);
+
       await waitFor(() => {
         expect(
           getTabState().tabs.find((entry) => entry.id === id)
         ).toMatchObject({ kind: "note", path: "hello.md" });
       });
+
       await expect(editor(id)).resolves.toBe(surface);
+
       await waitFor(() => {
         expect(sessionHandles(id).changePath).toBeDefined();
       });
@@ -5265,6 +5411,7 @@ describe(NoteSession, () => {
       });
 
       expect(saves).toHaveLength(1);
+
       const [save] = saves;
 
       if (!savesContent(save)) {

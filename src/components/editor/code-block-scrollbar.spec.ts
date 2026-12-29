@@ -61,6 +61,7 @@ describe("code block scrollbar", () => {
     pre.dispatchEvent(new Event("scroll"));
 
     expect(bar).toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -71,6 +72,7 @@ describe("code block scrollbar", () => {
     pre.dispatchEvent(new Event("scroll"));
 
     expect(bar).not.toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -78,6 +80,7 @@ describe("code block scrollbar", () => {
     const { bar, editor } = mountWideCode();
 
     expect(bar).toHaveAttribute("aria-hidden", "true");
+
     editor.destroy();
   });
 
@@ -85,6 +88,7 @@ describe("code block scrollbar", () => {
     const { editor, thumb } = mountWideCode();
 
     expect(thumb.style.visibility).toBe("");
+
     editor.destroy();
   });
 
@@ -106,6 +110,7 @@ describe("code block scrollbar", () => {
     vi.advanceTimersByTime(1);
 
     expect(bar).not.toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -118,6 +123,7 @@ describe("code block scrollbar", () => {
     pre.dispatchEvent(new Event("scroll"));
 
     expect(bar).not.toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -132,6 +138,7 @@ describe("code block scrollbar", () => {
     pre.dispatchEvent(new Event("scroll"));
 
     expect(bar).not.toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -147,6 +154,7 @@ describe("code block scrollbar", () => {
     ]);
 
     expect(pre.scrollLeft).toBe(60);
+
     editor.destroy();
   });
 
@@ -170,6 +178,7 @@ describe("code block scrollbar", () => {
     );
 
     expect(pre.scrollLeft).toBe(0);
+
     editor.destroy();
   });
 
@@ -179,6 +188,7 @@ describe("code block scrollbar", () => {
     bar.dispatchEvent(new WheelEvent("wheel", { deltaX: 40 }));
 
     expect(pre.scrollLeft).toBe(40);
+
     editor.destroy();
   });
 });

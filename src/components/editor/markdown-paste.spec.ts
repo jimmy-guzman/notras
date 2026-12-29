@@ -40,6 +40,7 @@ describe("markdown paste", () => {
     editor.view.dom.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData })
     );
+
     expect(serializeMarkdown(editor)).toContain("- [x] *done*");
     expect(serializeMarkdown(editor)).toContain("\n  - child");
     expect(editor.state.doc.firstChild?.childCount).toBe(2);
@@ -59,6 +60,7 @@ describe("markdown paste", () => {
     editor.view.dom.dispatchEvent(
       new ClipboardEvent("paste", { clipboardData })
     );
+
     expect(serializeMarkdown(editor).trimEnd()).toBe("- [ ] **task** body");
   });
 
@@ -86,6 +88,7 @@ describe("markdown paste", () => {
       editor.view.dom.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData })
       );
+
       expect(serializeMarkdown(editor).trimEnd()).toBe(expected);
     }
   );
@@ -132,6 +135,7 @@ describe("markdown paste", () => {
       editor.view.dom.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData })
       );
+
       expect(
         [...editor.view.dom.querySelectorAll("a")].map((anchor) =>
           anchor.getAttribute("href")
@@ -163,6 +167,7 @@ describe("markdown paste", () => {
       );
       await pasteSettled(target);
     });
+
     expect(serializeMarkdown(editor)).toContain("| [One](#one) |");
     expect(serializeMarkdown(editor).trimEnd()).toMatch(
       /## One\n\n- \[x\] Done$/u
@@ -196,6 +201,7 @@ describe("markdown paste", () => {
       editor.view.dom.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData })
       );
+
       expect(serializeMarkdown(editor).trimEnd()).toBe(markdown);
       expect(editor.commands.undo()).toBeTruthy();
       expect(editor.getJSON()).toEqual(before);
@@ -221,6 +227,7 @@ describe("markdown paste", () => {
         new ClipboardEvent("paste", { clipboardData })
       );
       await pasteSettled(editor);
+
       expect(serializeMarkdown(editor).trimEnd()).toBe(
         "[one](#first) [two](#first-1) [elsewhere](https://source.test/page#missing)\n\n## First\n\n## First"
       );
@@ -1258,52 +1265,73 @@ describe("markdown paste", () => {
     });
 
     it.each([
-      ["backtick fences", "```python\n# comment\nprint(1)\n```", "", ""],
-      ["tilde fences", "~~~python\n# comment\nprint(1)\n~~~", "", ""],
-      [
-        "tilde fences without markdown punctuation",
-        "~~~python\nprint(1)\n~~~",
-        "",
-        "",
-      ],
-      ["VS Code metadata", "# comment\nprint(1)", "", '{"mode":"python"}'],
-      [
-        "HTML code",
-        "# comment\nprint(1)",
-        '<pre><code class="language-python"># comment\nprint(1)</code></pre>',
-        "",
-      ],
-    ])("should preserve %s as a code block", (_name, text, html, metadata) => {
-      editor = new Editor({
-        content: "",
-        extensions: createEditorExtensions({}),
-      });
-      const clipboardData = new DataTransfer();
+      {
+        code: "# comment\nprint(1)",
+        html: "",
+        metadata: "",
+        name: "backtick fences",
+        text: "```python\n# comment\nprint(1)\n```",
+      },
+      {
+        code: "# comment\nprint(1)",
+        html: "",
+        metadata: "",
+        name: "tilde fences",
+        text: "~~~python\n# comment\nprint(1)\n~~~",
+      },
+      {
+        code: "print(1)",
+        html: "",
+        metadata: "",
+        name: "tilde fences without markdown punctuation",
+        text: "~~~python\nprint(1)\n~~~",
+      },
+      {
+        code: "# comment\nprint(1)",
+        html: "",
+        metadata: '{"mode":"python"}',
+        name: "VS Code metadata",
+        text: "# comment\nprint(1)",
+      },
+      {
+        code: "# comment\nprint(1)",
+        html: '<pre><code class="language-python"># comment\nprint(1)</code></pre>',
+        metadata: "",
+        name: "HTML code",
+        text: "# comment\nprint(1)",
+      },
+    ])(
+      "should preserve $name as a code block",
+      ({ code, html, metadata, text }) => {
+        editor = new Editor({
+          content: "",
+          extensions: createEditorExtensions({}),
+        });
+        const clipboardData = new DataTransfer();
 
-      clipboardData.setData("text/plain", text);
-      clipboardData.setData("text/html", html);
-      clipboardData.setData("vscode-editor-data", metadata);
-      editor.view.dom.dispatchEvent(
-        new ClipboardEvent("paste", {
-          bubbles: true,
-          cancelable: true,
-          clipboardData,
-        })
-      );
+        clipboardData.setData("text/plain", text);
+        clipboardData.setData("text/html", html);
+        clipboardData.setData("vscode-editor-data", metadata);
+        editor.view.dom.dispatchEvent(
+          new ClipboardEvent("paste", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData,
+          })
+        );
 
-      expect(editor.getJSON().content?.[0]).toEqual({
-        attrs: { language: "python" },
-        content: [
-          {
-            text: text.includes("# comment")
-              ? "# comment\nprint(1)"
-              : "print(1)",
-            type: "text",
-          },
-        ],
-        type: "codeBlock",
-      });
-    });
+        expect(editor.getJSON().content?.[0]).toEqual({
+          attrs: { language: "python" },
+          content: [
+            {
+              text: code,
+              type: "text",
+            },
+          ],
+          type: "codeBlock",
+        });
+      }
+    );
 
     it("should keep surrounding HTML prose beside its code block", () => {
       editor = new Editor({

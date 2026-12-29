@@ -58,6 +58,7 @@ describe("table scrollbar", () => {
     });
 
     expect(scrollbarOf(editor)).toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 
@@ -70,6 +71,7 @@ describe("table scrollbar", () => {
     });
 
     expect(scrollbarOf(editor)).not.toHaveAttribute("data-scrolling");
+
     editor.destroy();
   });
 });
