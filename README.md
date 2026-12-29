@@ -25,6 +25,7 @@
 - **Tabs like a browser**: undo per tab, `⌘⇧T` reopens a closed one, `⌘1` to `⌘9` jump, and the open set comes back on relaunch.
 - **Tags in the file**: a frontmatter `tags:` list rather than a database. `⌘⇧Y` edits them, `#tag` filters search, and the sidebar lists them.
 - **Links you can query**: `[[wikilinks]]` with autocomplete and aliases, the notes that link to or mention this one and the ones it links to in the note panel, and search filters for tags, folders, links and mentions.
+- **Search from the terminal**: `notras search`, `links` and `graph` answer from your files, for you or an agent, with the app open or closed. See [Command line](#command-line).
 - **WYSIWYG markdown**: `⌘E` for the source, a `/` menu, blocks you drag or move with `⌥↑` and `⌥↓`, and autosave.
 
 The note browser, with a mode each for folders, tags, history and pinned notes.
@@ -143,6 +144,38 @@ Change a main window shortcut, quick capture or search notes under shortcuts in 
 - The palette and tab shortcuts do not reach the capture window. `esc`, `⌘⏎`, `⌘O`, `⌘⇧⌫`, `⌘F` and the editor's own keys do. Closing the capture window or quitting saves the jot, the same as `esc`.
 
 </details>
+
+## Command line
+
+The `notras` command reads the folder the app uses and writes nothing. The app does not have to be running.
+
+```bash
+notras search tauri -plugin              # notes with tauri, without plugin
+notras search --tag work --since 7d      # tagged work, changed this week
+notras links "Pour over"                 # what links to a note or mentions it, and what it links to
+notras graph --broken                    # links to notes that do not exist
+```
+
+- Words must all match, each from its start, so `tea` finds `team`.
+- `OR` in capitals finds either side: `coffee OR tea`.
+- Quotes find an exact phrase of whole words. The shell removes one pair, so wrap them: `'"pour over"'`.
+- `-word` leaves out every note that has the word, wherever it stands in the search.
+- `--json` prints JSON, and `--notes` reads another folder. `notras search --help` lists every filter.
+
+The app's search reads words, `OR`, quotes and `-word` the same way.
+
+To tell an agent about it, paste this into its `AGENTS.md`:
+
+```md
+`notras` searches my notes and shows how they connect. Run `notras --help` first.
+```
+
+Homebrew puts `notras` on your PATH. If the app updated itself from a version without the command, run `brew reinstall --cask notras` once. The other installers name it `notras-cli`, since `notras` is the app there:
+
+- **`.dmg`**: it is at `/Applications/notras.app/Contents/MacOS/notras-cli`.
+- **`.deb` and `.rpm`**: it is on your PATH.
+- **`.msi` and `.exe`**: it is in the folder notras was installed to, which is not on your PATH.
+- **`.AppImage`**: it is inside the image, which cannot run it directly.
 
 ## Your folder
 

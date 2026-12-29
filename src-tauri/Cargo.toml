@@ -9,6 +9,8 @@ description = "Write another note."
 authors = ["jimmy-guzman"]
 license = "MIT"
 edition = "2021"
+# `notras-cli` is a second program, and `tauri dev` has to know which is the app.
+default-run = "notras"
 
 [lib]
 name = "notras_lib"
@@ -22,6 +24,16 @@ smoke = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 
 [dependencies]
 arboard = { version = "3.6", default-features = false }
+clap = { version = "4.6", default-features = false, features = [
+  "derive",
+  "error-context",
+  "help",
+  "std",
+  "string",
+  "suggestions",
+  "usage",
+] }
+dirs = "7"
 log.workspace = true
 notify = "9"
 notify-debouncer-full = "0.8"

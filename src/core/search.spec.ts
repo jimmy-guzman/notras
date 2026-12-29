@@ -142,6 +142,21 @@ describe("palette search", () => {
   });
 });
 
+describe("search text", () => {
+  it.each([
+    "coffee OR tea",
+    '"command line" -draft',
+    '-"command line"',
+    '"command li',
+  ])("should pass %s through as typed", (text) => {
+    expect(parseSearch(text)).toStrictEqual({
+      filters: [],
+      incomplete: false,
+      query: text,
+    });
+  });
+});
+
 describe("relationship and destination filters", () => {
   it("should preserve quoted phrases and canonical note paths", () => {
     expect(

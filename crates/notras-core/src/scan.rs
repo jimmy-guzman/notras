@@ -99,9 +99,12 @@ impl Scan {
     }
 
     fn unreadable(&mut self, relative: &str, error: io::Error) {
-        log::warn!("could not list {relative}: {error}");
+        let path = self.root.join(relative).display().to_string();
+        log::warn!("could not list {path}: {error}");
         self.shadowed.push(join(relative, ""));
-        self.report.failures.push(error.into());
+        self.report
+            .failures
+            .push(IndexError::Unreadable { path, error });
     }
 
     fn list(&mut self, dir: Dir, relative: String) {
@@ -120,8 +123,11 @@ impl Scan {
             Ok(true) => self.report.changed.push(path.to_owned()),
             Ok(false) => {}
             Err(IndexError::Io(error)) => {
+                let path = self.root.join(path).display().to_string();
                 log::warn!("could not read {path}: {error}");
-                self.report.failures.push(error.into());
+                self.report
+                    .failures
+                    .push(IndexError::Unreadable { path, error });
             }
             Err(error) => return Err(error),
         }
@@ -360,6 +366,46 @@ mod tests {
         assert_eq!(
             library.read_view().unwrap().list_folders().unwrap(),
             ["images", "projects", "projects/empty"]
+        );
+    }
+
+    #[test]
+    fn should_name_the_note_a_scan_could_not_read() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::create_dir(directory.path().join("work")).unwrap();
+        fs::write(directory.path().join("work/broken.md"), [0xff]).unwrap();
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+        let mut scan = library.begin_scan(false);
+        while !library.advance_scan(&mut scan).unwrap() {}
+
+        let broken = library.directory().join("work").join("broken.md");
+        assert_eq!(
+            library.finish_scan(scan).unwrap_err().message,
+            format!("This file is not UTF-8 text: {}", broken.display())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_name_the_folder_a_scan_could_not_list() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let directory = tempfile::tempdir().unwrap();
+        let locked = directory.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+        let mut scan = library.begin_scan(false);
+        while !library.advance_scan(&mut scan).unwrap() {}
+        let failure = library.finish_scan(scan).unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(
+            failure.message,
+            format!(
+                "Permission denied: {}",
+                library.directory().join("locked").display()
+            )
         );
     }
 

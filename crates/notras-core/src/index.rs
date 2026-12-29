@@ -20,6 +20,9 @@ use crate::{
 pub enum IndexError {
     #[error(transparent)]
     Io(#[from] io::Error),
+    /// A note or folder a scan could not read, by its path.
+    #[error("{path}: {error}")]
+    Unreadable { path: String, error: io::Error },
     #[error(transparent)]
     Db(#[from] rusqlite::Error),
     #[error(transparent)]
@@ -63,7 +66,7 @@ pub fn open(index_dir: &Path) -> Result<Connection, IndexError> {
 
 /// Bump when a row's derivation changes. The mtime skip would otherwise leave
 /// every unedited note on the old derivation until someone ran "reindex".
-pub(crate) const SCHEMA_VERSION: i64 = 27;
+pub(crate) const SCHEMA_VERSION: i64 = 28;
 
 /// The derived, disposable search index. Files are the source of truth; this
 /// database can be deleted at any time and rebuilt from the notes directory.
@@ -100,7 +103,9 @@ pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
            folder TEXT NOT NULL DEFAULT '',
            pinned INTEGER NOT NULL DEFAULT 0,
            created_at INTEGER NOT NULL,
-           updated_at INTEGER NOT NULL
+           updated_at INTEGER NOT NULL,
+           -- The lines of frontmatter, which turn a line of the body into a line of the file.
+           lines_above_body INTEGER NOT NULL DEFAULT 0
          );
          CREATE TABLE IF NOT EXISTS folder (
            path TEXT PRIMARY KEY
@@ -359,13 +364,14 @@ pub(crate) fn index_note(
     let tx = conn.unchecked_transaction()?;
 
     tx.execute(
-        "INSERT INTO note (path, title, folder, pinned, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO note (path, title, folder, pinned, created_at, updated_at, lines_above_body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT(path) DO UPDATE SET
            title = excluded.title,
            folder = excluded.folder,
            pinned = excluded.pinned,
-           updated_at = excluded.updated_at",
+           updated_at = excluded.updated_at,
+           lines_above_body = excluded.lines_above_body",
         rusqlite::params![
             rel_path,
             title,
@@ -373,6 +379,7 @@ pub(crate) fn index_note(
             parsed.frontmatter.pinned,
             created_at,
             updated_at,
+            body_line_offset,
         ],
     )?;
 

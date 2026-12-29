@@ -33,7 +33,10 @@ pub use application::{
 };
 pub use conflicts::{clear_conflict, read_conflict, stash_conflict, ConflictStash};
 pub use images::{ImageList, ImageWalk};
-pub use queries::{CountedTag, NoteFilters, NoteMeta, NoteSearch, ReadView, SearchFilter};
+pub use queries::{
+    has_search_words, CountedTag, Found, FoundLine, FoundNote, LibrarySearch, NoteFilters,
+    NoteMeta, NoteSearch, ReadView, SearchFilter,
+};
 pub use relationships::{Connection, ConnectionKind, ConnectionLine, MissingNote, NoteGraph};
 pub use scan::Scan;
 #[cfg(feature = "bindings")]
