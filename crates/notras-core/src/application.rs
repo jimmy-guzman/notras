@@ -870,7 +870,7 @@ fn external_target(document: &Path, destination: &str) -> Result<PathBuf, Comman
     {
         return Err("The destination names an absolute path".into());
     }
-    Ok(fs::canonicalize(parent.join(target))?)
+    Ok(dunce::canonicalize(parent.join(target))?)
 }
 
 /// The image a decoded relative source names from an external document.
@@ -933,7 +933,7 @@ pub fn csv_file(path: &Path) -> Result<PathBuf, CommandError> {
     if !metadata.is_file() {
         return Err("That path is not a file".into());
     }
-    Ok(fs::canonicalize(path)?)
+    Ok(dunce::canonicalize(path)?)
 }
 
 /// How many body rows one page holds when the webview asks for rows.
@@ -1135,7 +1135,7 @@ pub fn code_file(path: &Path) -> Result<PathBuf, CommandError> {
     if !metadata.is_file() {
         return Err("That path is not a file".into());
     }
-    Ok(fs::canonicalize(path)?)
+    Ok(dunce::canonicalize(path)?)
 }
 
 /// The most bytes a code file is shown whole at. The webview holds the whole
@@ -1261,7 +1261,7 @@ pub struct PendingOpen {
 }
 
 pub(crate) fn classify_open(notes_dir: &Path, path: String) -> PendingOpen {
-    let host = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
+    let host = dunce::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
     // The canonical spelling, as a note's link and the watcher use, so one file
     // keeps one tab.
     if !index::is_note_file(&host) {
@@ -1304,7 +1304,7 @@ pub(crate) fn link_target(notes_dir: &Path, path: &Path) -> Result<LinkTarget, C
     if !path.is_absolute() {
         return Err("The path is not absolute".into());
     }
-    let host = fs::canonicalize(path)?;
+    let host = dunce::canonicalize(path)?;
     let metadata = fs::metadata(&host)?;
     if metadata.is_dir() {
         return Err("That path is a folder".into());
@@ -1524,7 +1524,7 @@ impl Library {
         if runs_on_open(&located.name, &metadata) {
             return Err("That file is a program".into());
         }
-        Ok(self.notes_dir.join(path))
+        Ok(dunce::canonicalize(self.notes_dir.join(path))?)
     }
 
     pub fn attach_image(&self, base64_data: &str) -> Result<String, CommandError> {
@@ -2955,13 +2955,14 @@ mod tests {
     #[test]
     fn should_resolve_a_linked_file_against_the_note() {
         let (directory, library) = library_with_linked_files();
-        let root = fs::canonicalize(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
 
         assert_eq!(
             library
                 .linked_file_path("projects/a.md", "../docs/my%20spec.pdf")
-                .unwrap(),
-            root.join("docs/my spec.pdf")
+                .unwrap()
+                .into_os_string(),
+            root.join("docs").join("my spec.pdf").into_os_string()
         );
         assert_eq!(
             library
@@ -2969,6 +2970,22 @@ mod tests {
                 .unwrap(),
             root.join("docs/my spec.pdf")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_keep_the_verbatim_prefix_on_a_linked_file_past_the_path_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = ["a".repeat(100), "b".repeat(100), "c".repeat(100)].join("/");
+        fs::create_dir_all(directory.path().join(&folder)).unwrap();
+        fs::write(directory.path().join(&folder).join("spec.pdf"), "pdf").unwrap();
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+
+        let opened = library
+            .linked_file_path("a.md", &format!("{folder}/spec.pdf"))
+            .unwrap();
+
+        assert!(opened.to_str().unwrap().starts_with(r"\\?\"));
     }
 
     #[test]
@@ -2979,7 +2996,7 @@ mod tests {
             library
                 .linked_file_path("projects/a.md", "../attachments/draft%20%232.pdf")
                 .unwrap(),
-            fs::canonicalize(directory.path())
+            dunce::canonicalize(directory.path())
                 .unwrap()
                 .join("attachments/draft #2.pdf")
         );
@@ -3093,7 +3110,7 @@ mod tests {
     #[test]
     fn should_classify_a_csv_by_the_path_a_note_link_would_build() {
         let directory = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
         let notes = root.join("notes");
         let link = root.join("link");
         fs::create_dir_all(notes.join("attachments")).unwrap();
@@ -3123,7 +3140,7 @@ mod tests {
     #[test]
     fn should_open_a_link_through_a_symlink_as_the_tab_open_with_gives_its_target() {
         let directory = tempfile::tempdir().unwrap();
-        let notes = fs::canonicalize(directory.path()).unwrap();
+        let notes = dunce::canonicalize(directory.path()).unwrap();
         fs::create_dir(notes.join("real")).unwrap();
         fs::write(notes.join("real/config.json"), "{}").unwrap();
         fs::write(notes.join("real/q3.dat"), "a,b").unwrap();
@@ -3155,7 +3172,7 @@ mod tests {
     #[test]
     fn should_send_code_notras_cannot_show_to_the_system_app() {
         let directory = tempfile::tempdir().unwrap();
-        let notes = fs::canonicalize(directory.path()).unwrap();
+        let notes = dunce::canonicalize(directory.path()).unwrap();
         fs::write(notes.join("app.wasm"), b"\0asm\x01\0\0\0").unwrap();
         fs::write(notes.join("bundle.js"), vec![b' '; CODE_LIMIT as usize + 1]).unwrap();
         fs::write(notes.join("latin1.txt"), b"caf\xE9").unwrap();
@@ -3181,7 +3198,7 @@ mod tests {
     #[test]
     fn should_send_code_notras_cannot_show_to_the_system_app_by_its_resolved_path() {
         let directory = tempfile::tempdir().unwrap();
-        let notes = fs::canonicalize(directory.path()).unwrap();
+        let notes = dunce::canonicalize(directory.path()).unwrap();
         let vendor = notes.join("vendor-real");
         fs::create_dir(&vendor).unwrap();
         fs::write(vendor.join("app.wasm"), b"\0asm\x01\0\0\0").unwrap();
@@ -3198,22 +3215,34 @@ mod tests {
     #[test]
     fn should_open_a_tab_for_text_at_the_size_limit_and_for_any_csv() {
         let directory = tempfile::tempdir().unwrap();
-        let notes = fs::canonicalize(directory.path()).unwrap();
+        let notes = dunce::canonicalize(directory.path()).unwrap();
         fs::write(notes.join("full.js"), vec![b' '; CODE_LIMIT as usize]).unwrap();
         fs::write(notes.join("data.csv"), b"\xE9,b").unwrap();
-        let kind = |name: &str| match link_target(&notes, &notes.join(name)).unwrap() {
-            LinkTarget::Tab { open } => Some(open.kind),
+        let open = |name: &str| match link_target(&notes, &notes.join(name)).unwrap() {
+            LinkTarget::Tab { open } => Some(open),
             LinkTarget::App { .. } => None,
         };
 
-        assert_eq!(kind("full.js"), Some(OpenKind::Code));
-        assert_eq!(kind("data.csv"), Some(OpenKind::Csv));
+        assert_eq!(
+            open("full.js"),
+            Some(PendingOpen {
+                kind: OpenKind::Code,
+                path: notes.join("full.js").to_string_lossy().into_owned(),
+            })
+        );
+        assert_eq!(
+            open("data.csv"),
+            Some(PendingOpen {
+                kind: OpenKind::Csv,
+                path: notes.join("data.csv").to_string_lossy().into_owned(),
+            })
+        );
     }
 
     #[test]
     fn should_refuse_a_link_to_a_folder_or_a_relative_path() {
         let directory = tempfile::tempdir().unwrap();
-        let notes = fs::canonicalize(directory.path()).unwrap();
+        let notes = dunce::canonicalize(directory.path()).unwrap();
         fs::create_dir(notes.join("folder.json")).unwrap();
 
         let folder = link_target(&notes, &notes.join("folder.json")).unwrap_err();
@@ -3543,7 +3572,7 @@ mod tests {
     fn should_resolve_an_external_image_against_its_document() {
         let directory = external_document();
         let document = directory.path().join("docs/note.md");
-        let root = fs::canonicalize(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
 
         for (src, expected) in [
             ("my shot.png", "docs/my shot.png"),
@@ -3573,7 +3602,7 @@ mod tests {
 
         assert_eq!(
             external_image(&directory.path().join("docs/note.md"), "link.png").unwrap(),
-            fs::canonicalize(elsewhere.path().join("far.png")).unwrap()
+            dunce::canonicalize(elsewhere.path().join("far.png")).unwrap()
         );
     }
 
@@ -3613,7 +3642,7 @@ mod tests {
         fs::write(directory.path().join("docs/my spec.pdf"), "pdf").unwrap();
         fs::write(directory.path().join("other.md"), "# Other").unwrap();
         let document = directory.path().join("docs/note.md");
-        let root = fs::canonicalize(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
 
         assert_eq!(
             external_file(&document, "my%20spec.pdf#page=2").unwrap(),
@@ -3630,7 +3659,7 @@ mod tests {
         let directory = external_document();
         fs::write(directory.path().join("docs/data.csv"), "a,b").unwrap();
         let document = directory.path().join("docs/note.md");
-        let root = fs::canonicalize(directory.path()).unwrap();
+        let root = dunce::canonicalize(directory.path()).unwrap();
 
         assert_eq!(
             external_tab(&document, "data.csv").unwrap(),

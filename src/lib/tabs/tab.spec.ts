@@ -66,6 +66,30 @@ describe(tabFullPath, () => {
     ).toBe("/Users/me/notras/work/q3.md");
   });
 
+  it("should join a note under a Windows notes dir with its separator", () => {
+    expect(
+      tabFullPath(
+        { id: "t1", kind: "note", path: "work/q3.md" },
+        String.raw`\\?\UNC\server\share\notes`
+      )
+    ).toBe(String.raw`\\?\UNC\server\share\notes\work\q3.md`);
+  });
+
+  it("should join a note under a Unix notes dir whose folder name holds a backslash with a slash", () => {
+    expect(
+      tabFullPath(
+        { id: "t1", kind: "note", path: "work/q3.md" },
+        String.raw`/Users/me/a\b`
+      )
+    ).toBe(String.raw`/Users/me/a\b/work/q3.md`);
+  });
+
+  it("should join a note under a drive root notes dir with one separator", () => {
+    expect(
+      tabFullPath({ id: "t1", kind: "note", path: "work/q3.md" }, "D:\\")
+    ).toBe(String.raw`D:\work\q3.md`);
+  });
+
   it("should hand back an external file's own path untouched", () => {
     expect(
       tabFullPath(

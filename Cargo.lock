@@ -2671,6 +2671,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "csv",
+ "dunce",
  "log",
  "proptest",
  "pulldown-cmark",

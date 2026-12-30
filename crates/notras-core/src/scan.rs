@@ -99,7 +99,11 @@ impl Scan {
     }
 
     fn unreadable(&mut self, relative: &str, error: io::Error) {
-        let path = self.root.join(relative).display().to_string();
+        let path = relative
+            .split('/')
+            .fold(self.root.clone(), |host, part| host.join(part))
+            .display()
+            .to_string();
         log::warn!("could not list {path}: {error}");
         self.shadowed.push(join(relative, ""));
         self.report
@@ -123,7 +127,11 @@ impl Scan {
             Ok(true) => self.report.changed.push(path.to_owned()),
             Ok(false) => {}
             Err(IndexError::Io(error)) => {
-                let path = self.root.join(path).display().to_string();
+                let path = path
+                    .split('/')
+                    .fold(self.root.clone(), |host, part| host.join(part))
+                    .display()
+                    .to_string();
                 log::warn!("could not read {path}: {error}");
                 self.report
                     .failures

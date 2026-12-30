@@ -1,9 +1,24 @@
 use std::fs::File;
 use std::io;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt as _, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, Metadata, OpenOptions};
+
+/// The path with Windows' `\\?\` prefix read as the plain spelling it stands for.
+/// A canonical path keeps the prefix on a share and where the plain spelling
+/// cannot reach it, so a long file under a short root differs from that root by
+/// the prefix alone. Kept in parity with `unprefixed` in
+/// `src/components/tabs/tab-strip.tsx`.
+fn unprefixed(path: &Path) -> PathBuf {
+    let Some(text) = path.to_str() else {
+        return path.to_owned();
+    };
+    if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{share}"));
+    }
+    PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text))
+}
 
 fn symlink_error() -> io::Error {
     io::Error::new(
@@ -124,7 +139,8 @@ impl RelativePath {
     }
 
     pub(crate) fn from_host(root: &Path, path: &Path) -> io::Result<Self> {
-        let relative = path.strip_prefix(root).map_err(|_| {
+        let (root, path) = (unprefixed(root), unprefixed(path));
+        let relative = path.strip_prefix(&root).map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "The path is outside the library",
@@ -190,6 +206,28 @@ mod tests {
     use cap_std::ambient_authority;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn should_place_a_verbatim_file_under_a_plain_root() {
+        let relative =
+            RelativePath::from_host(Path::new(r"C:\notes"), Path::new(r"\\?\C:\notes\work\a.md"))
+                .unwrap();
+
+        assert_eq!(relative.as_str(), "work/a.md");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_place_a_verbatim_share_file_under_a_plain_share_root() {
+        let relative = RelativePath::from_host(
+            Path::new(r"\\server\share\notes"),
+            Path::new(r"\\?\UNC\server\share\notes\work\a.md"),
+        )
+        .unwrap();
+
+        assert_eq!(relative.as_str(), "work/a.md");
+    }
 
     fn root(directory: &Path) -> Dir {
         Dir::open_ambient_dir(directory, ambient_authority()).unwrap()
