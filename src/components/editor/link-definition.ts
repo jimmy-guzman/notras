@@ -29,21 +29,7 @@ export const LinkDefinition = Node.create({
     ]);
   },
   renderHTML: () => ["pre", { "data-definition": "" }, 0],
-  renderMarkdown: (node, _helpers, context) => {
-    const text = (node.content ?? []).map((child) => child.text ?? "").join("");
-
-    const inItem =
-      context.parentType === "listItem" || context.parentType === "taskItem";
-
-    // An item that opens with a definition leads with an empty paragraph,
-    // which writes a bare marker, and an item cannot open with two blank lines.
-    const opensItem =
-      context.previousNode?.type === "paragraph" &&
-      (context.previousNode.content ?? []).length === 0;
-
-    // An item writes its blocks a line apart, where a definition cannot
-    // interrupt the paragraph or list above it and reads as that block's text.
-    return inItem && !opensItem ? `\n${text}` : text;
-  },
+  renderMarkdown: (node) =>
+    (node.content ?? []).map((child) => child.text ?? "").join(""),
   whitespace: "pre",
 });

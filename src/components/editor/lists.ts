@@ -11,11 +11,18 @@ import {
   BulletList,
   ListItem,
   OrderedList,
+  TaskItem,
   TaskList,
 } from "@tiptap/extension-list";
-import type { Attrs } from "@tiptap/pm/model";
+import { Fragment } from "@tiptap/pm/model";
+import type { Attrs, Node } from "@tiptap/pm/model";
+import { Lexer } from "marked";
 
 import { hasNumber, hasString, isAttrs } from "./attrs";
+import { SENTINEL } from "./sentinel";
+
+/** marked's own rule for a line that opens an HTML block. */
+const HTML_RULE = Lexer.rules.block.gfm.html;
 
 /** `extend` falls back to the parent for an undefined field. */
 const NO_TOKENIZER: MarkdownTokenizer = {
@@ -41,6 +48,15 @@ const MARKER_PERIOD = /^(?<marker>\S+)\. /u;
 
 /** The delimiter after the first marker, which GFM fixes for the whole list. */
 const LIST_DELIMITER = /^\s*\d+(?<delimiter>[.)])/u;
+
+/** The character that opens the first item, which GFM fixes for the whole list. */
+const LIST_BULLET = /^\s*(?<marker>[-*+])/u;
+
+/** Upstream writes every bullet and checkbox after a hyphen. */
+const MARKER_HYPHEN = /^-/u;
+
+/** The markers a bullet or task list can open its items with. */
+const BULLETS = ["-", "*", "+"];
 
 /** marked reads a marker of up to nine digits, as GFM does. */
 const LAST_MARKER = 999_999_999;
@@ -110,10 +126,11 @@ function taskItemOf(
   return { ...parsed, attrs: { checked: task.checked }, type: "taskItem" };
 }
 
-function listsOf(items: MarkdownToken[], helpers: MarkdownParseHelpers) {
+function listsOf(token: MarkdownToken, helpers: MarkdownParseHelpers) {
   const lists: JSONContent[] = [];
+  const marker = LIST_BULLET.exec(token.raw ?? "")?.groups?.marker;
 
-  for (const item of items) {
+  for (const item of token.items ?? []) {
     const task = taskOf(item);
     const type = task === null ? "bulletList" : "taskList";
 
@@ -127,7 +144,7 @@ function listsOf(items: MarkdownToken[], helpers: MarkdownParseHelpers) {
     if (last?.type === type && last.content !== undefined) {
       last.content.push(...node);
     } else {
-      lists.push(helpers.createNode(type, undefined, node));
+      lists.push(helpers.createNode(type, { marker }, node));
     }
   }
 
@@ -186,6 +203,131 @@ function withWrappedLines(
   );
 }
 
+/** A block Markdown reads as more of the text right above it. */
+function joinsText(block: JSONContent) {
+  return (
+    block.type === "horizontalRule" ||
+    block.type === "linkDefinition" ||
+    (block.type === "orderedList" && block.attrs?.start !== 1)
+  );
+}
+
+/** The blocks whose last line takes a table's first row as its own. */
+const TAKES_ROWS = new Set<string | undefined>([
+  "blockquote",
+  "bulletList",
+  "orderedList",
+  "table",
+  "taskList",
+]);
+
+/**
+ * Whether Markdown reads the item's block at `index` as part of the block
+ * above it. Upstream joins an item's blocks with one newline, a paragraph
+ * aside. An HTML block runs to a blank line, two quotes in a row are one, and
+ * a definition interrupts nothing. Right under text, a divider underlines a
+ * heading and a numbered list that does not start at 1 is more text.
+ */
+function readsIntoBlockAbove(
+  item: JSONContent,
+  index: number,
+  helpers: MarkdownRendererHelpers,
+  context: RenderContext
+) {
+  const [above, block] = (item.content ?? []).slice(index - 1, index + 1);
+
+  // Upstream writes the blank line above a paragraph itself.
+  if (
+    above === undefined ||
+    block === undefined ||
+    block.type === "paragraph"
+  ) {
+    return false;
+  }
+
+  if (above.type !== "paragraph") {
+    return (
+      above.type === "htmlBlock" ||
+      block.type === "linkDefinition" ||
+      (above.type === "blockquote" && block.type === "blockquote") ||
+      (block.type === "table" && TAKES_ROWS.has(above.type))
+    );
+  }
+
+  if (above.content !== undefined) {
+    // The caret's sentinel is no text of the file's.
+    const text = helpers.renderChildren([above]).replaceAll(SENTINEL, "");
+
+    // A sized image is written as an `<img>` tag, and a line that holds only
+    // tags opens an HTML block.
+    return HTML_RULE.test(text) || joinsText(block);
+  }
+
+  // An empty paragraph past the first is only its blank lines. The first one
+  // leaves text in a task, which writes its checkbox, and in a nested item,
+  // where upstream writes `&nbsp;`. Elsewhere it leaves a bare marker, and an
+  // item cannot open with two blank lines.
+  return (
+    index > 1 ||
+    ((item.type === "taskItem" || context.level > 1) && joinsText(block))
+  );
+}
+
+/**
+ * The helpers that write a blank line above a block Markdown needs one for.
+ * The blank lines under an item's last block belong to no item, so an empty
+ * paragraph there is written as the `&nbsp;` upstream reads as one.
+ */
+function withBlockGaps(
+  item: JSONContent,
+  helpers: MarkdownRendererHelpers,
+  context: RenderContext
+): MarkdownRendererHelpers {
+  return {
+    ...helpers,
+    renderChild: (block, index) => {
+      if (
+        index > 0 &&
+        index + 1 === item.content?.length &&
+        block.type === "paragraph" &&
+        block.content === undefined
+      ) {
+        return "&nbsp;";
+      }
+
+      const rendered =
+        helpers.renderChild?.(block, index) ?? helpers.renderChildren([block]);
+
+      return readsIntoBlockAbove(item, index, helpers, context)
+        ? `\n${rendered}`
+        : rendered;
+    },
+  };
+}
+
+/** The item with the marker its bullet or task list was read with. */
+function withListMarker(rendered: string, context: RenderContext) {
+  const parentAttrs: unknown = context.meta?.parentAttrs;
+
+  return isAttrs(parentAttrs) && hasString(parentAttrs, "marker")
+    ? rendered.replace(MARKER_HYPHEN, parentAttrs.marker)
+    : rendered;
+}
+
+/**
+ * The marker a bullet or task list opens its items with. The element carries
+ * it so a pasted copy keeps it.
+ */
+const LIST_MARKER = {
+  default: "-",
+  parseHTML: (element: HTMLElement) =>
+    BULLETS.find((bullet) => bullet === element.dataset.marker) ?? "-",
+  renderHTML: (attributes: Attrs) =>
+    hasString(attributes, "marker") && attributes.marker !== "-"
+      ? { "data-marker": attributes.marker }
+      : {},
+};
+
 /**
  * TODO: drop the `text` remap once `@tiptap/extension-list` parses a tight
  * item's lines as paragraphs. Through 3.35.1 its block parser leaves them as
@@ -224,7 +366,12 @@ export const NoteListItem = ListItem.extend({
     }
 
     const rendered = withWrappedLines(
-      (item) => parent(item, helpers, withReadableMarker(context)),
+      (item) =>
+        parent(
+          item,
+          withBlockGaps(item, helpers, context),
+          withReadableMarker(context)
+        ),
       node,
       helpers,
       context.parentType === "orderedList"
@@ -237,7 +384,7 @@ export const NoteListItem = ListItem.extend({
       hasString(parentAttrs, "delimiter") &&
       parentAttrs.delimiter === ")"
         ? rendered.replace(MARKER_PERIOD, "$<marker>) ")
-        : rendered
+        : withListMarker(rendered, context)
     )
       .replace(BLANK_FIRST_LINE, " &nbsp;")
       .replace(MARKER_LINE_SPACES, "");
@@ -245,35 +392,28 @@ export const NoteListItem = ListItem.extend({
 });
 
 export const NoteBulletList = BulletList.extend({
+  addAttributes: () => ({ marker: LIST_MARKER }),
   parseMarkdown(token, helpers) {
     if (token.type !== "list" || token.ordered === true) {
       return [];
     }
 
-    return listsOf(token.items ?? [], helpers);
+    return listsOf(token, helpers);
   },
 });
 
-/**
- * GFM reads a numbered list right under text as more of it, unless it starts
- * at 1. An empty paragraph has text too in a task, which writes its checkbox,
- * and where upstream writes `&nbsp;`, as in a nested item. Past the first block,
- * the blank line also keeps a single empty paragraph.
- */
-function readsAsText(
-  list: JSONContent,
-  { index, level, parentType, previousNode }: RenderContext
-) {
-  return (
-    (parentType === "listItem" || parentType === "taskItem") &&
-    previousNode?.type === "paragraph" &&
-    (previousNode.content !== undefined ||
-      parentType === "taskItem" ||
-      level > 1 ||
-      index > 1) &&
-    list.attrs?.start !== 1
-  );
-}
+export const NoteTaskItem = TaskItem.extend({
+  renderMarkdown(node, helpers, context) {
+    if (!this.parent) {
+      throw new Error("TaskItem has no markdown renderer to extend");
+    }
+
+    return withListMarker(
+      this.parent(node, withBlockGaps(node, helpers, context), context),
+      context
+    );
+  },
+});
 
 /**
  * Upstream's tokenizer read letter markers as lists, "Mr. Smith" among them,
@@ -329,15 +469,6 @@ export const NoteOrderedList = OrderedList.extend({
       helpers.parseChildren(token.items ?? [])
     );
   },
-  renderMarkdown(node, helpers, context) {
-    if (!this.parent) {
-      throw new Error("OrderedList has no markdown renderer to extend");
-    }
-
-    const rendered = this.parent(node, helpers, context);
-
-    return readsAsText(node, context) ? `\n${rendered}` : rendered;
-  },
 });
 
 /**
@@ -346,7 +477,119 @@ export const NoteOrderedList = OrderedList.extend({
  * each task from its raw text.
  */
 export const NoteTaskList = TaskList.extend({
+  addAttributes: () => ({ marker: LIST_MARKER }),
   markdownTokenName: "list",
   markdownTokenizer: NO_TOKENIZER,
   parseMarkdown: () => [],
 });
+
+/** The attribute that holds each list's marker, and the markers it can take. */
+const MARKERS = new Map([
+  ["bulletList", { attribute: "marker", choices: BULLETS }],
+  ["orderedList", { attribute: "delimiter", choices: [".", ")"] }],
+  ["taskList", { attribute: "marker", choices: BULLETS }],
+]);
+
+/** A numbered list's delimiter, or the marker of a bullet or task list. */
+function markerOf(list: Node) {
+  if (hasString(list.attrs, "delimiter")) {
+    return list.attrs.delimiter;
+  }
+
+  return hasString(list.attrs, "marker") ? list.attrs.marker : undefined;
+}
+
+export function isBlankParagraph(node: Node) {
+  return node.type.name === "paragraph" && node.childCount === 0;
+}
+
+/**
+ * The node each list was last written as. What a save remembers of a block is
+ * kept by its node, and a new one each time would parse the whole list again
+ * on every keystroke.
+ */
+const remarked = new WeakMap<Node, Node>();
+
+function withMarker(list: Node, attribute: string, marker: string | undefined) {
+  const last = remarked.get(list);
+
+  if (last !== undefined && markerOf(last) === marker) {
+    return last;
+  }
+
+  const node = list.type.create(
+    { ...list.attrs, [attribute]: marker },
+    list.content,
+    list.marks
+  );
+
+  remarked.set(list, node);
+
+  return node;
+}
+
+/** The nearest block below `index` that is not an empty paragraph. */
+function filledAfter(blocks: readonly Node[], index: number) {
+  for (let at = index + 1; at < blocks.length; at += 1) {
+    const block = blocks[at];
+
+    if (block !== undefined && !isBlankParagraph(block)) {
+      return block;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * The blocks of one parent, each list with a marker that keeps it apart from
+ * the list above. Markdown reads two lists of one kind in a row as one list
+ * unless their markers differ, and the empty paragraphs between them are
+ * written as blank lines, which keep nothing apart.
+ */
+export function listsApart(blocks: readonly Node[]): Node[] {
+  const apart: Node[] = [];
+
+  for (const [index, block] of blocks.entries()) {
+    const markers = MARKERS.get(block.type.name);
+    const above = apart.findLast((node) => !isBlankParagraph(node));
+
+    // Bullets and tasks read apart from one list, but an empty paragraph
+    // between them reads as part of the item above it.
+    if (
+      markers === undefined ||
+      above === undefined ||
+      markerOf(above) !== markerOf(block) ||
+      (above.type !== block.type && above === apart.at(-1))
+    ) {
+      apart.push(block);
+      continue;
+    }
+
+    const below = filledAfter(blocks, index);
+
+    const free = markers.choices.filter((choice) => choice !== markerOf(above));
+
+    const marker =
+      free.find((choice) => below === null || choice !== markerOf(below)) ??
+      free[0];
+
+    apart.push(withMarker(block, markers.attribute, marker));
+  }
+
+  return apart;
+}
+
+/** The block with the lists nested in it kept apart, or itself when they are. */
+export function withListsApart(block: Node): Node {
+  if (block.isTextblock) {
+    return block;
+  }
+
+  const blocks = block.content.content;
+  const apart = listsApart(blocks.map(withListsApart));
+
+  return apart.some((node, index) => node !== blocks[index])
+    ? block.copy(Fragment.from(apart))
+    : block;
+}

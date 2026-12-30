@@ -10,6 +10,8 @@ import { suggestionMenuOptions } from "./suggestion-menu";
 interface SlashCommand {
   /** Markdown shorthand shown on the right; omitted when there is none. */
   hint?: string;
+  /** Inserts inline content, which a table cell can take. */
+  inline?: true;
   label: string;
   run: (editor: Editor, range: Range) => void;
 }
@@ -128,6 +130,7 @@ const SLASH_COMMANDS: SlashCommand[] = [
     },
   },
   {
+    inline: true,
     label: "today's date",
     run: (editor, range) => {
       const today = new Date().toLocaleDateString(undefined, {
@@ -168,14 +171,16 @@ export const SlashMenu = Extension.create({
       command: ({ editor: instance, props: item, range }) => {
         item.run(instance, range);
       },
-      items: ({ query }) => {
+      items: ({ editor: instance, query }) => {
         const needle = query.toLowerCase();
+        const inCell = instance.isActive("table");
 
         // Hints are matchable too, so `/h1` finds "heading 1".
         return SLASH_COMMANDS.filter(
           (item) =>
-            item.label.toLowerCase().includes(needle) ||
-            (item.hint?.toLowerCase().includes(needle) ?? false)
+            (item.inline === true || !inCell) &&
+            (item.label.toLowerCase().includes(needle) ||
+              (item.hint?.toLowerCase().includes(needle) ?? false))
         );
       },
       pluginKey: new PluginKey("slashMenuSuggestion"),

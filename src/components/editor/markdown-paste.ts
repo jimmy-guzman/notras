@@ -1,10 +1,11 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Extension } from "@tiptap/core";
 import { keydownHandler } from "@tiptap/pm/keymap";
-import { DOMParser } from "@tiptap/pm/model";
-import type { Fragment, Schema } from "@tiptap/pm/model";
+import { DOMParser, Fragment } from "@tiptap/pm/model";
+import type { Schema } from "@tiptap/pm/model";
 import type { EditorState, SelectionBookmark } from "@tiptap/pm/state";
 import { Plugin, PluginKey, Selection } from "@tiptap/pm/state";
+import { cellAround } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import pLimit from "p-limit";
 import type { LimitFunction } from "p-limit";
@@ -19,6 +20,7 @@ import type {
 import { reasonOf } from "@/lib/ui/failure";
 
 import { headingAnchors } from "./heading-anchors";
+import { cellLines } from "./table-cell";
 
 interface PendingPaste {
   selection: SelectionBookmark;
@@ -887,7 +889,16 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
 
                     return true;
                   })
-                  .insertContent(content)
+                  .insertContent(
+                    cellAround(view.state.selection.$from) === null
+                      ? content
+                      : cellLines(
+                          Fragment.from(
+                            view.state.schema.nodeFromJSON(content)
+                          ),
+                          view.state.schema
+                        )
+                  )
                   .run()
               );
             } catch (error) {

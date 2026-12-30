@@ -75,10 +75,11 @@ A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline n
 - A `code` node such as inline HTML takes the mark itself, since its text cannot hold one.
 - A mark that ends after a node also closes every mark opened inside it, so the next node can reopen them in order.
 - A space beside a marked inline node keeps the mark, since upstream drops a mark from a space unless it continues on both sides and reads a node as unmarked.
-- The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer reads each paragraph back instead and writes a text or an inline node without the emphasis that did not survive, which matches marked's flanking rules without restating them.
+- The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer writes a letter that blocks a delimiter as a character reference, then reads each paragraph back. Where marked still misreads one, it tries `_`, and it drops the emphasis from a text or an inline node that still fails.
 
-The same patch has three changes of its own:
+The same patch has four changes of its own:
 
+- Marks that open together nest by how far each one runs, the longest outermost, and a mark that ends closes and reopens the ones inside it. A mark that starts on a space opens on the text after it. Upstream looks one node ahead, so it can open italic outside a strike that outlasts it, as in `*~~**aa** bb* cc~~`, which does not read back.
 - A code span ends wherever the marks around it change. Upstream keeps one span open across them and writes the next mark's syntax inside the backticks, so `` `a`[`b`](url) `` saved as `` `a[b](url)` ``. ueberdosis/tiptap#8662 fixes the same defect upstream. The patch does not carry it because it also drops the marks from a text of only spaces.
 - A code span keeps the spaces at its edges, since they are content. Upstream moves them out of every mark, which suits only emphasis, whose delimiters cannot touch a space.
 - A tokenizer with no `start` is probed with the running lexer. Upstream probes it with a new lexer, which takes over marked's shared tokenizer, so the running lexer loses the paragraph text it queues next.
@@ -89,7 +90,7 @@ A `@tiptap/extension-list` patch keeps an ordered list that starts at 0. Upstrea
 
 A `@tiptap/extension-table` patch keeps runs of spaces in a cell. Upstream collapses them after the cell is written, which takes the padding off a code span and then its edge spaces. The patch still turns a carriage return or a Unicode line separator into a space, since marked ends a table row there.
 
-The code span, numbering and tokenizer cases in `markdown-roundtrip.spec.ts` cover the markdown, code, list and table patches. Its mark combinations case saves marked text and images beside different neighbours. It checks that the text, code and links come back and that no emphasis is added.
+The code span, numbering and tokenizer cases in `markdown-roundtrip.spec.ts` cover the markdown, code, list and table patches. Its mark combinations case saves marked text and images beside different neighbours. It checks that the text, code, links and emphasis come back.
 
 A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockSyntax.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
 

@@ -859,7 +859,7 @@ describe("turning a paragraph into a code block", () => {
     ).toStrictEqual(["![](a.png)", "![](b.png)"]);
   });
 
-  it("should keep inline html in every cell of a selected column", ({
+  it("should leave the cells of a selected column as they are, since a cell holds no code block", ({
     onTestFinished,
   }) => {
     const editor = loadNote(
@@ -884,14 +884,12 @@ describe("turning a paragraph into a code block", () => {
         CellSelection.create(editor.state.doc, first.pos, last.pos)
       )
     );
+
+    const before = editor.state.doc;
+
     editor.commands.toggleCodeBlock();
 
-    expect(
-      findChildren(
-        editor.state.doc,
-        (node) => node.type.name === "codeBlock"
-      ).map(({ node }) => node.textContent)
-    ).toStrictEqual(["<kbd>x</kbd>", "<kbd>z</kbd>"]);
+    expect(editor.state.doc.eq(before)).toBeTruthy();
   });
 
   it("should bring the inline html back in one undo", ({ onTestFinished }) => {

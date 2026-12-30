@@ -186,7 +186,7 @@ patchedDependencies:
   '@tiptap/extension-code': e1377078f44834b82e6a2db1ec34ec9bcb65ff5de82a67b1fb44b8da57acf3ea
   '@tiptap/extension-list': bed14ae5f80df6bb5ad7342e53021230e229785d3309851261afd10ea67f095c
   '@tiptap/extension-table': 638337f54f392fb806f447683f588189a9655d1b5935a57680c6e4ab5778b34a
-  '@tiptap/markdown': f7715b5fa8de7ff8de99dd2704ce2b8924a904c0250e9c70ec05887683ef49d8
+  '@tiptap/markdown': 3c1e98e810e9cc6a559799b5a6817eda937ef8449bcb2de795ed9501e09ee0d9
   '@tiptap/react': 468d9da542ef3101e8dd786735f0b187ea9d11cfde6e84e88471766ec382730b
 
 importers:
@@ -250,6 +250,9 @@ importers:
       '@tiptap/extension-blockquote':
         specifier: 3.35.3
         version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
+      '@tiptap/extension-bold':
+        specifier: 3.35.3
+        version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))
       '@tiptap/extension-code':
         specifier: 3.35.3
         version: 3.35.3(patch_hash=e1377078f44834b82e6a2db1ec34ec9bcb65ff5de82a67b1fb44b8da57acf3ea)(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))
@@ -265,7 +268,13 @@ importers:
       '@tiptap/extension-heading':
         specifier: 3.35.3
         version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))
+      '@tiptap/extension-horizontal-rule':
+        specifier: 3.35.3
+        version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/extension-image':
+        specifier: 3.35.3
+        version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))
+      '@tiptap/extension-italic':
         specifier: 3.35.3
         version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))
       '@tiptap/extension-link':
@@ -291,7 +300,7 @@ importers:
         version: 3.35.3(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/markdown':
         specifier: 3.35.3
-        version: 3.35.3(patch_hash=f7715b5fa8de7ff8de99dd2704ce2b8924a904c0250e9c70ec05887683ef49d8)(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
+        version: 3.35.3(patch_hash=3c1e98e810e9cc6a559799b5a6817eda937ef8449bcb2de795ed9501e09ee0d9)(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)
       '@tiptap/pm':
         specifier: 3.35.3
         version: 3.35.3
@@ -6642,7 +6651,7 @@ snapshots:
       '@tiptap/core': 3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3)
       '@tiptap/pm': 3.35.3
 
-  '@tiptap/markdown@3.35.3(patch_hash=f7715b5fa8de7ff8de99dd2704ce2b8924a904c0250e9c70ec05887683ef49d8)(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)':
+  '@tiptap/markdown@3.35.3(patch_hash=3c1e98e810e9cc6a559799b5a6817eda937ef8449bcb2de795ed9501e09ee0d9)(@tiptap/core@3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3))(@tiptap/pm@3.35.3)':
     dependencies:
       '@tiptap/core': 3.35.3(patch_hash=cb4937d28eecc2bacc80d8b1a9b74650b3832bd479336a680eb311e7b9861e8b)(@tiptap/pm@3.35.3)
       '@tiptap/pm': 3.35.3

@@ -12,6 +12,7 @@ import { Fragment, Slice } from "@tiptap/pm/model";
 import type { Node as ProseMirrorNode, Schema } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
+import { cellAround } from "@tiptap/pm/tables";
 import { AddMarkStep, RemoveMarkStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor } from "@tiptap/react";
@@ -41,7 +42,6 @@ import {
   copiedMarkdown,
   createEditorExtensions,
   fileMarkdown,
-  isBlankParagraph,
   rememberSources,
   serializeMarkdown,
 } from "./extensions";
@@ -54,6 +54,7 @@ import type { LinkEditorState } from "./link-editor";
 import { LinkEditor } from "./link-editor";
 import type { LinkHoverState } from "./link-hover";
 import { LinkHover } from "./link-hover";
+import { isBlankParagraph } from "./lists";
 import { dragRange, isRowRange } from "./move-selection";
 import type { DocumentEdit, SelectionReader } from "./note-document";
 import { NoteOutline } from "./note-outline";
@@ -64,6 +65,7 @@ import {
   sentinelSpellings,
 } from "./sentinel";
 import { changedRange } from "./source-change";
+import { cellLines } from "./table-cell";
 import { isSafeUrl, normalizeUrl } from "./urls";
 
 /** Long enough to cross the gap between a link and its panel. */
@@ -1376,7 +1378,14 @@ export function Editor(mountProps: EditorProps) {
             return;
           }
 
-          instance.commands.insertContent(text, { contentType: "markdown" });
+          const { schema, selection } = instance.state;
+          const content = converterOf(instance).parse(text);
+
+          instance.commands.insertContent(
+            cellAround(selection.$from) === null
+              ? content
+              : cellLines(Fragment.from(schema.nodeFromJSON(content)), schema)
+          );
           instance.commands.focus();
         },
         replaceContent: (content, selection, fromDisk = false) => {

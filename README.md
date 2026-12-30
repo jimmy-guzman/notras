@@ -118,7 +118,8 @@ Change a main window shortcut, quick capture or search notes under shortcuts in 
 | `⌘G` / `⌘⇧G` | next / previous match |
 | `⌥↑`/`⌥↓` | move the selected blocks |
 | `⌃⌘↑` / `⌃⌘↓` | previous / next heading |
-| `⇧⏎` | line break inside the block |
+| `⇧⏎` | line break inside the block (in a heading, the same as `⏎`) |
+| `⏎` | (table) the cell below, or a new row under the last one |
 | `⌘⌥⇧V` | paste as plain text |
 | `⌘⇧K` | add / edit link |
 | `⌘⇧O` | open the link, image or diagram |

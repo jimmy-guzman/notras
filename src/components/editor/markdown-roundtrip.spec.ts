@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { attachmentLink } from "@/lib/utils/attachments";
 
-import { converterOf, hasString } from "./attrs";
+import { contentOf, converterOf, hasString } from "./attrs";
 import {
   createEditorExtensions,
   fileMarkdown,
@@ -247,9 +247,17 @@ describe("markdown round-trip", () => {
   });
 
   it("should keep a hard break inside a table cell as a br tag", () => {
-    const markdown = "| a |\n| --- |\n| one<br>two |";
-    const compact = roundtrip(markdown).replaceAll(/ +/gu, " ").trim();
+    const editor = load("| a |\n| --- |\n| one<br>two |");
+    const compact = serializeMarkdown(editor).replaceAll(/ +/gu, " ").trim();
 
+    const breaks = findChildren(
+      editor.state.doc,
+      (node) => node.type.name === "hardBreak"
+    );
+
+    editor.destroy();
+
+    expect(breaks).toHaveLength(1);
     expect(compact).toContain("| one<br>two |");
   });
 
@@ -288,6 +296,37 @@ describe("markdown round-trip", () => {
     }
   );
 
+  it("should keep a line break after a sized image in a table cell", () => {
+    const markdown =
+      '| a |\n| --- |\n| <img src="a.png" alt="" width="100"><br>two |';
+
+    const compact = roundtrip(markdown).replaceAll(/ +/gu, " ").trim();
+
+    expect(compact).toContain(
+      '| <img src="a.png" alt="" width="100"><br>two |'
+    );
+  });
+
+  it.each([
+    ["before it", 3, "# C \uE000\\#"],
+    ["after it", 4, "# C \\#\uE000"],
+  ])(
+    "should keep the # that ends a heading with the caret %s",
+    (_name, position, marked) => {
+      const editor = load("# C \\#");
+
+      const caret = editor.state.apply(
+        editor.state.tr.insertText("\uE000", position)
+      ).doc;
+
+      const saved = fileMarkdown(converterOf(editor), caret);
+
+      editor.destroy();
+
+      expect(saved).toBe(marked);
+    }
+  );
+
   it.each([
     ["a nested list that starts at 1", "- a\n  1. b"],
     ["a list under a paragraph outside an item", "a\n\n5. b"],
@@ -295,6 +334,130 @@ describe("markdown round-trip", () => {
   ])("should add no blank line before %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
   });
+
+  it.for<[string, string, JSONContent[], string]>([
+    [
+      "a divider under text",
+      "listItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        { type: "horizontalRule" },
+      ],
+      "- a\n  \n  ---",
+    ],
+    [
+      "a divider under a task's text",
+      "taskItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        { type: "horizontalRule" },
+      ],
+      "- [ ] a\n  \n  ---",
+    ],
+    [
+      "a list after an html block",
+      "listItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        {
+          content: [{ text: "<div>x</div>", type: "text" }],
+          type: "htmlBlock",
+        },
+        {
+          content: [
+            {
+              content: [
+                { content: [{ text: "b", type: "text" }], type: "paragraph" },
+              ],
+              type: "listItem",
+            },
+          ],
+          type: "bulletList",
+        },
+      ],
+      "- a\n  <div>x</div>\n  \n  - b",
+    ],
+    [
+      "a list after an empty paragraph",
+      "listItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        { type: "paragraph" },
+        {
+          content: [
+            {
+              content: [
+                { content: [{ text: "b", type: "text" }], type: "paragraph" },
+              ],
+              type: "listItem",
+            },
+          ],
+          type: "bulletList",
+        },
+      ],
+      "- a\n\n  \n  \n  - b",
+    ],
+    [
+      "an empty paragraph that ends it",
+      "listItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        { type: "paragraph" },
+      ],
+      "- a\n\n  &nbsp;",
+    ],
+    [
+      "a quote after a quote",
+      "listItem",
+      [
+        { content: [{ text: "a", type: "text" }], type: "paragraph" },
+        {
+          content: [
+            { content: [{ text: "q", type: "text" }], type: "paragraph" },
+          ],
+          type: "blockquote",
+        },
+        {
+          content: [
+            { content: [{ text: "r", type: "text" }], type: "paragraph" },
+          ],
+          type: "blockquote",
+        },
+      ],
+      "- a\n  > q\n  \n  > r",
+    ],
+  ])(
+    "should keep %s in an item",
+    ([, type, content, saved], { onTestFinished }) => {
+      const editor = new Editor({
+        content: {
+          content: [
+            {
+              content: [{ content, type }],
+              type: type === "taskItem" ? "taskList" : "bulletList",
+            },
+          ],
+          type: "doc",
+        },
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      const markdown = serializeMarkdown(editor);
+      const reopened = load(markdown);
+
+      onTestFinished(() => {
+        reopened.destroy();
+      });
+
+      expect(markdown).toBe(saved);
+      expect(reopened.getJSON()).toStrictEqual(editor.getJSON());
+    }
+  );
 
   it.each(["&#13;", "&#8232;", "&#8233;"])(
     "should keep a table whole when a cell holds %s",
@@ -320,6 +483,409 @@ describe("markdown round-trip", () => {
   ])("should keep an empty heading %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
   });
+
+  it.each([
+    ["a line it wraps onto", "a\nb\n---", "## a b"],
+    ["a hard break", "a  \nb\n===", "# a b"],
+    ["a backslash break inside bold", "**a\\\nb**\n---", "## **a b**"],
+  ])(
+    "should save a setext heading with %s on one line",
+    (_name, markdown, saved) => {
+      expect(roundtrip(markdown)).toBe(saved);
+    }
+  );
+
+  it("should read a hard break in a setext heading as a space", () => {
+    const editor = load("a  \nb\n===");
+    const text = editor.state.doc.firstChild?.textContent;
+
+    editor.destroy();
+
+    expect(text).toBe("a b");
+  });
+
+  it.each(["# C \\#", "# \\#", "### a \\##", "# C#", "# a # b"])(
+    "should keep the # that ends the heading %s",
+    (markdown) => {
+      expect(roundtrip(markdown)).toBe(markdown);
+    }
+  );
+
+  it.for<[string, JSONContent[], string]>([
+    [
+      "italic that runs into bold",
+      [
+        { marks: [{ type: "italic" }], text: "one ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "two",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: " three", type: "text" },
+      ],
+      "*one **two*** **three**",
+    ],
+    [
+      "bold that runs into italic",
+      [
+        { marks: [{ type: "bold" }], text: "one ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "two",
+          type: "text",
+        },
+        { marks: [{ type: "italic" }], text: " three", type: "text" },
+      ],
+      "**one *two*** *three*",
+    ],
+    [
+      "strike that runs into bold",
+      [
+        { marks: [{ type: "strike" }], text: "one ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "strike" }],
+          text: "two",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: " three", type: "text" },
+      ],
+      "~~one **two**~~ **three**",
+    ],
+    [
+      "italic that runs into bold inside a word",
+      [
+        { marks: [{ type: "italic" }], text: "on", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "etw",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: "o", type: "text" },
+      ],
+      "*on**etw***__o__",
+    ],
+    [
+      "bold that runs into italic inside a word",
+      [
+        { marks: [{ type: "bold" }], text: "on", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "etw",
+          type: "text",
+        },
+        { marks: [{ type: "italic" }], text: "o", type: "text" },
+      ],
+      "**on*etw***_o_",
+    ],
+    [
+      "italic that runs into bold ahead of a letter",
+      [
+        { marks: [{ type: "italic" }], text: "on", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "etw",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: "o", type: "text" },
+        { text: "b c", type: "text" },
+      ],
+      "*on**etw***__o__&#x62; c",
+    ],
+    [
+      "italic that runs into bold between two letters",
+      [
+        { text: "a", type: "text" },
+        { marks: [{ type: "italic" }], text: "on", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "etw",
+          type: "text",
+        },
+        { marks: [{ type: "bold" }], text: "o", type: "text" },
+        { text: "b c", type: "text" },
+      ],
+      "a*on**etw***__o__&#x62; c",
+    ],
+    [
+      "bold inside a word",
+      [
+        { text: "x", type: "text" },
+        { marks: [{ type: "bold" }], text: "a", type: "text" },
+        { text: "y", type: "text" },
+      ],
+      "x**a**y",
+    ],
+    [
+      "struck punctuation inside a word",
+      [
+        { text: "x", type: "text" },
+        { marks: [{ type: "strike" }], text: "(a)", type: "text" },
+        { text: "y", type: "text" },
+      ],
+      "&#x78;~~(a)~~&#x79;",
+    ],
+    [
+      "italic inside a word that bold runs into",
+      [
+        { text: "x", type: "text" },
+        { marks: [{ type: "italic" }], text: "a", type: "text" },
+        { marks: [{ type: "bold" }], text: "b", type: "text" },
+        { text: "y", type: "text" },
+      ],
+      "x*a***b**y",
+    ],
+    [
+      "bold punctuation after a letter outside the basic plane",
+      [
+        { text: "\u{1D41A}", type: "text" },
+        { marks: [{ type: "bold" }], text: "(a)", type: "text" },
+      ],
+      "&#x1d41a;**(a)**",
+    ],
+    [
+      "bold punctuation after an emoji",
+      [
+        { text: "\u{1F600}", type: "text" },
+        { marks: [{ type: "bold" }], text: "(a)", type: "text" },
+      ],
+      "\u{1F600}**(a)**",
+    ],
+    [
+      "italic punctuation ahead of struck text",
+      [
+        { marks: [{ type: "italic" }], text: "(a)", type: "text" },
+        { marks: [{ type: "strike" }], text: "b", type: "text" },
+      ],
+      "_(a)_~~b~~",
+    ],
+    [
+      "italic that opens on punctuation around bold",
+      [
+        { marks: [{ type: "italic" }], text: ".", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "italic" }],
+          text: "a",
+          type: "text",
+        },
+        { marks: [{ type: "italic" }], text: "a.", type: "text" },
+      ],
+      "_.**a**a._",
+    ],
+    [
+      "bold code inside a word",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "&#x78;**`a`**&#x79;",
+    ],
+    [
+      "italic code inside a word",
+      [
+        {
+          marks: [{ type: "italic" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+      ],
+      "*`a`*&#x79;",
+    ],
+    [
+      "struck code inside a word",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "strike" }, { type: "code" }],
+          text: "a",
+          type: "text",
+        },
+      ],
+      "&#x78;~~`a`~~",
+    ],
+    [
+      "bold brackets inside a word",
+      [
+        { text: "x", type: "text" },
+        { marks: [{ type: "bold" }], text: "(a)", type: "text" },
+        { text: "y", type: "text" },
+      ],
+      "&#x78;**(a)**&#x79;",
+    ],
+    [
+      "bold code that opens with a space after a letter",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: " a",
+          type: "text",
+        },
+        { text: " y", type: "text" },
+      ],
+      "&#x78;**` a`** y",
+    ],
+    [
+      "two bold code spans inside words",
+      [
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+        { text: "y and z", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "bar",
+          type: "text",
+        },
+        { text: "w", type: "text" },
+      ],
+      "&#x78;**`foo`**&#x79; and &#x7a;**`bar`**&#x77;",
+    ],
+    [
+      "two bold images inside words",
+      [
+        { text: "x", type: "text" },
+        {
+          attrs: { alt: "", src: "i.png" },
+          marks: [{ type: "bold" }],
+          type: "image",
+        },
+        { text: "y and z", type: "text" },
+        {
+          attrs: { alt: "", src: "i.png" },
+          marks: [{ type: "bold" }],
+          type: "image",
+        },
+        { text: "w", type: "text" },
+      ],
+      "&#x78;**![](i.png)**&#x79; and &#x7a;**![](i.png)**&#x77;",
+    ],
+    [
+      "bold code on each side of a letter",
+      [
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+      ],
+      "**`q`**&#x78;**`foo`**",
+    ],
+    [
+      "italic code and bold code that each end inside a word",
+      [
+        { text: "a ", type: "text" },
+        {
+          marks: [{ type: "italic" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "y ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "y", type: "text" },
+        { marks: [{ type: "italic" }], text: "bar", type: "text" },
+      ],
+      "a *`q`*&#x79; **`q`**&#x79;*bar*",
+    ],
+    [
+      "bold code on each side of a letter, after emphasis that ends in spaces",
+      [
+        { marks: [{ type: "bold" }], text: "one ", type: "text" },
+        { text: "and ", type: "text" },
+        { marks: [{ type: "italic" }], text: "two ", type: "text" },
+        { text: "then ", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "q",
+          type: "text",
+        },
+        { text: "x", type: "text" },
+        {
+          marks: [{ type: "bold" }, { type: "code" }],
+          text: "foo",
+          type: "text",
+        },
+      ],
+      "**one** and *two* then **`q`**&#x78;**`foo`**",
+    ],
+    [
+      "italic punctuation on each side of struck text",
+      [
+        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
+        { marks: [{ type: "strike" }], text: "x", type: "text" },
+        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
+      ],
+      "_(p)_~~x~~*(p)*",
+    ],
+    [
+      "italic punctuation ahead of struck text, twice in a paragraph",
+      [
+        { marks: [{ type: "italic" }], text: "(a)", type: "text" },
+        { marks: [{ type: "strike" }], text: "b", type: "text" },
+        { text: " and ", type: "text" },
+        { marks: [{ type: "italic" }], text: "(c)", type: "text" },
+        { marks: [{ type: "strike" }], text: "d", type: "text" },
+      ],
+      "_(a)_~~b~~ and _(c)_~~d~~",
+    ],
+    [
+      "bold beside italic punctuation ahead of struck text",
+      [
+        { marks: [{ type: "bold" }], text: "fine", type: "text" },
+        { text: " then ", type: "text" },
+        { marks: [{ type: "italic" }], text: "(a)", type: "text" },
+        { marks: [{ type: "strike" }], text: "b", type: "text" },
+      ],
+      "**fine** then _(a)_~~b~~",
+    ],
+  ])(
+    "should write %s with delimiters that read back",
+    ([, content, saved], { onTestFinished }) => {
+      const editor = new Editor({
+        content: { content: [{ content, type: "paragraph" }], type: "doc" },
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      const markdown = serializeMarkdown(editor);
+      const reopened = load(markdown);
+
+      onTestFinished(() => {
+        reopened.destroy();
+      });
+
+      expect(markdown).toBe(saved);
+      expect(serializeMarkdown(reopened)).toBe(saved);
+      expect(signatureOf(reopened.state.doc)).toBe(
+        signatureOf(editor.state.doc)
+      );
+      expect(emphasisOf(reopened.state.doc)).toStrictEqual(
+        emphasisOf(editor.state.doc)
+      );
+    }
+  );
 
   it.for<[string, string, string]>([
     ["a bullet", "- a\n\n  b\n- c", "- &nbsp;\n\n  b\n- c"],
@@ -425,13 +991,13 @@ describe("markdown round-trip", () => {
   });
 
   it.for([
-    ["between letters", "a![](i.png)b", 2],
-    ["after a letter", "a![](i.png) b", 2],
-    ["before a letter", "a ![](i.png)b", 3],
-    ["after italic text", "*a*![](i.png)", 2],
+    ["between letters", "a![](i.png)b", 2, "&#x61;**![](i.png)**&#x62;"],
+    ["after a letter", "a![](i.png) b", 2, "&#x61;**![](i.png)** b"],
+    ["before a letter", "a ![](i.png)b", 3, "a **![](i.png)**&#x62;"],
+    ["after italic text", "*a*![](i.png)", 2, "*&#x61;***![](i.png)**"],
   ] as const)(
-    "should write no stray asterisks for a bold image %s",
-    ([, markdown, image], { onTestFinished }) => {
+    "should keep an image bold %s",
+    ([, markdown, image, saved], { onTestFinished }) => {
       const editor = load(markdown);
 
       onTestFinished(() => {
@@ -441,13 +1007,18 @@ describe("markdown round-trip", () => {
       editor.commands.setNodeSelection(image);
       editor.commands.toggleBold();
 
-      expect(serializeMarkdown(editor)).toBe(markdown);
+      const reopened = load(serializeMarkdown(editor));
+
+      onTestFinished(() => {
+        reopened.destroy();
+      });
+
+      expect(serializeMarkdown(editor)).toBe(saved);
+      expect(reopened.getJSON()).toStrictEqual(editor.getJSON());
     }
   );
 
-  it("should write no stray asterisks for bold one-character inline html", ({
-    onTestFinished,
-  }) => {
+  it("should keep one-character inline html bold", ({ onTestFinished }) => {
     const editor = new Editor({
       content: {
         content: [
@@ -474,7 +1045,7 @@ describe("markdown round-trip", () => {
       editor.destroy();
     });
 
-    expect(serializeMarkdown(editor)).toBe("a <b");
+    expect(serializeMarkdown(editor)).toBe("a **<**&#x62;");
   });
 
   it.for([
@@ -504,7 +1075,7 @@ describe("markdown round-trip", () => {
 
   it.for([
     ["a![](i.png)<kbd>x</kbd>b", undefined, "**a![](i.png)**<kbd>x</kbd>**b**"],
-    ["a![](i.png)c", 3, "**a**![](i.png)c"],
+    ["a![](i.png)c", 3, "**a![](i.png)**&#x63;"],
     ["a![](i.png)![](j.png)b", undefined, "**a![](i.png)![](j.png)b**"],
     ["a![](i.png)`c`b", 3, "**a![](i.png)**`c`b"],
   ] as const)(
@@ -613,188 +1184,6 @@ describe("markdown round-trip", () => {
 
   it.for<[string, JSONContent[], string]>([
     [
-      "bold code inside a word",
-      [
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "a",
-          type: "text",
-        },
-        { text: "y", type: "text" },
-      ],
-      "x`a`y",
-    ],
-    [
-      "italic code inside a word",
-      [
-        {
-          marks: [{ type: "italic" }, { type: "code" }],
-          text: "a",
-          type: "text",
-        },
-        { text: "y", type: "text" },
-      ],
-      "`a`y",
-    ],
-    [
-      "struck code inside a word",
-      [
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "strike" }, { type: "code" }],
-          text: "a",
-          type: "text",
-        },
-      ],
-      "x`a`",
-    ],
-    [
-      "bold brackets inside a word",
-      [
-        { text: "x", type: "text" },
-        { marks: [{ type: "bold" }], text: "(a)", type: "text" },
-        { text: "y", type: "text" },
-      ],
-      "x(a)y",
-    ],
-    [
-      "bold code that opens with a space after a letter",
-      [
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: " a",
-          type: "text",
-        },
-        { text: " y", type: "text" },
-      ],
-      "x` a` y",
-    ],
-    [
-      "two bold code spans inside words",
-      [
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "foo",
-          type: "text",
-        },
-        { text: "y and z", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "bar",
-          type: "text",
-        },
-        { text: "w", type: "text" },
-      ],
-      "x`foo`y and z`bar`w",
-    ],
-    [
-      "two bold images inside words",
-      [
-        { text: "x", type: "text" },
-        {
-          attrs: { alt: "", src: "i.png" },
-          marks: [{ type: "bold" }],
-          type: "image",
-        },
-        { text: "y and z", type: "text" },
-        {
-          attrs: { alt: "", src: "i.png" },
-          marks: [{ type: "bold" }],
-          type: "image",
-        },
-        { text: "w", type: "text" },
-      ],
-      "x![](i.png)y and z![](i.png)w",
-    ],
-    [
-      "bold code on each side of a letter, which would turn bold",
-      [
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "q",
-          type: "text",
-        },
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "foo",
-          type: "text",
-        },
-      ],
-      "`q`x`foo`",
-    ],
-    [
-      "italic runs around bold code, which would turn italic",
-      [
-        { text: "a ", type: "text" },
-        {
-          marks: [{ type: "italic" }, { type: "code" }],
-          text: "q",
-          type: "text",
-        },
-        { text: "y ", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "q",
-          type: "text",
-        },
-        { text: "y", type: "text" },
-        { marks: [{ type: "italic" }], text: "bar", type: "text" },
-      ],
-      "a `q`y `q`y*bar*",
-    ],
-    [
-      "bold code on each side of a letter, after emphasis that ends in spaces",
-      [
-        { marks: [{ type: "bold" }], text: "one ", type: "text" },
-        { text: "and ", type: "text" },
-        { marks: [{ type: "italic" }], text: "two ", type: "text" },
-        { text: "then ", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "q",
-          type: "text",
-        },
-        { text: "x", type: "text" },
-        {
-          marks: [{ type: "bold" }, { type: "code" }],
-          text: "foo",
-          type: "text",
-        },
-      ],
-      "**one** and *two* then `q`x`foo`",
-    ],
-    [
-      "italic runs around struck text, which would turn italic",
-      [
-        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
-        { marks: [{ type: "strike" }], text: "x", type: "text" },
-        { marks: [{ type: "italic" }], text: "(p)", type: "text" },
-      ],
-      "(p)~~x~~*(p)*",
-    ],
-  ])(
-    "should write only the emphasis that reads back for %s",
-    ([, content, saved], { onTestFinished }) => {
-      const editor = new Editor({
-        content: { content: [{ content, type: "paragraph" }], type: "doc" },
-        element: document.createElement("div"),
-        extensions: createEditorExtensions({}),
-      });
-
-      onTestFinished(() => {
-        editor.destroy();
-      });
-
-      expect(serializeMarkdown(editor)).toBe(saved);
-    }
-  );
-
-  it.for<[string, JSONContent[], string]>([
-    [
       "the bold text after bold code that follows a letter",
       [
         { text: "x", type: "text" },
@@ -805,10 +1194,10 @@ describe("markdown round-trip", () => {
         },
         { marks: [{ type: "bold" }], text: " and more", type: "text" },
       ],
-      "x`a` **and more**",
+      "&#x78;**`a` and more**",
     ],
     [
-      "bold elsewhere in the paragraph",
+      "bold code inside a word ahead of bold text",
       [
         { text: "x", type: "text" },
         {
@@ -819,10 +1208,10 @@ describe("markdown round-trip", () => {
         { text: "y and ", type: "text" },
         { marks: [{ type: "bold" }], text: "good", type: "text" },
       ],
-      "x`a`y and **good**",
+      "&#x78;**`a`**&#x79; and **good**",
     ],
     [
-      "bold elsewhere beside a run that fails at both ends",
+      "bold that starts and ends on code inside a word",
       [
         { marks: [{ type: "bold" }], text: "good", type: "text" },
         { text: " x", type: "text" },
@@ -839,10 +1228,10 @@ describe("markdown round-trip", () => {
         },
         { text: "y", type: "text" },
       ],
-      "**good** x`a` mid `b`y",
+      "**good** &#x78;**`a` mid `b`**&#x79;",
     ],
     [
-      "emphasis elsewhere beside two runs that fail together",
+      "bold code inside two words between other emphasis",
       [
         { marks: [{ type: "bold" }], text: "good", type: "text" },
         { text: " then x", type: "text" },
@@ -860,7 +1249,7 @@ describe("markdown round-trip", () => {
         { text: "w ", type: "text" },
         { marks: [{ type: "italic" }], text: "last", type: "text" },
       ],
-      "**good** then x`foo`y and z`bar`w *last*",
+      "**good** then &#x78;**`foo`**&#x79; and &#x7a;**`bar`**&#x77; *last*",
     ],
     [
       "bold on linked code inside a word",
@@ -891,6 +1280,40 @@ describe("markdown round-trip", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe(saved);
+  });
+
+  it("should keep the link and drop the bold on linked code that holds a backtick", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              {
+                marks: [
+                  { attrs: { href: "https://e.com" }, type: "link" },
+                  { type: "bold" },
+                  { type: "code" },
+                ],
+                text: "a`b",
+                type: "text",
+              },
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe("[``a`b``](https://e.com)");
   });
 
   it("should keep the link on an image beside a bold image inside a word", ({
@@ -928,13 +1351,11 @@ describe("markdown round-trip", () => {
     });
 
     expect(serializeMarkdown(editor)).toBe(
-      "x![](i.png)y and [![](j.png)](https://e.com)"
+      "&#x78;**![](i.png)**&#x79; and [![](j.png)](https://e.com)"
     );
   });
 
-  it("should write no stray delimiters for bold code inside a word in a list", ({
-    onTestFinished,
-  }) => {
+  it("should keep bold code inside a word in a list", ({ onTestFinished }) => {
     const editor = new Editor({
       content: {
         content: [
@@ -971,7 +1392,7 @@ describe("markdown round-trip", () => {
       editor.destroy();
     });
 
-    expect(serializeMarkdown(editor)).toBe("- x`a`y");
+    expect(serializeMarkdown(editor)).toBe("- &#x78;**`a`**&#x79;");
   });
 
   it("should keep bold and italic around an image that ends the bold", ({
@@ -1611,6 +2032,14 @@ function open(markdown: string) {
 }
 
 describe("image tags", () => {
+  it("should read a sized image with a space after it as an image", () => {
+    const editor = load('<img src="a.png" alt="" width="100"> ');
+
+    expect(editor.state.doc.firstChild?.firstChild?.type.name).toBe("image");
+
+    editor.destroy();
+  });
+
   it("should parse a sized image tag alone on its line as an image with its width", () => {
     const editor = load('<img src="attachments/x.png" alt="shot" width="300">');
     const image = editor.state.doc.firstChild?.firstChild;
@@ -1792,7 +2221,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.splitListItem("listItem");
     editor.commands.insertContent("two");
 
-    expect(serializeMarkdown(editor)).toBe("a\n\n- one\n- two\n");
+    expect(serializeMarkdown(editor)).toBe("a\n\n* one\n* two\n");
 
     editor.destroy();
   });
@@ -2300,7 +2729,7 @@ describe("an edit in markdown written elsewhere", () => {
     editor.destroy();
   });
 
-  it("should write the whole list in the serializer's form when an item is added", () => {
+  it("should keep a list's own marker when an item is added", () => {
     const editor = open("first\n\n* one\n* two\n\n__last__\n");
 
     editor
@@ -2311,7 +2740,7 @@ describe("an edit in markdown written elsewhere", () => {
       .run();
 
     expect(serializeMarkdown(editor)).toBe(
-      "first\n\n- one\n- two\n- three\n\n__last__\n"
+      "first\n\n* one\n* two\n* three\n\n__last__\n"
     );
 
     editor.destroy();
@@ -2744,7 +3173,10 @@ const signatureOf = (doc: Node) => {
   return parts.join("\n");
 };
 
-/** The emphasis on each character and inline node, which a save can drop but not add. */
+/**
+ * The emphasis on each character and inline node. A space counts as holding
+ * none, since the serializer moves one at the edge of a text out of it.
+ */
 const emphasisOf = (doc: Node) => {
   const parts: string[][] = [];
 
@@ -2755,13 +3187,16 @@ const emphasisOf = (doc: Node) => {
 
     parts.push(
       ...(node.isText
-        ? Array.from(node.text ?? "", () => emphasis)
+        ? Array.from(node.text ?? "", (char) => (char === " " ? [] : emphasis))
         : [emphasis])
     );
   });
 
   return parts;
 };
+
+/** The serializer marks its own delimiters and the caret with these. */
+const PRIVATE_USE = /\p{Co}/u;
 
 describe("mark combinations", () => {
   type Marks = NonNullable<JSONContent["marks"]>;
@@ -2844,11 +3279,22 @@ describe("mark combinations", () => {
   );
 
   // A paragraph drops the spaces that open it.
+  //
+  // TODO: marked reads no link whose label holds a code span with a backtick
+  // ahead of anything else, the closing `**` for one. The save drops that bold
+  // to keep the link.
   const cases = [...alone, ...sideBySide].filter(
-    (content) => content[0]?.text?.startsWith(" ") !== true
+    (content) =>
+      content[0]?.text?.startsWith(" ") !== true &&
+      !content.some(
+        (inline) =>
+          inline.text === "a`b" &&
+          inline.marks?.includes(bold) === true &&
+          inline.marks.includes(link)
+      )
   );
 
-  it("should save each one without changing its text, code or links, or adding emphasis", ({
+  it("should save each one without changing its text, code, links or emphasis", ({
     onTestFinished,
   }) => {
     const editor = new Editor({
@@ -2868,19 +3314,847 @@ describe("mark combinations", () => {
         type: "doc",
       });
 
-      const emphasis = emphasisOf(before);
       const saved = fileMarkdown(manager, before);
       const after = editor.schema.nodeFromJSON(manager.parse(saved));
 
       return (
+        PRIVATE_USE.test(saved) ||
         signatureOf(after) !== signatureOf(before) ||
         fileMarkdown(manager, after) !== saved ||
-        emphasisOf(after).some((marks, index) =>
-          marks.some((mark) => emphasis[index]?.includes(mark) !== true)
+        JSON.stringify(emphasisOf(after)) !== JSON.stringify(emphasisOf(before))
+      );
+    });
+
+    expect(
+      changed.map((content) =>
+        fileMarkdown(
+          manager,
+          editor.schema.nodeFromJSON({
+            content: [{ content, type: "paragraph" }],
+            type: "doc",
+          })
         )
+      )
+    ).toStrictEqual([]);
+  });
+});
+
+const paragraphOf = (value: string) => ({
+  content: [{ text: value, type: "text" }],
+  type: "paragraph",
+});
+
+const listOf = (type: string, item: JSONContent) => ({
+  content: [item],
+  type,
+});
+
+/** The block without its lists' markers, which a save picks to keep lists apart. */
+const withoutMarkers = (node: JSONContent): JSONContent => ({
+  ...node,
+  attrs: { ...node.attrs, delimiter: undefined, marker: undefined },
+  content: node.content?.map(withoutMarkers),
+});
+
+const isImage = (node: Node) => node.type.name === "image";
+
+describe("block combinations in an item", () => {
+  const sizedImage: JSONContent = {
+    content: [{ attrs: { alt: "", src: "a.png", width: 100 }, type: "image" }],
+    type: "paragraph",
+  };
+
+  const blocks: JSONContent[] = [
+    paragraphOf("c"),
+    sizedImage,
+    { type: "paragraph" },
+    {
+      attrs: { level: 3 },
+      content: [{ text: "h", type: "text" }],
+      type: "heading",
+    },
+    { content: [{ text: "x = 1", type: "text" }], type: "codeBlock" },
+    { content: [paragraphOf("q")], type: "blockquote" },
+    { type: "horizontalRule" },
+    { content: [{ text: "<div>x</div>", type: "text" }], type: "htmlBlock" },
+    {
+      content: [
+        {
+          content: [{ content: [paragraphOf("h")], type: "tableHeader" }],
+          type: "tableRow",
+        },
+        {
+          content: [{ content: [paragraphOf("d")], type: "tableCell" }],
+          type: "tableRow",
+        },
+      ],
+      type: "table",
+    },
+    {
+      content: [{ text: "[x]: http://e.com", type: "text" }],
+      type: "linkDefinition",
+    },
+    {
+      attrs: { callout: "note" },
+      content: [paragraphOf("body")],
+      type: "blockquote",
+    },
+    listOf("bulletList", { content: [paragraphOf("b")], type: "listItem" }),
+    listOf("taskList", { content: [paragraphOf("k")], type: "taskItem" }),
+    listOf("orderedList", { content: [paragraphOf("n")], type: "listItem" }),
+    {
+      attrs: { start: 5 },
+      content: [{ content: [paragraphOf("n")], type: "listItem" }],
+      type: "orderedList",
+    },
+  ];
+
+  const cases = ["listItem", "taskItem"].flatMap((type) =>
+    [paragraphOf("a"), { type: "paragraph" }, sizedImage].flatMap((first) =>
+      blocks.flatMap((second) =>
+        [[], ...blocks.map((third) => [third])].flatMap((rest) => {
+          const content = [first, second, ...rest];
+
+          const list = listOf(type === "taskItem" ? "taskList" : "bulletList", {
+            content,
+            type,
+          });
+
+          return [
+            list,
+            listOf("bulletList", {
+              content: [paragraphOf("o"), list],
+              type: "listItem",
+            }),
+          ];
+        })
+      )
+    )
+  );
+
+  it("should reopen each one with the blocks it was saved with", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+
+    const changed = cases.filter((list) => {
+      // Through a transaction, as an edit would put the blocks there. The
+      // editor adds an empty paragraph under the list, which the file does
+      // not hold.
+      editor.commands.setContent({ content: [list], type: "doc" });
+
+      const before = editor.schema.nodeFromJSON({
+        content: editor.getJSON().content?.slice(0, -1),
+        type: "doc",
+      });
+
+      const saved = fileMarkdown(manager, before);
+      const after = editor.schema.nodeFromJSON(manager.parse(saved));
+
+      return (
+        JSON.stringify(withoutMarkers(contentOf(after))) !==
+          JSON.stringify(withoutMarkers(contentOf(before))) ||
+        fileMarkdown(manager, after) !== saved
       );
     });
 
     expect(changed).toStrictEqual([]);
+  });
+
+  it.each([
+    [
+      "a space after",
+      (image: JSONContent) => [image, { text: " ", type: "text" }],
+    ],
+    [
+      "a space before",
+      (image: JSONContent) => [{ text: " ", type: "text" }, image],
+    ],
+    [
+      "a line break after",
+      (image: JSONContent) => [image, { type: "hardBreak" }],
+    ],
+  ])("should keep a list under a sized image with %s it", (_name, around) => {
+    const editor = load("");
+
+    const content = around({
+      attrs: { alt: "", src: "a.png", width: 100 },
+      type: "image",
+    });
+
+    editor.commands.setContent({
+      content: [
+        listOf("bulletList", {
+          content: [
+            { content, type: "paragraph" },
+            listOf("bulletList", {
+              content: [paragraphOf("b")],
+              type: "listItem",
+            }),
+          ],
+          type: "listItem",
+        }),
+      ],
+      type: "doc",
+    });
+
+    const reopened = load(serializeMarkdown(editor));
+
+    editor.destroy();
+
+    const item = reopened.state.doc.firstChild?.firstChild;
+
+    expect(item?.firstChild?.type.name).toBe("paragraph");
+    expect(findChildren(reopened.state.doc, isImage)).toHaveLength(1);
+    expect(item?.lastChild?.type.name).toBe("bulletList");
+
+    reopened.destroy();
+  });
+});
+
+describe("lists in a row", () => {
+  const bullets = (value: string) =>
+    listOf("bulletList", { content: [paragraphOf(value)], type: "listItem" });
+
+  const tasks = (value: string) =>
+    listOf("taskList", { content: [paragraphOf(value)], type: "taskItem" });
+
+  const numbers = (value: string, start: number) => ({
+    attrs: { start },
+    content: [{ content: [paragraphOf(value)], type: "listItem" }],
+    type: "orderedList",
+  });
+
+  it.each([
+    ["two bullet lists", [bullets("a"), bullets("b")], "- a\n\n* b"],
+    [
+      "three bullet lists",
+      [bullets("a"), bullets("b"), bullets("c")],
+      "- a\n\n* b\n\n- c",
+    ],
+    ["two task lists", [tasks("a"), tasks("b")], "- [ ] a\n\n* [ ] b"],
+    [
+      "a numbered list that starts again",
+      [numbers("a", 1), numbers("c", 7)],
+      "1. a\n\n7) c",
+    ],
+    [
+      "three numbered lists",
+      [numbers("a", 1), numbers("b", 1), numbers("c", 1)],
+      "1. a\n\n1) b\n\n1. c",
+    ],
+    [
+      "bullet lists around an empty paragraph",
+      [bullets("a"), { type: "paragraph" }, bullets("b")],
+      "- a\n\n\n\n* b",
+    ],
+    [
+      "a bullet list and a task list around an empty paragraph",
+      [bullets("a"), { type: "paragraph" }, tasks("b")],
+      "- a\n\n\n\n* [ ] b",
+    ],
+    [
+      "a task list and a bullet list around an empty paragraph",
+      [tasks("a"), { type: "paragraph" }, bullets("b")],
+      "- [ ] a\n\n\n\n* b",
+    ],
+    [
+      "a bullet list, a task list and a bullet list",
+      [bullets("a"), tasks("b"), bullets("c")],
+      "- a\n\n- [ ] b\n\n- c",
+    ],
+    [
+      "two bullet lists in an item",
+      [
+        listOf("bulletList", {
+          content: [paragraphOf("o"), bullets("a"), bullets("b")],
+          type: "listItem",
+        }),
+      ],
+      "- o\n  - a\n  * b",
+    ],
+    [
+      "two bullet lists in a quote",
+      [{ content: [bullets("a"), bullets("b")], type: "blockquote" }],
+      "> - a\n>\n> * b",
+    ],
+  ])("should keep %s apart", (_name, content, markdown) => {
+    const editor = load("");
+
+    editor.commands.setContent({ content, type: "doc" });
+
+    // The editor adds an empty paragraph under a list that ends the note,
+    // which the file does not hold.
+    const before = editor.getJSON().content?.slice(0, -1);
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    const reopened = load(saved);
+
+    expect(saved).toBe(markdown);
+    expect(reopened.getJSON().content?.map(withoutMarkers)).toStrictEqual(
+      before?.map(withoutMarkers)
+    );
+    expect(serializeMarkdown(reopened)).toBe(saved);
+
+    reopened.destroy();
+  });
+
+  it.each([
+    ["- a\n\n* b", "- xa\n\n* b"],
+    ["* a\n\n- b", "* xa\n\n- b"],
+    ["+ a\n\n- b\n\n+ c", "+ xa\n\n- b\n\n+ c"],
+    ["- [ ] a\n\n* [x] b", "- [ ] xa\n\n* [x] b"],
+    ["1) a\n\n7. c", "1) xa\n\n7. c"],
+  ])("should keep the markers of %j through an edit", (markdown, edited) => {
+    const editor = load(markdown);
+
+    editor.commands.insertContentAt(3, "x");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved).toBe(edited);
+  });
+
+  it("should write the other delimiter for a number typed below a list", () => {
+    const editor = load("1. a\n2. b\n\n");
+
+    editor.commands.focus("end");
+    editor.view.someProp("handleTextInput", (handle) =>
+      handle(
+        editor.view,
+        editor.state.selection.from,
+        editor.state.selection.from,
+        "7. ",
+        () => editor.state.tr.insertText("7. ")
+      )
+    );
+    editor.commands.insertContent("c");
+
+    expect(serializeMarkdown(editor)).toBe("1. a\n2. b\n\n7) c");
+
+    editor.destroy();
+  });
+
+  it("should give the lower list the other marker once the text between two lists is deleted", () => {
+    const markdown = "- a\n\nmid\n\n- b";
+    const editor = load(markdown);
+
+    rememberSources(converterOf(editor), editor.state.doc, markdown);
+    editor.commands.deleteRange({ from: 7, to: 12 });
+
+    expect(serializeMarkdown(editor)).toBe("- a\n\n* b");
+
+    editor.destroy();
+  });
+
+  it.each([
+    [
+      "the blank lines under the lower list",
+      "- a\n\nmid\n\n- b\n\n\n\nend\n",
+      "- a\n\n\n\n* b\n\n\n\nend\n",
+    ],
+    [
+      "a third list that has another marker",
+      "- a\n\nmid\n\n- b\n\n*   c\n",
+      "- a\n\n\n\n+ b\n\n*   c\n",
+    ],
+  ])(
+    "should keep %s once the text between two lists is deleted",
+    (_name, markdown, edited) => {
+      const editor = load(markdown);
+
+      rememberSources(converterOf(editor), editor.state.doc, markdown);
+      editor.commands.deleteRange({ from: 8, to: 11 });
+
+      expect(serializeMarkdown(editor)).toBe(edited);
+
+      editor.destroy();
+    }
+  );
+
+  it("should pick another marker again once a third list is right below", () => {
+    const markdown = "- a\n\nmid\n\n- b\n\nend\n\n* c";
+    const editor = load(markdown);
+
+    rememberSources(converterOf(editor), editor.state.doc, markdown);
+    editor.commands.deleteRange({ from: 7, to: 12 });
+
+    expect(serializeMarkdown(editor)).toBe("- a\n\n* b\n\nend\n\n* c");
+
+    editor.commands.deleteRange({ from: 14, to: 19 });
+
+    expect(serializeMarkdown(editor)).toBe("- a\n\n+ b\n\n* c");
+
+    editor.destroy();
+  });
+
+  it.each([
+    ["- a\n\nmid\n\n-   b\n- c\n", "- a\n\nnew\n\n-   b\n- c\n"],
+    ["1. a\n\nmid\n\n3. b\n", "1. a\n\nnew\n\n3. b\n"],
+    ["- [ ] a\n\nmid\n\n- [ ] b\n", "- [ ] a\n\nnew\n\n- [ ] b\n"],
+  ])(
+    "should write the lower list of %j as it was once text parts the two again",
+    (markdown, edited) => {
+      const editor = load(markdown);
+
+      rememberSources(converterOf(editor), editor.state.doc, markdown);
+
+      const from = editor.state.doc.child(0).nodeSize + 1;
+
+      editor.commands.deleteRange({ from, to: from + 3 });
+
+      expect(serializeMarkdown(editor)).not.toContain("mid");
+
+      editor.commands.insertContentAt(from, "new");
+
+      expect(serializeMarkdown(editor)).toBe(edited);
+
+      editor.destroy();
+    }
+  );
+});
+
+const markedText = (value: string, types: string[]) => ({
+  marks: types.map((type) => ({ type })),
+  text: value,
+  type: "text",
+});
+
+describe("marks that cross inside a word", () => {
+  const sets = [["bold"], ["italic"], ["strike"]];
+
+  const crossings = sets.flatMap((first) =>
+    sets.flatMap((second) =>
+      second === first
+        ? []
+        : [
+            [
+              markedText("on", first),
+              markedText("etw", [...first, ...second]),
+              markedText("o", second),
+            ],
+            [
+              markedText("on", first),
+              markedText("etw", [...first, ...second]),
+              markedText("o", second),
+              markedText("nce", [...first, ...second]),
+              markedText("mo", first),
+            ],
+          ]
+    )
+  );
+
+  const cases = crossings.flatMap((inline) =>
+    ["", "x", "x "].flatMap((left) =>
+      ["", "y", " y", "."].map((right) => [
+        ...(left === "" ? [] : [{ text: left, type: "text" }]),
+        ...inline,
+        ...(right === "" ? [] : [{ text: right, type: "text" }]),
+      ])
+    )
+  );
+
+  it("should spell a crossing the same with the caret anywhere in it", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              { text: "a", type: "text" },
+              markedText("on", ["italic"]),
+              markedText("etw", ["bold", "italic"]),
+              markedText("o", ["bold"]),
+              { text: "b c", type: "text" },
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+    const { state } = editor;
+
+    const spellings = Array.from({ length: 11 }, (_unused, index) =>
+      fileMarkdown(
+        manager,
+        state.apply(state.tr.insertText("\uE000", index + 1)).doc
+      ).replace("\uE000", "")
+    );
+
+    expect(new Set(spellings)).toStrictEqual(
+      new Set(["a*on**etw***__o__&#x62; c"])
+    );
+  });
+
+  it("should spell bold punctuation inside a word the same with the caret anywhere in it", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              { text: "x", type: "text" },
+              markedText("(a)", ["bold"]),
+              { text: "y", type: "text" },
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+    const { state } = editor;
+
+    const spellings = Array.from({ length: 6 }, (_unused, index) =>
+      fileMarkdown(
+        manager,
+        state.apply(state.tr.insertText("\uE000", index + 1)).doc
+      ).replace("\uE000", "")
+    );
+
+    expect(new Set(spellings)).toStrictEqual(new Set(["&#x78;**(a)**&#x79;"]));
+  });
+
+  it("should keep bold punctuation inside a word in a heading", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            attrs: { level: 1 },
+            content: [
+              { text: "x", type: "text" },
+              markedText("(a)", ["bold"]),
+              { text: "y", type: "text" },
+            ],
+            type: "heading",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe("# &#x78;**(a)**&#x79;");
+  });
+
+  it("should keep bold punctuation inside a word in a table cell", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              {
+                content: [
+                  {
+                    content: [
+                      {
+                        content: [
+                          { text: "x", type: "text" },
+                          markedText("(a)", ["bold"]),
+                          { text: "y", type: "text" },
+                        ],
+                        type: "paragraph",
+                      },
+                    ],
+                    type: "tableHeader",
+                  },
+                ],
+                type: "tableRow",
+              },
+            ],
+            type: "table",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    expect(serializeMarkdown(editor)).toBe(
+      `| &#x78;**(a)**&#x79; |\n| ${"-".repeat(19)} |`
+    );
+  });
+
+  it("should reopen each one with the marks it was saved with", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+
+    const changed = cases.flatMap((content) => {
+      const before = editor.schema.nodeFromJSON({
+        content: [{ content, type: "paragraph" }],
+        type: "doc",
+      });
+
+      const saved = fileMarkdown(manager, before);
+      const after = editor.schema.nodeFromJSON(manager.parse(saved));
+
+      return after.eq(before) && fileMarkdown(manager, after) === saved
+        ? []
+        : [saved];
+    });
+
+    expect(changed).toStrictEqual([]);
+  });
+});
+
+describe("marked texts in a row", () => {
+  const texts = [
+    ["bold"],
+    ["italic"],
+    ["strike"],
+    ["bold", "italic"],
+    ["bold", "strike"],
+    ["italic", "strike"],
+    [],
+  ].flatMap((types) => ["a", "(a)"].map((value) => markedText(value, types)));
+
+  // Two texts with the same marks are one text.
+  const after = (inline: JSONContent) =>
+    texts.filter(
+      (next) => JSON.stringify(next.marks) !== JSON.stringify(inline.marks)
+    );
+
+  const cases = texts.flatMap((first) =>
+    after(first).flatMap((second) =>
+      [[], ...after(second).map((third) => [third])].flatMap((rest) => [
+        [first, second, ...rest],
+        [
+          { text: "x", type: "text" },
+          first,
+          second,
+          ...rest,
+          { text: "y", type: "text" },
+        ],
+      ])
+    )
+  );
+
+  it("should reopen each one with the emphasis and code it was saved with", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    const manager = converterOf(editor);
+
+    const changed = cases.flatMap((content) => {
+      const before = editor.schema.nodeFromJSON({
+        content: [{ content, type: "paragraph" }],
+        type: "doc",
+      });
+
+      const saved = fileMarkdown(manager, before);
+      const reopened = editor.schema.nodeFromJSON(manager.parse(saved));
+
+      return PRIVATE_USE.test(saved) ||
+        signatureOf(reopened) !== signatureOf(before) ||
+        fileMarkdown(manager, reopened) !== saved ||
+        JSON.stringify(emphasisOf(reopened)) !==
+          JSON.stringify(emphasisOf(before))
+        ? [saved]
+        : [];
+    });
+
+    expect(changed).toStrictEqual([]);
+  });
+
+  const sets = [
+    [],
+    ["bold"],
+    ["italic"],
+    ["strike"],
+    ["bold", "italic"],
+    ["bold", "strike"],
+    ["italic", "strike"],
+    ["bold", "italic", "strike"],
+  ];
+
+  // Each set beside a different one, since two texts with the same marks are
+  // one text.
+  const rowsOf = (length: number): string[][][] =>
+    length === 0
+      ? [[]]
+      : rowsOf(length - 1).flatMap((row) =>
+          sets.flatMap((types) =>
+            types === row.at(-1) ? [] : [[...row, types]]
+          )
+        );
+
+  it.each([
+    ["words", " "],
+    ["parts of a word", ""],
+  ])(
+    "should reopen any marks on four %s in a row as they were saved",
+    (_name, space) => {
+      const editor = load("");
+      const manager = converterOf(editor);
+
+      const changed = rowsOf(4).flatMap((row) => {
+        const before = editor.schema.nodeFromJSON({
+          content: [
+            {
+              content: row.map((types, index) =>
+                markedText(`aa${index === row.length - 1 ? "" : space}`, types)
+              ),
+              type: "paragraph",
+            },
+          ],
+          type: "doc",
+        });
+
+        const saved = fileMarkdown(manager, before);
+        const reopened = editor.schema.nodeFromJSON(manager.parse(saved));
+
+        return signatureOf(reopened) !== signatureOf(before) ||
+          fileMarkdown(manager, reopened) !== saved ||
+          JSON.stringify(emphasisOf(reopened)) !==
+            JSON.stringify(emphasisOf(before))
+          ? [saved]
+          : [];
+      });
+
+      editor.destroy();
+
+      expect(changed).toStrictEqual([]);
+    }
+  );
+
+  it.each([
+    [
+      ["bold", "italic", "strike"],
+      ["italic", "strike"],
+      ["strike"],
+      "~~***aa** bb* cc~~",
+    ],
+    [
+      ["bold", "italic", "strike"],
+      ["bold", "strike"],
+      ["strike"],
+      "~~***aa* bb** cc~~",
+    ],
+  ])(
+    "should nest %j, %j and %j by how far each mark runs",
+    (first, second, third, markdown) => {
+      const editor = load("");
+
+      editor.commands.setContent({
+        content: [
+          {
+            content: [
+              markedText("aa", first),
+              markedText(" bb", second),
+              markedText(" cc", third),
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      });
+
+      expect(serializeMarkdown(editor)).toBe(markdown);
+
+      editor.destroy();
+    }
+  );
+
+  it.each([
+    [
+      "bold punctuation between struck text",
+      [
+        markedText("(a)", ["italic", "strike"]),
+        markedText("b.", ["bold", "italic"]),
+        markedText("c.", ["italic", "strike"]),
+      ],
+    ],
+    [
+      "a bold image ahead of struck text",
+      [
+        {
+          attrs: { alt: "", src: "a.png" },
+          marks: [{ type: "bold" }, { type: "italic" }],
+          type: "image",
+        },
+        markedText("bb", ["italic", "strike"]),
+        markedText("cc", ["bold", "italic"]),
+      ],
+    ],
+  ])("should keep every mark on italic around %s", (_name, content) => {
+    const editor = load("");
+    const manager = converterOf(editor);
+
+    const before = editor.schema.nodeFromJSON({
+      content: [{ content, type: "paragraph" }],
+      type: "doc",
+    });
+
+    const reopened = editor.schema.nodeFromJSON(
+      manager.parse(fileMarkdown(manager, before))
+    );
+
+    expect(emphasisOf(reopened)).toStrictEqual(emphasisOf(before));
+
+    editor.destroy();
   });
 });
