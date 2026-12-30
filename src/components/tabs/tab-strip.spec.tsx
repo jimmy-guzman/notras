@@ -409,6 +409,29 @@ describe("tab strip", () => {
       ).toBeInTheDocument();
     });
 
+    it("should keep a backslash in a Unix file name out of its folder", async () => {
+      await mountStrip([
+        { id: "a", kind: "note", path: "a.md" },
+        { id: "b", kind: "csv", path: String.raw`/notes/a\b.csv` },
+        { id: "c", kind: "note", path: "work/c.md" },
+        { id: "d", kind: "csv", path: String.raw`/tmp/a\b.csv` },
+      ]);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      const groups = within(await screen.findByRole("menu")).getAllByRole(
+        "group"
+      );
+
+      expect(
+        groups.map(
+          (group) => within(group).getAllByRole("menuitemradio").length
+        )
+      ).toStrictEqual([2, 1, 1]);
+      expect(screen.getByRole("group", { name: "/tmp" })).toBeInTheDocument();
+    });
+
     it("should show the tab picked from a folder's group", async () => {
       localStorage.setItem(
         "tabs",

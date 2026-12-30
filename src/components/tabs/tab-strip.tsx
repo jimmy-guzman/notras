@@ -341,11 +341,12 @@ function TabItem({ active, notesDir, sole, tab }: TabItemProps) {
 const DRIVE = /^[a-z]:$/iu;
 
 /**
- * The folder an absolute path sits in, split on `/` or Windows' `\`. A root
+ * The folder an absolute path sits in, split on `/` for a Unix path, which
+ * starts with one and may hold a `\` in a name, and on `\` for Windows. A root
  * keeps its separator, so it never reads as the library root's `""`.
  */
 function hostFolder(path: string) {
-  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const cut = path.lastIndexOf(path.startsWith("/") ? "/" : "\\");
   const folder = path.slice(0, cut);
 
   return folder === "" || DRIVE.test(folder) ? path.slice(0, cut + 1) : folder;
@@ -374,13 +375,18 @@ function tabFolder(tab: Tab, notesDir: string) {
   }
 
   const host = unprefixed(tab.path);
-  const root = unprefixed(notesDir).replace(/[\\/]$/u, "");
+  const plainRoot = unprefixed(notesDir);
+  const separator = plainRoot.startsWith("/") ? "/" : "\\";
+
+  const root = plainRoot.endsWith(separator)
+    ? plainRoot.slice(0, -1)
+    : plainRoot;
 
   const inside =
-    host.startsWith(root) && ["/", "\\"].includes(host.charAt(root.length));
+    host.startsWith(root) && host.charAt(root.length) === separator;
 
   return inside
-    ? noteFolder(host.slice(root.length + 1).replaceAll("\\", "/"))
+    ? noteFolder(host.slice(root.length + 1).replaceAll(separator, "/"))
     : hostFolder(host);
 }
 
