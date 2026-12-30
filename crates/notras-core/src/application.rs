@@ -1524,9 +1524,7 @@ impl Library {
         if runs_on_open(&located.name, &metadata) {
             return Err("That file is a program".into());
         }
-        Ok(path
-            .split('/')
-            .fold(self.notes_dir.clone(), |host, part| host.join(part)))
+        Ok(dunce::canonicalize(self.notes_dir.join(path))?)
     }
 
     pub fn attach_image(&self, base64_data: &str) -> Result<String, CommandError> {
@@ -2972,6 +2970,22 @@ mod tests {
                 .unwrap(),
             root.join("docs/my spec.pdf")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_keep_the_verbatim_prefix_on_a_linked_file_past_the_path_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let folder = ["a".repeat(100), "b".repeat(100), "c".repeat(100)].join("/");
+        fs::create_dir_all(directory.path().join(&folder)).unwrap();
+        fs::write(directory.path().join(&folder).join("spec.pdf"), "pdf").unwrap();
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+
+        let opened = library
+            .linked_file_path("a.md", &format!("{folder}/spec.pdf"))
+            .unwrap();
+
+        assert!(opened.to_str().unwrap().starts_with(r"\\?\"));
     }
 
     #[test]
