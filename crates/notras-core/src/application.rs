@@ -1524,7 +1524,9 @@ impl Library {
         if runs_on_open(&located.name, &metadata) {
             return Err("That file is a program".into());
         }
-        Ok(self.notes_dir.join(path))
+        Ok(path
+            .split('/')
+            .fold(self.notes_dir.clone(), |host, part| host.join(part)))
     }
 
     pub fn attach_image(&self, base64_data: &str) -> Result<String, CommandError> {
@@ -2960,8 +2962,9 @@ mod tests {
         assert_eq!(
             library
                 .linked_file_path("projects/a.md", "../docs/my%20spec.pdf")
-                .unwrap(),
-            root.join("docs/my spec.pdf")
+                .unwrap()
+                .into_os_string(),
+            root.join("docs").join("my spec.pdf").into_os_string()
         );
         assert_eq!(
             library

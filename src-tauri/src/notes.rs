@@ -246,9 +246,10 @@ pub async fn create_note<R: Runtime>(
         let state = app.state::<AppState>();
         let (result, changed) = state.library.mutate(|library| {
             let receipt = library.create_note(&options)?;
-            let host_path = library
-                .directory()
-                .join(&receipt.path)
+            let host_path = receipt
+                .path
+                .split('/')
+                .fold(library.directory().to_owned(), |host, part| host.join(part))
                 .into_os_string()
                 .into_string()
                 .ok();
