@@ -54,12 +54,20 @@ export interface TabState {
 /**
  * Where a tab's file is on disk. A note's path is relative to the notes dir
  * and an external file's is already absolute, so the two need joining before
- * anything outside the app can use one.
+ * anything outside the app can use one. A note joins with the notes dir's own
+ * separator, since after Windows' `\\?\` prefix a `/` reads as part of a name.
+ * Only a Unix path starts with `/`, and a Unix folder name may hold a `\`.
  */
 export function tabFullPath(tab: Tab, notesDir: string) {
-  return tab.kind === "note"
-    ? `${tab.openingNotesDir ?? notesDir}/${tab.path}`
-    : tab.path;
+  if (tab.kind !== "note") {
+    return tab.path;
+  }
+
+  const root = tab.openingNotesDir ?? notesDir;
+  const separator = root.startsWith("/") ? "/" : "\\";
+  const base = root.endsWith(separator) ? root.slice(0, -1) : root;
+
+  return `${base}${separator}${tab.path.replaceAll("/", separator)}`;
 }
 
 function indexOfId(tabs: Tab[], id: string) {

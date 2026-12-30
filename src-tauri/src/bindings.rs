@@ -264,7 +264,7 @@ mod tests {
                 "to": "tab",
                 "open": {
                     "kind": "external",
-                    "path": fs::canonicalize(outside.join("other.md")).unwrap().to_string_lossy()
+                    "path": notras_core::canonicalize(outside.join("other.md")).unwrap().to_string_lossy()
                 }
             })
         );
@@ -345,7 +345,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let directory = tempfile::tempdir().unwrap();
-        let script = fs::canonicalize(directory.path()).unwrap().join("setup.sh");
+        let script = notras_core::canonicalize(directory.path())
+            .unwrap()
+            .join("setup.sh");
         fs::write(&script, "#!/bin/sh\n").unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         let contract = builder::<tauri::test::MockRuntime>();
@@ -565,7 +567,9 @@ mod tests {
         assert_eq!(capture["path"], "buy-milk.md");
         assert_eq!(
             capture["hostPath"],
-            json!(directory.path().canonicalize().unwrap().join("buy-milk.md"))
+            json!(notras_core::canonicalize(directory.path())
+                .unwrap()
+                .join("buy-milk.md"))
         );
         let collision = invoke(
             &window,
@@ -738,7 +742,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         // The store keeps the selected string while get_notes_dir returns the
         // resolved root, so the equality below needs a root that resolves to itself.
-        let root = directory.path().canonicalize().unwrap();
+        let root = notras_core::canonicalize(directory.path()).unwrap();
         let initial = root.join("initial");
         let first = root.join("first");
         let second = root.join("second");
@@ -900,7 +904,7 @@ mod tests {
         std::os::unix::fs::symlink(&real, &alias).unwrap();
         let library = Library::open(&alias, &directory.path().join(".index")).unwrap();
         let notes_dir = library.directory().to_owned();
-        assert_eq!(notes_dir, real.canonicalize().unwrap());
+        assert_eq!(notes_dir, notras_core::canonicalize(&real).unwrap());
         assert_ne!(notes_dir, alias);
         let contract = builder::<tauri::test::MockRuntime>();
         let app = tauri::test::mock_builder()
@@ -1001,7 +1005,7 @@ mod tests {
         );
         assert_eq!(
             invoke(&window, "get_notes_dir", json!({})).unwrap(),
-            json!(real.canonicalize().unwrap())
+            json!(notras_core::canonicalize(&real).unwrap())
         );
         let settings: Value = serde_json::from_slice(
             &fs::read(directory.path().join("settings/settings.json")).unwrap(),
@@ -1062,13 +1066,13 @@ mod tests {
         contract.mount_events(&app).unwrap();
         assert_eq!(
             invoke(&search, "get_notes_dir", json!({})).unwrap(),
-            json!(notes.canonicalize().unwrap())
+            json!(notras_core::canonicalize(&notes).unwrap())
         );
         invoke(&main, "get_appearance", json!({})).unwrap();
         assert!(invoke(&search, "get_appearance", json!({})).is_err());
 
         let selection = json!({
-            "notes_dir": notes.canonicalize().unwrap(),
+            "notes_dir": notras_core::canonicalize(&notes).unwrap(),
             "path": "plan.md",
             "snippet": "The itinerary",
             "title": "Plan"
@@ -1110,7 +1114,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             change["directory"],
-            json!(replacement.canonicalize().unwrap())
+            json!(notras_core::canonicalize(&replacement).unwrap())
         );
         assert_eq!(
             change["files"],
@@ -1168,7 +1172,7 @@ mod tests {
             "read_note",
             json!({
                 "path": "plan.md",
-                "expectedNotesDir": old.canonicalize().unwrap(),
+                "expectedNotesDir": notras_core::canonicalize(&old).unwrap(),
             }),
         )
         .unwrap_err();
@@ -1178,7 +1182,7 @@ mod tests {
             "read_note",
             json!({
                 "path": "plan.md",
-                "expectedNotesDir": current.canonicalize().unwrap(),
+                "expectedNotesDir": notras_core::canonicalize(&current).unwrap(),
             }),
         )
         .unwrap();

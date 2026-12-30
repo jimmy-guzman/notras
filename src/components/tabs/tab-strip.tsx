@@ -49,6 +49,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -58,7 +59,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { noteTitle } from "@/core/notes";
+import { noteFolder, noteTitle } from "@/core/notes";
 import { noteQueries, notesDirQuery } from "@/data/queries";
 import { shortcuts } from "@/data/shortcuts";
 import { copyTabPath } from "@/lib/tabs/copy-path";
@@ -77,6 +78,7 @@ import {
 import type { TabSnapshot } from "@/lib/tabs/store";
 import type { Tab, TabStep } from "@/lib/tabs/tab";
 import {
+  fileKind,
   stepTab,
   tabButtonId,
   tabFullPath,
@@ -336,6 +338,52 @@ function TabItem({ active, notesDir, sole, tab }: TabItemProps) {
   );
 }
 
+const DRIVE = /^[a-z]:$/iu;
+
+/**
+ * The folder an absolute path sits in, split on `/` or Windows' `\`. A root
+ * keeps its separator, so it never reads as the library root's `""`.
+ */
+function hostFolder(path: string) {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  const folder = path.slice(0, cut);
+
+  return folder === "" || DRIVE.test(folder) ? path.slice(0, cut + 1) : folder;
+}
+
+/**
+ * A canonical Windows path read as its plain spelling. Rust keeps the `\\?\`
+ * prefix on a share and where the plain spelling cannot reach the file, so a
+ * heading reads it plain, and a long file under a short notes dir differs from
+ * it by the prefix alone. Kept in parity with `unprefixed` in
+ * `crates/notras-core/src/relative_path.rs`.
+ */
+function unprefixed(path: string) {
+  return path.replace(/^\\\\\?\\UNC\\/u, "\\\\").replace(/^\\\\\?\\/u, "");
+}
+
+/**
+ * The folder a tab's file sits in, as the library spells it inside the notes
+ * dir, `""` at its root or for a draft, and absolute outside it. A csv or code
+ * path is canonical, as the notes dir is, so a prefix check on their plain
+ * spellings places it.
+ */
+function tabFolder(tab: Tab, notesDir: string) {
+  if (fileKind(tab.kind) === "note") {
+    return noteFolder(tab.path);
+  }
+
+  const host = unprefixed(tab.path);
+  const root = unprefixed(notesDir).replace(/[\\/]$/u, "");
+
+  const inside =
+    host.startsWith(root) && ["/", "\\"].includes(host.charAt(root.length));
+
+  return inside
+    ? noteFolder(host.slice(root.length + 1).replaceAll("\\", "/"))
+    : hostFolder(host);
+}
+
 interface TabListItemProps {
   tab: Tab;
 }
@@ -352,14 +400,23 @@ function TabListItem({ tab }: TabListItemProps) {
 
 interface TabListMenuProps {
   activeId: string;
+  notesDir: string;
   tabs: Tab[];
 }
 
-/** Every open tab, including the ones the strip has no room for. */
-function TabListMenu({ activeId, tabs }: TabListMenuProps) {
+/**
+ * Every open tab, including the ones the strip has no room for, under its
+ * folder once they span more than one. Root notes and drafts lead with no
+ * heading, then each folder where its first tab sits in the strip.
+ */
+function TabListMenu({ activeId, notesDir, tabs }: TabListMenuProps) {
   const open = useTabListOpen();
   const picked = useRef(false);
   const chevron = useRef<HTMLButtonElement>(null);
+
+  const groups = [
+    ...Map.groupBy(tabs, (tab) => tabFolder(tab, notesDir)),
+  ].toSorted(([left], [right]) => Number(left !== "") - Number(right !== ""));
 
   useHotkey(shortcuts["show tabs"], () => {
     setTabListOpen(true);
@@ -428,11 +485,20 @@ function TabListMenu({ activeId, tabs }: TabListMenuProps) {
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent className="w-56" finalFocus={focusOnClose}>
-        <DropdownMenuRadioGroup onValueChange={pick} value={activeId}>
-          {tabs.map((tab) => (
-            <TabListItem key={tab.id} tab={tab} />
-          ))}
-        </DropdownMenuRadioGroup>
+        {groups.map(([folder, members]) => (
+          <DropdownMenuRadioGroup
+            key={folder}
+            onValueChange={pick}
+            value={activeId}
+          >
+            {groups.length > 1 && folder !== "" ? (
+              <DropdownMenuLabel>{folder}</DropdownMenuLabel>
+            ) : null}
+            {members.map((tab) => (
+              <TabListItem key={tab.id} tab={tab} />
+            ))}
+          </DropdownMenuRadioGroup>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -533,7 +599,7 @@ function TabList({ activeId, tabs }: TabListProps) {
 
   return (
     <>
-      <TabListMenu activeId={activeId} tabs={tabs} />
+      <TabListMenu activeId={activeId} notesDir={notesDir} tabs={tabs} />
       <DndContext
         accessibility={{ announcements: ANNOUNCEMENTS }}
         collisionDetection={closestCenter}

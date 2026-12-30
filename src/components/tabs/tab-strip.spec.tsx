@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore } from "@tanstack/react-store";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Suspense } from "react";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -31,11 +31,12 @@ type NoteMeta = Omit<NoteMeta_Serialize, "createdAt" | "updatedAt"> & {
 async function mountStrip(
   tabs: Tab[],
   activeId = tabs[0]?.id ?? "",
-  notes: NoteMeta[] = []
+  notes: NoteMeta[] = [],
+  notesDir = "/notes"
 ) {
   mockIPC((command) => {
     if (command === "get_notes_dir") {
-      return "/notes";
+      return notesDir;
     }
 
     if (command === "list_notes") {
@@ -246,6 +247,197 @@ describe("tab strip", () => {
       expect(
         screen.getByRole("menuitemradio", { name: "b" })
       ).not.toBeChecked();
+    });
+
+    it("should list tabs under their folders with root notes first", async () => {
+      await mountStrip(
+        [
+          { id: "a", kind: "note", path: "work/a.md" },
+          { id: "b", kind: "note", path: "b.md" },
+          { id: "c", kind: "note", path: "ideas/c.md" },
+          { id: "d", kind: "note", path: "work/d.md" },
+          { id: "e", kind: "draft", path: "" },
+        ],
+        "d"
+      );
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      const groups = within(await screen.findByRole("menu")).getAllByRole(
+        "group"
+      );
+
+      expect(
+        groups.map((group) =>
+          within(group)
+            .getAllByRole("menuitemradio")
+            .map((item) => item.textContent)
+        )
+      ).toStrictEqual([["b", "untitled"], ["a", "d"], ["c"]]);
+      expect(
+        within(screen.getByRole("group", { name: "work" })).getByRole(
+          "menuitemradio",
+          { name: "d" }
+        )
+      ).toBeChecked();
+      expect(screen.getByRole("group", { name: "ideas" })).toBeInTheDocument();
+    });
+
+    it("should list tabs from one folder with no headings", async () => {
+      await mountStrip([
+        { id: "a", kind: "note", path: "work/a.md" },
+        { id: "b", kind: "note", path: "work/b.md" },
+      ]);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      expect(
+        await screen.findByRole("menuitemradio", { name: "b" })
+      ).toBeInTheDocument();
+      expect(screen.queryByText("work")).not.toBeInTheDocument();
+    });
+
+    it("should group a file by its library folder inside the library and its absolute folder outside", async () => {
+      await mountStrip([
+        { id: "a", kind: "csv", path: "/notes/data/x.csv" },
+        { id: "b", kind: "external", path: "/elsewhere/y.md" },
+        { id: "c", kind: "code", path: "/notes-archive/z.ts" },
+        { id: "d", kind: "external", path: "/w.md" },
+      ]);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      expect(
+        within(await screen.findByRole("group", { name: "data" })).getByRole(
+          "menuitemradio",
+          { name: "x.csv" }
+        )
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("group", { name: "/elsewhere" })).getByRole(
+          "menuitemradio",
+          { name: "y" }
+        )
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("group", { name: "/notes-archive" })).getByRole(
+          "menuitemradio",
+          { name: "z.ts" }
+        )
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("group", { name: "/" })).getByRole(
+          "menuitemradio",
+          { name: "w" }
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("should head a Windows file outside the library by its folder", async () => {
+      await mountStrip([
+        { id: "a", kind: "note", path: "a.md" },
+        { id: "b", kind: "csv", path: String.raw`C:\Users\me\x.csv` },
+        { id: "c", kind: "code", path: String.raw`\\?\UNC\server\share\s.ts` },
+        { id: "d", kind: "external", path: String.raw`C:\y.md` },
+      ]);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      expect(
+        within(
+          await screen.findByRole("group", { name: String.raw`C:\Users\me` })
+        ).getByRole("menuitemradio", { name: "x.csv" })
+      ).toBeInTheDocument();
+      expect(
+        within(
+          screen.getByRole("group", { name: String.raw`\\server\share` })
+        ).getByRole("menuitemradio", { name: "s.ts" })
+      ).toBeInTheDocument();
+      expect(
+        within(screen.getByRole("group", { name: "C:\\" })).getByRole(
+          "menuitemradio",
+          { name: "y" }
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("should group a Windows file Rust keeps verbatim by its library folder", async () => {
+      await mountStrip(
+        [
+          { id: "a", kind: "note", path: "a.md" },
+          { id: "b", kind: "csv", path: String.raw`\\?\C:\notes\deep\x.csv` },
+        ],
+        "a",
+        [],
+        String.raw`C:\notes`
+      );
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      expect(
+        within(await screen.findByRole("group", { name: "deep" })).getByRole(
+          "menuitemradio",
+          { name: "x.csv" }
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("should group a file in a notes dir at a drive root by its library folder", async () => {
+      await mountStrip(
+        [
+          { id: "a", kind: "note", path: "a.md" },
+          { id: "b", kind: "csv", path: String.raw`D:\x\a.csv` },
+        ],
+        "a",
+        [],
+        "D:\\"
+      );
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+
+      expect(
+        within(await screen.findByRole("group", { name: "x" })).getByRole(
+          "menuitemradio",
+          { name: "a.csv" }
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("should show the tab picked from a folder's group", async () => {
+      localStorage.setItem(
+        "tabs",
+        JSON.stringify({
+          activeId: "a",
+          carets: {},
+          tabs: [
+            { id: "a", kind: "note", path: "a.md" },
+            { id: "b", kind: "note", path: "work/b.md" },
+          ],
+        })
+      );
+      restoreTabs();
+      onTestFinished(() => {
+        closeTab("a");
+        closeTab("b");
+      });
+      await mountStrip(getTabState().tabs);
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "show tabs" }));
+      await user.click(
+        within(await screen.findByRole("group", { name: "work" })).getByRole(
+          "menuitemradio",
+          { name: "b" }
+        )
+      );
+
+      expect(getTabState().activeId).toBe("b");
     });
 
     it("should keep the showing tab when an arrow key is pressed on new note", async () => {

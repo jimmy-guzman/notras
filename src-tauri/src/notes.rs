@@ -515,7 +515,7 @@ fn switch_notes_dir<R: Runtime>(
     // Switches can run on different blocking workers. Keep their saved setting,
     // library swap and watcher replacement in the same order.
     let mut watcher = state.watcher();
-    let same_directory = match std::fs::canonicalize(path) {
+    let same_directory = match notras_core::canonicalize(path) {
         Ok(directory) => directory == state.library().directory(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         Err(error) => return Err(error.into()),

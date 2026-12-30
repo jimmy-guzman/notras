@@ -32,6 +32,7 @@ pub use application::{
     PendingOpen, SaveName, SaveOutcome,
 };
 pub use conflicts::{clear_conflict, read_conflict, stash_conflict, ConflictStash};
+pub use dunce::canonicalize;
 pub use images::{ImageList, ImageWalk};
 pub use queries::{
     has_search_words, CountedTag, Found, FoundLine, FoundNote, LibrarySearch, NoteFilters,
@@ -61,7 +62,7 @@ impl Library {
     /// root. Scanning is a separate operation so the host can start it off its UI thread.
     pub fn open(notes_dir: &Path, cache_dir: &Path) -> Result<Self, CommandError> {
         fs::create_dir_all(notes_dir)?;
-        let notes_dir = notes_dir.canonicalize()?;
+        let notes_dir = dunce::canonicalize(notes_dir)?;
         let root = Dir::open_ambient_dir(&notes_dir, ambient_authority())?;
         let index_dir = cache_dir.join(index_key(&notes_dir));
         let conn = index::open(&index_dir)?;
@@ -152,6 +153,16 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn should_spell_the_library_directory_without_the_verbatim_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+
+        assert!(!library.directory().to_string_lossy().starts_with(r"\\?\"));
+    }
 
     #[test]
     fn should_reconcile_external_files_without_echoing_saved_mutations() {
@@ -325,7 +336,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         std::os::unix::fs::symlink(&root, &link).unwrap();
         let library = Library::open(&link, &directory.path().join(".index")).unwrap();
-        let note = root.canonicalize().unwrap().join("note.md");
+        let note = dunce::canonicalize(&root).unwrap().join("note.md");
         fs::write(&note, "# note").unwrap();
 
         let mut scan = library.begin_observations(vec![note]);

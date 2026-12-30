@@ -896,7 +896,9 @@ mod tests {
     fn should_rebuild_an_index_with_an_older_shape() {
         let directory = tempfile::tempdir().unwrap();
         let cache = directory.path().join(".index");
-        let index_dir = cache.join(crate::index_key(&directory.path().canonicalize().unwrap()));
+        let index_dir = cache.join(crate::index_key(
+            &dunce::canonicalize(directory.path()).unwrap(),
+        ));
         fs::create_dir_all(&index_dir).unwrap();
         let content = "---\ntags: [z, a]\n---\n# Current\nfresh [[Other]]";
         fs::write(directory.path().join("note.md"), content).unwrap();
