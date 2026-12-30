@@ -3258,85 +3258,95 @@ describe("mark combinations", () => {
     between([inline], ["", "x", "x ", "("], ["", "y", " y"])
   );
 
-  const paired = inlinesOf(
-    [
-      [bold],
-      [italic],
-      [code],
-      [link],
-      [bold, code],
-      [italic, code],
-      [link, code],
-      [bold, link],
-    ],
-    ["a", " a", "(a)"]
-  );
+  const sets = [
+    [bold],
+    [italic],
+    [code],
+    [link],
+    [bold, code],
+    [italic, code],
+    [link, code],
+    [bold, link],
+  ];
 
-  const sideBySide = paired.flatMap((first) =>
+  const paired = inlinesOf(sets, ["a", " a", "(a)"]);
+
+  const besideAnother = (marks: Marks) =>
     paired
-      .filter((second) => second.marks !== first.marks)
-      .flatMap((second) => between([first, second], ["", "x"], ["", "y"]))
-  );
+      .filter((first) => first.marks === marks)
+      .flatMap((first) =>
+        paired
+          .filter((second) => second.marks !== marks)
+          .flatMap((second) => between([first, second], ["", "x"], ["", "y"]))
+      );
 
   // A paragraph drops the spaces that open it.
   //
   // TODO: marked reads no link whose label holds a code span with a backtick
   // ahead of anything else, the closing `**` for one. The save drops that bold
   // to keep the link.
-  const cases = [...alone, ...sideBySide].filter(
-    (content) =>
-      content[0]?.text?.startsWith(" ") !== true &&
-      !content.some(
-        (inline) =>
-          inline.text === "a`b" &&
-          inline.marks?.includes(bold) === true &&
-          inline.marks.includes(link)
-      )
-  );
+  const isSavedWhole = (content: JSONContent[]) =>
+    content[0]?.text?.startsWith(" ") !== true &&
+    !content.some(
+      (inline) =>
+        inline.text === "a`b" &&
+        inline.marks?.includes(bold) === true &&
+        inline.marks.includes(link)
+    );
 
-  it("should save each one without changing its text, code, links or emphasis", ({
-    onTestFinished,
-  }) => {
-    const editor = new Editor({
-      element: document.createElement("div"),
-      extensions: createEditorExtensions({}),
-    });
-
-    onTestFinished(() => {
-      editor.destroy();
-    });
-
-    const manager = converterOf(editor);
-
-    const changed = cases.filter((content) => {
-      const before = editor.schema.nodeFromJSON({
-        content: [{ content, type: "paragraph" }],
-        type: "doc",
+  // One test for each set of marks, since all of them in one outlast its
+  // timeout on CI.
+  it.for<[string, JSONContent[][]]>([
+    ["each set of marks alone", alone],
+    ...sets.map((marks): [string, JSONContent[][]] => [
+      `${marks.map(({ type }) => type).join(" and ")} beside other marks`,
+      besideAnother(marks),
+    ]),
+  ])(
+    "should save %s without changing it",
+    ([, contents], { onTestFinished }) => {
+      const editor = new Editor({
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
       });
 
-      const saved = fileMarkdown(manager, before);
-      const after = editor.schema.nodeFromJSON(manager.parse(saved));
+      onTestFinished(() => {
+        editor.destroy();
+      });
 
-      return (
-        PRIVATE_USE.test(saved) ||
-        signatureOf(after) !== signatureOf(before) ||
-        fileMarkdown(manager, after) !== saved ||
-        JSON.stringify(emphasisOf(after)) !== JSON.stringify(emphasisOf(before))
-      );
-    });
+      const manager = converterOf(editor);
 
-    expect(
-      changed.map((content) =>
-        fileMarkdown(
-          manager,
-          editor.schema.nodeFromJSON({
-            content: [{ content, type: "paragraph" }],
-            type: "doc",
-          })
+      const changed = contents.filter(isSavedWhole).filter((content) => {
+        const before = editor.schema.nodeFromJSON({
+          content: [{ content, type: "paragraph" }],
+          type: "doc",
+        });
+
+        const saved = fileMarkdown(manager, before);
+        const after = editor.schema.nodeFromJSON(manager.parse(saved));
+
+        return (
+          PRIVATE_USE.test(saved) ||
+          signatureOf(after) !== signatureOf(before) ||
+          fileMarkdown(manager, after) !== saved ||
+          JSON.stringify(emphasisOf(after)) !==
+            JSON.stringify(emphasisOf(before))
+        );
+      });
+
+      expect(
+        changed.map((content) =>
+          fileMarkdown(
+            manager,
+            editor.schema.nodeFromJSON({
+              content: [{ content, type: "paragraph" }],
+              type: "doc",
+            })
+          )
         )
-      )
-    ).toStrictEqual([]);
-  });
+      ).toStrictEqual([]);
+    }
+  );
 });
 
 const paragraphOf = (value: string) => ({
@@ -3409,66 +3419,73 @@ describe("block combinations in an item", () => {
     },
   ];
 
-  const cases = ["listItem", "taskItem"].flatMap((type) =>
-    [paragraphOf("a"), { type: "paragraph" }, sizedImage].flatMap((first) =>
-      blocks.flatMap((second) =>
-        [[], ...blocks.map((third) => [third])].flatMap((rest) => {
-          const content = [first, second, ...rest];
+  const casesOf = (type: string, first: JSONContent) =>
+    blocks.flatMap((second) =>
+      [[], ...blocks.map((third) => [third])].flatMap((rest) => {
+        const content = [first, second, ...rest];
 
-          const list = listOf(type === "taskItem" ? "taskList" : "bulletList", {
-            content,
-            type,
-          });
+        const list = listOf(type === "taskItem" ? "taskList" : "bulletList", {
+          content,
+          type,
+        });
 
-          return [
-            list,
-            listOf("bulletList", {
-              content: [paragraphOf("o"), list],
-              type: "listItem",
-            }),
-          ];
-        })
-      )
-    )
-  );
+        return [
+          list,
+          listOf("bulletList", {
+            content: [paragraphOf("o"), list],
+            type: "listItem",
+          }),
+        ];
+      })
+    );
 
-  it("should reopen each one with the blocks it was saved with", ({
-    onTestFinished,
-  }) => {
-    const editor = new Editor({
-      element: document.createElement("div"),
-      extensions: createEditorExtensions({}),
-    });
-
-    onTestFinished(() => {
-      editor.destroy();
-    });
-
-    const manager = converterOf(editor);
-
-    const changed = cases.filter((list) => {
-      // Through a transaction, as an edit would put the blocks there. The
-      // editor adds an empty paragraph under the list, which the file does
-      // not hold.
-      editor.commands.setContent({ content: [list], type: "doc" });
-
-      const before = editor.schema.nodeFromJSON({
-        content: editor.getJSON().content?.slice(0, -1),
-        type: "doc",
+  // One test for each opening block, since all of them in one outlast its
+  // timeout on CI.
+  it.for<[string, string, JSONContent]>([
+    ["text in a list item", "listItem", paragraphOf("a")],
+    ["an empty paragraph in a list item", "listItem", { type: "paragraph" }],
+    ["a sized image in a list item", "listItem", sizedImage],
+    ["text in a task", "taskItem", paragraphOf("a")],
+    ["an empty paragraph in a task", "taskItem", { type: "paragraph" }],
+    ["a sized image in a task", "taskItem", sizedImage],
+  ])(
+    "should reopen any blocks under %s as they were saved",
+    ([, type, first], { onTestFinished }) => {
+      const editor = new Editor({
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
       });
 
-      const saved = fileMarkdown(manager, before);
-      const after = editor.schema.nodeFromJSON(manager.parse(saved));
+      onTestFinished(() => {
+        editor.destroy();
+      });
 
-      return (
-        JSON.stringify(withoutMarkers(contentOf(after))) !==
-          JSON.stringify(withoutMarkers(contentOf(before))) ||
-        fileMarkdown(manager, after) !== saved
-      );
-    });
+      const manager = converterOf(editor);
 
-    expect(changed).toStrictEqual([]);
-  });
+      const changed = casesOf(type, first).filter((list) => {
+        // Through a transaction, as an edit would put the blocks there. The
+        // editor adds an empty paragraph under the list, which the file does
+        // not hold.
+        editor.commands.setContent({ content: [list], type: "doc" });
+
+        const before = editor.schema.nodeFromJSON({
+          content: editor.getJSON().content?.slice(0, -1),
+          type: "doc",
+        });
+
+        const saved = fileMarkdown(manager, before);
+        const after = editor.schema.nodeFromJSON(manager.parse(saved));
+
+        return (
+          JSON.stringify(withoutMarkers(contentOf(after))) !==
+            JSON.stringify(withoutMarkers(contentOf(before))) ||
+          fileMarkdown(manager, after) !== saved
+        );
+      });
+
+      expect(changed).toStrictEqual([]);
+    }
+  );
 
   it.each([
     [
@@ -3953,73 +3970,9 @@ describe("marks that cross inside a word", () => {
   });
 });
 
+const nameOf = (types: string[]) => types.join(" and ") || "plain";
+
 describe("marked texts in a row", () => {
-  const texts = [
-    ["bold"],
-    ["italic"],
-    ["strike"],
-    ["bold", "italic"],
-    ["bold", "strike"],
-    ["italic", "strike"],
-    [],
-  ].flatMap((types) => ["a", "(a)"].map((value) => markedText(value, types)));
-
-  // Two texts with the same marks are one text.
-  const after = (inline: JSONContent) =>
-    texts.filter(
-      (next) => JSON.stringify(next.marks) !== JSON.stringify(inline.marks)
-    );
-
-  const cases = texts.flatMap((first) =>
-    after(first).flatMap((second) =>
-      [[], ...after(second).map((third) => [third])].flatMap((rest) => [
-        [first, second, ...rest],
-        [
-          { text: "x", type: "text" },
-          first,
-          second,
-          ...rest,
-          { text: "y", type: "text" },
-        ],
-      ])
-    )
-  );
-
-  it("should reopen each one with the emphasis and code it was saved with", ({
-    onTestFinished,
-  }) => {
-    const editor = new Editor({
-      element: document.createElement("div"),
-      extensions: createEditorExtensions({}),
-    });
-
-    onTestFinished(() => {
-      editor.destroy();
-    });
-
-    const manager = converterOf(editor);
-
-    const changed = cases.flatMap((content) => {
-      const before = editor.schema.nodeFromJSON({
-        content: [{ content, type: "paragraph" }],
-        type: "doc",
-      });
-
-      const saved = fileMarkdown(manager, before);
-      const reopened = editor.schema.nodeFromJSON(manager.parse(saved));
-
-      return PRIVATE_USE.test(saved) ||
-        signatureOf(reopened) !== signatureOf(before) ||
-        fileMarkdown(manager, reopened) !== saved ||
-        JSON.stringify(emphasisOf(reopened)) !==
-          JSON.stringify(emphasisOf(before))
-        ? [saved]
-        : [];
-    });
-
-    expect(changed).toStrictEqual([]);
-  });
-
   const sets = [
     [],
     ["bold"],
@@ -4030,6 +3983,73 @@ describe("marked texts in a row", () => {
     ["italic", "strike"],
     ["bold", "italic", "strike"],
   ];
+
+  const textsOf = (types: string[]) =>
+    ["a", "(a)"].map((value) => markedText(value, types));
+
+  const texts = sets.slice(0, -1).flatMap(textsOf);
+
+  // Two texts with the same marks are one text.
+  const after = (inline: JSONContent) =>
+    texts.filter(
+      (next) => JSON.stringify(next.marks) !== JSON.stringify(inline.marks)
+    );
+
+  const casesOf = (types: string[]) =>
+    textsOf(types).flatMap((first) =>
+      after(first).flatMap((second) =>
+        [[], ...after(second).map((third) => [third])].flatMap((rest) => [
+          [first, second, ...rest],
+          [
+            { text: "x", type: "text" },
+            first,
+            second,
+            ...rest,
+            { text: "y", type: "text" },
+          ],
+        ])
+      )
+    );
+
+  // One test for each set of marks that opens the row, here and below, since
+  // all of them in one outlast its timeout on CI.
+  it.for(
+    sets.slice(0, -1).map((types): [string, string[]] => [nameOf(types), types])
+  )(
+    "should reopen %s text ahead of others as it was saved",
+    ([, types], { onTestFinished }) => {
+      const editor = new Editor({
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      const manager = converterOf(editor);
+
+      const changed = casesOf(types).flatMap((content) => {
+        const before = editor.schema.nodeFromJSON({
+          content: [{ content, type: "paragraph" }],
+          type: "doc",
+        });
+
+        const saved = fileMarkdown(manager, before);
+        const reopened = editor.schema.nodeFromJSON(manager.parse(saved));
+
+        return PRIVATE_USE.test(saved) ||
+          signatureOf(reopened) !== signatureOf(before) ||
+          fileMarkdown(manager, reopened) !== saved ||
+          JSON.stringify(emphasisOf(reopened)) !==
+            JSON.stringify(emphasisOf(before))
+          ? [saved]
+          : [];
+      });
+
+      expect(changed).toStrictEqual([]);
+    }
+  );
 
   // Each set beside a different one, since two texts with the same marks are
   // one text.
@@ -4042,16 +4062,20 @@ describe("marked texts in a row", () => {
           )
         );
 
-  it.each([
-    ["words", " "],
-    ["parts of a word", ""],
-  ])(
-    "should reopen any marks on four %s in a row as they were saved",
-    (_name, space) => {
+  it.each(
+    sets.flatMap((types) => [
+      { first: types, name: nameOf(types), space: " ", unit: "words" },
+      { first: types, name: nameOf(types), space: "", unit: "parts of a word" },
+    ])
+  )(
+    "should reopen four $unit in a row that open $name as they were saved",
+    ({ first, space }) => {
       const editor = load("");
       const manager = converterOf(editor);
 
-      const changed = rowsOf(4).flatMap((row) => {
+      const rows = rowsOf(4).filter((row) => row[0] === first);
+
+      const changed = rows.flatMap((row) => {
         const before = editor.schema.nodeFromJSON({
           content: [
             {
