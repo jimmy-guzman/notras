@@ -4157,4 +4157,33 @@ describe("marked texts in a row", () => {
 
     editor.destroy();
   });
+
+  // Each letter is written as a character reference because the one before it
+  // is, and a pass over the paragraph for each took over five seconds.
+  it("should save a long run of letters that each block the next delimiter", () => {
+    const editor = load("");
+    const manager = converterOf(editor);
+
+    const before = editor.schema.nodeFromJSON({
+      content: [
+        {
+          content: Array.from({ length: 2000 }, (_value, index) =>
+            markedText(index === 0 ? "." : "a", [
+              index % 2 === 0 ? "italic" : "bold",
+            ])
+          ),
+          type: "paragraph",
+        },
+      ],
+      type: "doc",
+    });
+
+    const reopened = editor.schema.nodeFromJSON(
+      manager.parse(fileMarkdown(manager, before))
+    );
+
+    expect(emphasisOf(reopened)).toStrictEqual(emphasisOf(before));
+
+    editor.destroy();
+  });
 });

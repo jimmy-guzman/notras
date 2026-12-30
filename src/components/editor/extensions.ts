@@ -193,41 +193,42 @@ function blockedBy(cluster: string, before: string, after: string) {
 /**
  * `blockedBy` for each run of delimiters, with the text before and after it.
  * A character reference is punctuation, so a letter alone between two runs
- * that one of them blocks on can then block the other. The answers are worked
- * out again until they hold.
+ * that one of them blocks on can then block the other. A run that blocks on
+ * the letter after it reaches only the runs that follow, and one that blocks
+ * on the letter before it only the runs in front, so one pass each way does.
  */
-function blockedAround(
-  clusters: string[],
-  texts: string[],
-  known: ReturnType<typeof blockedBy>[]
-): ReturnType<typeof blockedBy>[] {
-  const found = clusters.map((cluster, index) => {
-    const before = texts[index] ?? "";
-    const after = texts[index + 1] ?? "";
+function blockedAround(clusters: string[], texts: string[]) {
+  const firsts = texts.map((text) => FIRST_CHARACTER.exec(text)?.[0] ?? "");
+  const lasts = texts.map((text) => LAST_CHARACTER.exec(text)?.[0] ?? "");
 
-    const sides = blockedBy(
-      cluster,
-      known[index - 1]?.after === true && ONE_CHARACTER.test(before)
-        ? ";"
-        : (LAST_CHARACTER.exec(before)?.[0] ?? ""),
-      known[index + 1]?.before === true && ONE_CHARACTER.test(after)
-        ? "&"
-        : (FIRST_CHARACTER.exec(after)?.[0] ?? "")
+  const sidesOf = (index: number, before = "", after = "") =>
+    blockedBy(clusters[index] ?? "", before, after);
+
+  const after: boolean[] = [];
+
+  for (const index of clusters.keys()) {
+    const referenced =
+      after[index - 1] === true && ONE_CHARACTER.test(texts[index] ?? "");
+
+    after.push(
+      sidesOf(index, referenced ? ";" : lasts[index], firsts[index + 1]).after
     );
+  }
 
-    return {
-      after: sides.after || known[index]?.after === true,
-      before: sides.before || known[index]?.before === true,
-    };
-  });
+  const before = clusters.map(() => false);
 
-  return found.some(
-    (sides, index) =>
-      sides.after !== known[index]?.after ||
-      sides.before !== known[index]?.before
-  )
-    ? blockedAround(clusters, texts, found)
-    : found;
+  for (const index of [...clusters.keys()].toReversed()) {
+    const referenced =
+      before[index + 1] === true && ONE_CHARACTER.test(texts[index + 1] ?? "");
+
+    before[index] = sidesOf(
+      index,
+      lasts[index],
+      referenced ? "&" : firsts[index + 1]
+    ).before;
+  }
+
+  return { after, before };
 }
 
 /**
@@ -245,19 +246,15 @@ function spelled(markdown: string) {
   const texts = pieces.filter((_piece, index) => index % 2 === 0);
   const clusters = pieces.filter((_piece, index) => index % 2 === 1);
 
-  const blocked = blockedAround(
-    clusters,
-    texts,
-    clusters.map(() => ({ after: false, before: false }))
-  );
+  const blocked = blockedAround(clusters, texts);
 
   return texts
     .map(
       (text, index) =>
         text.replaceAll(EDGE_CHARACTERS, (character, offset: number) =>
-          (offset === 0 && blocked[index - 1]?.after === true) ||
+          (offset === 0 && blocked.after[index - 1] === true) ||
           (offset + character.length === text.length &&
-            blocked[index]?.before === true)
+            blocked.before[index] === true)
             ? `&#x${character.codePointAt(0)?.toString(16)};`
             : character
         ) + (clusters[index] ?? "").replaceAll(OPENS, "").replaceAll(CLOSES, "")
