@@ -37,8 +37,16 @@ const table = upstream(Table);
 // two tables, one more per save.
 const TABLE_PADDING = /^\n|\n$/gu;
 
+// The break after a sized image, of which upstream turns only the newline
+// into `<br>`.
+const BACKSLASH_BREAK = /(?<!\\)\\\n/gu;
+
 function renderTable(node: JSONContent, helpers: MarkdownRendererHelpers) {
-  return renderTableToMarkdown(node, helpers).replaceAll(TABLE_PADDING, "");
+  return renderTableToMarkdown(node, {
+    ...helpers,
+    renderChildren: (...args) =>
+      helpers.renderChildren(...args).replaceAll(BACKSLASH_BREAK, "\n"),
+  }).replaceAll(TABLE_PADDING, "");
 }
 
 /**
@@ -69,6 +77,27 @@ function renderSentinelTable(
   return insertSentinel(plain, rowStart + column);
 }
 
+const BREAK_TAG = /^<br\s*\/?>$/iu;
+
+/**
+ * A cell is one line, so `<br>` is the only line break it can hold, and
+ * `HtmlInline` reads the tag as literal HTML.
+ */
+function withBreaks(content: JSONContent[]): JSONContent[] {
+  return content.map((node) => {
+    if (
+      node.type === "htmlInline" &&
+      BREAK_TAG.test(node.content?.[0]?.text ?? "")
+    ) {
+      return { type: "hardBreak" };
+    }
+
+    return node.content === undefined
+      ? node
+      : { ...node, content: withBreaks(node.content) };
+  });
+}
+
 /**
  * Through 3.35.1 upstream splits the whole remaining input at every block.
  *
@@ -88,6 +117,17 @@ export const BoundedTable = Table.extend({
         ? undefined
         : table.tokenize(found, tokens, lexer);
     },
+  },
+  parseMarkdown(token, helpers) {
+    if (!this.parent) {
+      throw new Error("Table has no markdown parser to extend");
+    }
+
+    const parsed = this.parent(token, helpers);
+
+    return Array.isArray(parsed) || parsed.content === undefined
+      ? parsed
+      : { ...parsed, content: withBreaks(parsed.content) };
   },
   renderMarkdown: (node, helpers) => {
     const marked = renderTable(node, helpers);

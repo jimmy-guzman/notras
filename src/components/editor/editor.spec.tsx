@@ -2166,6 +2166,117 @@ describe("caret set through the handle", () => {
   });
 });
 
+describe("caret between two lists", () => {
+  it("should report its offset once the text there is deleted", async () => {
+    const { editor, handle } = await mount({
+      initialContent: "- a\n\nmid\n\n- b",
+    });
+
+    act(() => {
+      editor.commands.deleteRange({ from: 8, to: 11 });
+      editor.commands.setTextSelection(8);
+    });
+
+    expect(handle.getContent()).toContain("* b");
+    expect(handle.getCaretSourceOffset()).toBe("- a\n\n".length);
+  });
+
+  it("should report its offset beside a literal star in the lower list", async () => {
+    const { editor, handle } = await mount({
+      initialContent: "- a\n\nmid\n\n- 1 * 2* 3",
+    });
+
+    act(() => {
+      editor.commands.deleteRange({ from: 8, to: 11 });
+      // After the first star.
+      editor.commands.setTextSelection(15);
+    });
+
+    const content = handle.getContent();
+
+    expect(content).toContain("* 1 * 2* 3");
+    expect(handle.getCaretSourceOffset()).toBe(content.indexOf(" 2* 3"));
+  });
+});
+
+describe("caret beside a sized image over a nested list", () => {
+  it("should report its offset on each side of the image", async () => {
+    const image = '<img src="a.png" alt="" width="100">';
+
+    const { editor, handle } = await mount({
+      initialContent: `- ${image}\n\n  - b`,
+    });
+
+    const offsets = [3, 4].map((position) => {
+      act(() => {
+        editor.commands.setTextSelection(position);
+      });
+
+      return handle.getCaretSourceOffset();
+    });
+
+    expect(offsets).toStrictEqual([2, 2 + image.length]);
+  });
+});
+
+describe("text inserted through the handle", () => {
+  it.each([
+    ["a header cell", 5, "| a[f](a.pdf) | b |", "| c | d |"],
+    ["a cell", 17, "| a | b |", "| c[f](a.pdf) | d |"],
+  ])(
+    "should stay in %s that holds the caret",
+    async (_name, caret, header, row) => {
+      const { editor, handle } = await mount({
+        initialContent: "| a | b |\n| --- | --- |\n| c | d |",
+      });
+
+      act(() => {
+        editor.commands.setTextSelection(caret);
+        handle.insertText("[f](a.pdf)");
+      });
+
+      const [first, , last] = handle
+        .getContent()
+        .trimEnd()
+        .split("\n")
+        .map((line) => line.replaceAll(/ +/gu, " "));
+
+      expect(editor.state.doc.childCount).toBe(2);
+      expect(first).toBe(header);
+      expect(last).toBe(row);
+    }
+  );
+});
+
+describe("a divider typed in a table cell", () => {
+  it.each(["---", "*** ", "___ "])("should stay text for %j", async (typed) => {
+    const { editor } = await mount({
+      initialContent: "| a | b |\n| --- | --- |\n|  | d |",
+    });
+
+    const user = userEvent.setup();
+
+    act(() => {
+      editor.commands.focus(16);
+    });
+    await user.keyboard(typed);
+
+    expect(editor.state.doc.firstChild?.textContent).toBe(`ab${typed}d`);
+  });
+
+  it("should still make one in a paragraph", async () => {
+    const { editor } = await mount({ initialContent: "" });
+    const user = userEvent.setup();
+
+    act(() => {
+      editor.commands.focus();
+    });
+    await user.keyboard("---");
+
+    expect(editor.state.doc.firstChild?.type.name).toBe("horizontalRule");
+  });
+});
+
 describe("focus through the handle", () => {
   it("should keep the viewport where it was when focus reveals the caret", async () => {
     const { editor, handle, scroller } = await mount({ focusOnMount: false });
@@ -3306,6 +3417,23 @@ describe("slash menu", () => {
 
     expect(screen.queryByText("diagram")).toBeNull();
     expect(handle.getContent()).toBe("/dia");
+  });
+
+  it("should offer only what a table cell can hold", async () => {
+    const { editor } = await mount({
+      initialContent: "| a |\n| --- |\n| c |",
+    });
+
+    const user = userEvent.setup();
+
+    act(() => {
+      editor.commands.focus(12);
+    });
+    await user.keyboard(" /");
+
+    expect(screen.getByText("today's date")).toBeVisible();
+    expect(screen.queryByText("heading 1")).toBeNull();
+    expect(screen.queryByText("table")).toBeNull();
   });
 });
 
@@ -5810,7 +5938,7 @@ describe("markdown written elsewhere", () => {
     const original = manager.parse.bind(manager);
 
     const parse = vi.spyOn(manager, "parse").mockImplementation((markdown) => {
-      if (markdown === "* one") {
+      if (markdown === "*   one") {
         throw new Error("unreadable");
       }
 
@@ -5822,13 +5950,13 @@ describe("markdown written elsewhere", () => {
     });
 
     act(() => {
-      handle.replaceContent("first\n\n* one\n\n__last__\n");
+      handle.replaceContent("first\n\n*   one\n\n__last__\n");
     });
     act(() => {
       editor.commands.insertContentAt(1, "x");
     });
 
-    expect(onChange.mock.lastCall?.[0]).toBe("xfirst\n\n- one\n\n__last__\n");
+    expect(onChange.mock.lastCall?.[0]).toBe("xfirst\n\n* one\n\n__last__\n");
   });
 });
 

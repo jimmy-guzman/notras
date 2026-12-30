@@ -141,7 +141,7 @@ export const HtmlBlock = Node.create({
     // marked keeps the line ending that closes the block, which the file
     // around the node writes, not its text.
     const text = (token.raw ?? "").replace(TRAILING_NEWLINES, "");
-    const image = imageTagAttrs(text);
+    const image = imageTagAttrs(text.trimEnd());
 
     // A lone image is a paragraph in the doc.
     return image === null

@@ -172,6 +172,163 @@ describe("typed numbered lists", () => {
   );
 });
 
+const splitHeading = (key: KeyboardEventInit) => {
+  const editor = new Editor({
+    content: "# heading",
+    contentType: "markdown",
+    element: document.createElement("div"),
+    extensions: createEditorExtensions({}),
+  });
+
+  editor.commands.setTextSelection(4);
+  editor.view.someProp("handleKeyDown", (handle) =>
+    handle(editor.view, new KeyboardEvent("keydown", key))
+  );
+
+  const markdown = serializeMarkdown(editor);
+
+  editor.destroy();
+
+  return markdown;
+};
+
+describe("a heading's one line", () => {
+  it.each<[string, KeyboardEventInit]>([
+    ["Enter", { key: "Enter" }],
+    ["Shift+Enter", { key: "Enter", shiftKey: true }],
+    ["Ctrl+Enter", { ctrlKey: true, key: "Enter" }],
+  ])("should split in two on %s", (_name, key) => {
+    expect(splitHeading(key)).toBe("# hea\n\n# ding");
+  });
+
+  it("should split on Shift+Enter over a selection that runs into the paragraph below", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: "# head\n\ntext",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 3, to: 9 });
+    editor.view.someProp("handleKeyDown", (handle) =>
+      handle(
+        editor.view,
+        new KeyboardEvent("keydown", { key: "Enter", shiftKey: true })
+      )
+    );
+
+    expect(serializeMarkdown(editor)).toBe("# he\n\n# xt");
+  });
+
+  it("should turn a line break into a space when its paragraph becomes a heading", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: {
+        content: [
+          {
+            content: [
+              { text: "a", type: "text" },
+              { type: "hardBreak" },
+              { text: "b", type: "text" },
+            ],
+            type: "paragraph",
+          },
+        ],
+        type: "doc",
+      },
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(editor.state.doc.firstChild?.type.name).toBe("heading");
+    expect(editor.state.doc.firstChild?.textContent).toBe("a b");
+  });
+});
+
+const TABLE = "| a | b |\n| --- | --- |\n| c | d |";
+
+/** The table after a key at the end of `c`, the first cell under the header, and a typed `X`. */
+const typeInCell = (markdown: string, key: KeyboardEventInit) => {
+  const editor = new Editor({
+    content: markdown,
+    contentType: "markdown",
+    element: document.createElement("div"),
+    extensions: createEditorExtensions({}),
+  });
+
+  editor.commands.setTextSelection(17);
+  editor.view.someProp("handleKeyDown", (handle) =>
+    handle(editor.view, new KeyboardEvent("keydown", key))
+  );
+  editor.commands.insertContent("X");
+
+  const saved = serializeMarkdown(editor);
+
+  editor.destroy();
+
+  return saved;
+};
+
+describe("a table cell's one paragraph", () => {
+  it("should move to the cell below on Enter", () => {
+    expect(typeInCell(`${TABLE}\n| e | f |`, { key: "Enter" })).toBe(
+      "| a   | b   |\n| --- | --- |\n| c   | d   |\n| X   | f   |"
+    );
+  });
+
+  it("should add a row on Enter in the last row", () => {
+    expect(typeInCell(TABLE, { key: "Enter" })).toBe(
+      "| a   | b   |\n| --- | --- |\n| c   | d   |\n| X   |     |"
+    );
+  });
+
+  it("should break the line on Shift+Enter", () => {
+    expect(typeInCell(TABLE, { key: "Enter", shiftKey: true })).toBe(
+      "| a      | b   |\n| ------ | --- |\n| c<br>X | d   |"
+    );
+  });
+
+  it.each([
+    [
+      "a heading",
+      (editor: Editor) => editor.commands.toggleHeading({ level: 2 }),
+    ],
+    ["a bullet list", (editor: Editor) => editor.commands.toggleBulletList()],
+    ["a quote", (editor: Editor) => editor.commands.toggleBlockquote()],
+    ["a code block", (editor: Editor) => editor.commands.toggleCodeBlock()],
+  ])("should refuse %s", (_name, run) => {
+    const editor = new Editor({
+      content: TABLE,
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    editor.commands.setTextSelection(17);
+
+    const ran = run(editor);
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(ran).toBeFalsy();
+    expect(saved).toBe("| a   | b   |\n| --- | --- |\n| c   | d   |");
+  });
+});
+
 describe("raw html", () => {
   it("should keep a block comment and an html block byte for byte", () => {
     expect(roundTrip("before\n\n<!-- a comment -->\n\nafter")).toBe(

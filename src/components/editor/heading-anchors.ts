@@ -15,7 +15,7 @@ export function headingText(heading: Node) {
       return leaf.attrs.alt;
     }
 
-    return leaf.type.name === "hardBreak" ? " " : "";
+    return "";
   });
 }
 

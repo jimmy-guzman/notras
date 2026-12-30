@@ -248,6 +248,167 @@ describe("markdown paste", () => {
     }
   );
 
+  it.each([
+    ["two paragraphs", "<p>x</p><p>y</p>", "cx<br>y"],
+    ["a list", "<ul><li>x</li><li>y</li></ul>", "cx<br>y"],
+    [
+      "a heading and a paragraph",
+      "<h2>x</h2><p><strong>y</strong></p>",
+      "cx<br>**y**",
+    ],
+    ["a quote", "<blockquote><p>x</p><p>y</p></blockquote>", "cx<br>y"],
+    ["code", "<pre><code>x\ny</code></pre>", "cx<br>y"],
+  ])("should paste %s into a cell as its lines", (_name, html, cell) => {
+    editor = new Editor({
+      content: "| a |\n| --- |\n| c |",
+      contentType: "markdown",
+      extensions: createEditorExtensions({}),
+    });
+
+    const clipboardData = new DataTransfer();
+
+    // The end of `c`, the cell under the header.
+    editor.commands.setTextSelection(12);
+    clipboardData.setData("text/html", html);
+    editor.view.dom.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData })
+    );
+
+    expect(serializeMarkdown(editor).trimEnd().split("\n").slice(2)).toEqual([
+      `| ${cell.padEnd(Math.max(3, cell.length))} |`,
+    ]);
+  });
+
+  it.each([
+    ["a list", "- x\n- y", "cx<br>y"],
+    ["two paragraphs", "**x**\n\ny", "c**x**<br>y"],
+    ["plain lines", "x\ny", "cx<br>y"],
+  ])(
+    "should paste text for %s into a cell as its lines",
+    async (_name, text, cell) => {
+      editor = new Editor({
+        content: "| a |\n| --- |\n| c |",
+        contentType: "markdown",
+        extensions: createEditorExtensions({
+          readClipboardSource: async () => null,
+        }),
+      });
+
+      editor.commands.setTextSelection(12);
+      pasteText(editor, text);
+      await pasteSettled(editor);
+
+      expect(serializeMarkdown(editor).trimEnd().split("\n").slice(2)).toEqual([
+        `| ${cell.padEnd(Math.max(3, cell.length))} |`,
+      ]);
+    }
+  );
+
+  it.each([
+    [
+      "text",
+      async (target: Editor) => {
+        pasteText(target, "- x\n- y");
+        await pasteSettled(target);
+      },
+    ],
+    [
+      "html",
+      async (target: Editor) => {
+        const clipboardData = new DataTransfer();
+
+        clipboardData.setData("text/html", "<ul><li>x</li><li>y</li></ul>");
+        target.view.dom.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData })
+        );
+        await pasteSettled(target);
+      },
+    ],
+  ])(
+    "should keep a list pasted as %s over a selection that ends in a cell",
+    async (_name, paste) => {
+      editor = new Editor({
+        content: "para\n\n| h |\n| --- |\n| cell |",
+        contentType: "markdown",
+        extensions: createEditorExtensions({
+          readClipboardSource: async () => null,
+        }),
+      });
+
+      // From inside `para` to inside `cell`.
+      editor.commands.setTextSelection({ from: 3, to: 20 });
+      await paste(editor);
+
+      expect(editor.$node("bulletList")).not.toBeNull();
+    }
+  );
+
+  it.each([
+    ["*", "* a"],
+    ["+", "+ a"],
+  ])("should keep the %s marker of a copied list", (marker, markdown) => {
+    const copied = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      extensions: createEditorExtensions({}),
+    });
+
+    const html = copied.getHTML();
+
+    copied.destroy();
+    editor = new Editor({
+      content: "",
+      extensions: createEditorExtensions({}),
+    });
+
+    const clipboardData = new DataTransfer();
+
+    clipboardData.setData("text/html", html);
+    editor.view.dom.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData })
+    );
+
+    expect(html).toContain(`data-marker="${marker}"`);
+    expect(serializeMarkdown(editor).trimEnd()).toBe(markdown);
+  });
+
+  it("should paste a table whose cell holds two paragraphs with a line break between them", () => {
+    editor = new Editor({
+      content: "",
+      extensions: createEditorExtensions({}),
+    });
+
+    const clipboardData = new DataTransfer();
+
+    clipboardData.setData(
+      "text/html",
+      "<table><tr><th>h</th><th>i</th></tr><tr><td><p>x</p><p>y</p></td><td><ul><li>z</li></ul></td></tr></table>"
+    );
+    editor.view.dom.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData })
+    );
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe(
+      "| h      | i   |\n| ------ | --- |\n| x<br>y | z   |"
+    );
+  });
+
+  it("should paste a line break in a heading as a space", () => {
+    editor = new Editor({
+      content: "",
+      extensions: createEditorExtensions({}),
+    });
+
+    const clipboardData = new DataTransfer();
+
+    clipboardData.setData("text/html", "<h2>a<br>b</h2>");
+    editor.view.dom.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData })
+    );
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("## a b");
+  });
+
   it("should keep a heading whole when it takes pasted line separators", () => {
     editor = new Editor({
       content: "# h",

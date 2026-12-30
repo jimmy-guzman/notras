@@ -436,9 +436,8 @@ function spellInlineNodes(editor: Editor, tr: Transaction, type: NodeType) {
     ).map(({ node, pos }) => ({ node, pos: block.pos + 1 + pos }))
   );
 
-  // A cell selection's ranges need not run in document order, and each edit
-  // must leave the positions of the ones still to come intact.
-  for (const { node, pos } of spelled.toSorted((a, b) => b.pos - a.pos)) {
+  // Each edit must leave the positions of the ones still to come intact.
+  for (const { node, pos } of spelled.toReversed()) {
     const markdown = manager.serialize(contentOf(node.mark([])));
 
     // `insertText` collapses a selection that ends where its text ends, which

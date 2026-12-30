@@ -13,13 +13,15 @@ import {
   mergeAttributes,
   PasteRule,
 } from "@tiptap/core";
+import { Bold } from "@tiptap/extension-bold";
 import { Code } from "@tiptap/extension-code";
 import { HardBreak } from "@tiptap/extension-hard-break";
 import { Heading } from "@tiptap/extension-heading";
+import { HorizontalRule } from "@tiptap/extension-horizontal-rule";
 import { Image } from "@tiptap/extension-image";
 import type { ImageOptions } from "@tiptap/extension-image";
+import { Italic } from "@tiptap/extension-italic";
 import { Link } from "@tiptap/extension-link";
-import { TaskItem } from "@tiptap/extension-list";
 import { Paragraph } from "@tiptap/extension-paragraph";
 import { Strike } from "@tiptap/extension-strike";
 import { TableKit } from "@tiptap/extension-table";
@@ -30,6 +32,7 @@ import { DOMSerializer } from "@tiptap/pm/model";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
+import { isInTable } from "@tiptap/pm/tables";
 import { Mapping, StepMap } from "@tiptap/pm/transform";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
@@ -63,10 +66,14 @@ import type { ImageSource } from "./image-resize";
 import { imageTag, imageTagAt } from "./image-tag";
 import { LinkDefinition } from "./link-definition";
 import {
+  isBlankParagraph,
+  listsApart,
   NoteBulletList,
   NoteListItem,
   NoteOrderedList,
+  NoteTaskItem,
   NoteTaskList,
+  withListsApart,
 } from "./lists";
 import { MarkdownPaste } from "./markdown-paste";
 import type { SaveImage } from "./markdown-paste";
@@ -76,6 +83,7 @@ import { SelectionHighlight } from "./selection-highlight";
 import { SENTINEL } from "./sentinel";
 import { SlashMenu } from "./slash-menu";
 import { carriedSpellings, keepsRowIndents } from "./source-change";
+import { NoteTableCell, NoteTableHeader } from "./table-cell";
 import { TableNodeView } from "./table-node-view";
 import { isSafeUrl } from "./urls";
 import { Wikilink } from "./wikilink";
@@ -103,13 +111,251 @@ const NoteCode = Code.extend({
   excludes: "",
 });
 
-/** `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run. */
+/**
+ * Each emphasis delimiter is written between two of one of these, which tell
+ * an opening one from a closing one, and both from the same character in code
+ * or a link. `spelled` reads them and takes them out.
+ */
+const OPENS = "\uE002";
+const CLOSES = "\uE003";
+
+function delimited(delimiter: string, children: string) {
+  return `${OPENS}${delimiter}${OPENS}${children}${CLOSES}${delimiter}${CLOSES}`;
+}
+
+const TAGGED = new RegExp(
+  `(?<side>[${OPENS}${CLOSES}])(?<run>[*_~]+)\\k<side>`,
+  "gu"
+);
+
+/** Delimiters side by side, with the caret's sentinel anywhere among them. */
+const CLUSTER = new RegExp(
+  `((?:${SENTINEL}*[${OPENS}${CLOSES}][*_~]+[${OPENS}${CLOSES}])+${SENTINEL}*)`,
+  "u"
+);
+
+const PUNCTUATION = /[\p{P}\p{S}]/u;
+const LETTER = /[^\s\p{P}\p{S}]/u;
+
+// By code point, which is what Markdown tells a letter from punctuation by.
+const FIRST_CHARACTER = /^./su;
+const LAST_CHARACTER = /.$/su;
+const EDGE_CHARACTERS = /^.|.$/gsu;
+const ONE_CHARACTER = /^.$/su;
+
+/**
+ * Whether the character on each side of the delimiters keeps one of them from
+ * reading as emphasis. Markdown reads a run of one character as a unit, and
+ * only the outer runs touch text. Between a letter and punctuation, `*` and
+ * `~` open or close only from the punctuation's side. `_` does neither beside
+ * a letter.
+ */
+function blockedBy(cluster: string, before: string, after: string) {
+  const delimiters = Array.from(cluster.matchAll(TAGGED), ({ groups }) => ({
+    character: groups?.run?.[0],
+    opens: groups?.side === OPENS,
+  }));
+
+  const first = delimiters[0]?.character;
+  const last = delimiters.at(-1)?.character;
+
+  const firstEnd = delimiters.findIndex(
+    (delimiter) => delimiter.character !== first
+  );
+
+  const lastStart = delimiters.findLastIndex(
+    (delimiter) => delimiter.character !== last
+  );
+
+  const opens = delimiters
+    .slice(0, firstEnd === -1 ? undefined : firstEnd)
+    .some((delimiter) => delimiter.opens);
+
+  const closes = delimiters
+    .slice(lastStart + 1)
+    .some((delimiter) => !delimiter.opens);
+
+  // A run past the first has a delimiter beside it, which is punctuation.
+  const oneRun = firstEnd === -1;
+
+  return {
+    after:
+      closes &&
+      LETTER.test(after) &&
+      (last === "_" || !oneRun || PUNCTUATION.test(before)),
+    before:
+      opens &&
+      LETTER.test(before) &&
+      (first === "_" || !oneRun || PUNCTUATION.test(after)),
+  };
+}
+
+/**
+ * `blockedBy` for each run of delimiters, with the text before and after it.
+ * A character reference is punctuation, so a letter alone between two runs
+ * that one of them blocks on can then block the other. A run that blocks on
+ * the letter after it reaches only the runs that follow, and one that blocks
+ * on the letter before it only the runs in front, so one pass each way does.
+ */
+function blockedAround(clusters: string[], texts: string[]) {
+  const firsts = texts.map((text) => FIRST_CHARACTER.exec(text)?.[0] ?? "");
+  const lasts = texts.map((text) => LAST_CHARACTER.exec(text)?.[0] ?? "");
+
+  const sidesOf = (index: number, before = "", after = "") =>
+    blockedBy(clusters[index] ?? "", before, after);
+
+  const after: boolean[] = [];
+
+  for (const index of clusters.keys()) {
+    const referenced =
+      after[index - 1] === true && ONE_CHARACTER.test(texts[index] ?? "");
+
+    after.push(
+      sidesOf(index, referenced ? ";" : lasts[index], firsts[index + 1]).after
+    );
+  }
+
+  const before = clusters.map(() => false);
+
+  for (const index of [...clusters.keys()].toReversed()) {
+    const referenced =
+      before[index + 1] === true && ONE_CHARACTER.test(texts[index + 1] ?? "");
+
+    before[index] = sidesOf(
+      index,
+      lasts[index],
+      referenced ? "&" : firsts[index + 1]
+    ).before;
+  }
+
+  return { after, before };
+}
+
+/**
+ * The markdown with every emphasis delimiter where Markdown reads it as one.
+ * A letter that blocks one is written as a character reference, which is
+ * punctuation in the file and the letter once read. A block's edge counts as
+ * a space, and the caret's sentinel as nothing.
+ */
+function spelled(markdown: string) {
+  if (!markdown.includes(OPENS)) {
+    return markdown;
+  }
+
+  const pieces = markdown.split(CLUSTER);
+  const texts = pieces.filter((_piece, index) => index % 2 === 0);
+  const clusters = pieces.filter((_piece, index) => index % 2 === 1);
+
+  const blocked = blockedAround(clusters, texts);
+
+  return texts
+    .map(
+      (text, index) =>
+        text.replaceAll(EDGE_CHARACTERS, (character, offset: number) =>
+          (offset === 0 && blocked.after[index - 1] === true) ||
+          (offset + character.length === text.length &&
+            blocked.before[index] === true)
+            ? `&#x${character.codePointAt(0)?.toString(16)};`
+            : character
+        ) + (clusters[index] ?? "").replaceAll(OPENS, "").replaceAll(CLOSES, "")
+    )
+    .join("");
+}
+
+/**
+ * Upstream reopens a mark that crosses another as an HTML tag, which reads
+ * back as inline HTML. Its Markdown delimiter reads back as the mark. The
+ * save sets `underscore` where marked does not read `*`.
+ */
+const NoteBold = Bold.extend({
+  markdownOptions: {},
+  renderMarkdown: (node, helpers) =>
+    delimited(
+      node.attrs?.underscore === true ? "__" : "**",
+      helpers.renderChildren(node)
+    ),
+});
+
+const NoteItalic = Italic.extend({
+  markdownOptions: {},
+  renderMarkdown: (node, helpers) =>
+    delimited(
+      node.attrs?.underscore === true ? "_" : "*",
+      helpers.renderChildren(node)
+    ),
+});
+
+/**
+ * A run of `#` after a space at the end of a heading, which Markdown reads as
+ * its closing sequence. The caret's sentinel can sit anywhere in the run.
+ */
+const CLOSING_SEQUENCE = new RegExp(
+  `(?<=[ \\t]${SENTINEL}?)(?=#[#${SENTINEL}]*[ \\t${SENTINEL}]*$)`,
+  "u"
+);
+
+/** A setext heading's lines, which a `#` heading holds as one. */
+function onOneLine(content: JSONContent[]) {
+  return content.map((inline) => {
+    if (inline.type === "hardBreak") {
+      return { ...inline, text: " ", type: "text" };
+    }
+
+    return inline.text === undefined
+      ? inline
+      : { ...inline, text: inline.text.replaceAll("\n", " ") };
+  });
+}
+
+/**
+ * A `#` heading is one line of Markdown, so it holds no line break.
+ * `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run.
+ */
 const NoteHeading = Heading.extend({
   addKeyboardShortcuts() {
     return {
       "Mod-Alt-5": () => this.editor.commands.toggleHeading({ level: 5 }),
       "Mod-Alt-6": () => this.editor.commands.toggleHeading({ level: 6 }),
     };
+  },
+  // A paste or a change of block type can bring a line break in.
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        appendTransaction: (transactions, _before, state) => {
+          if (!transactions.some((transaction) => transaction.docChanged)) {
+            return null;
+          }
+
+          const { tr } = state;
+
+          state.doc.descendants((node, position, parent) => {
+            if (node.type.name === "hardBreak" && parent?.type === this.type) {
+              tr.replaceWith(
+                position,
+                position + node.nodeSize,
+                state.schema.text(" ", node.marks)
+              );
+            }
+
+            return node.type === this.type || !node.isTextblock;
+          });
+
+          return tr.docChanged ? tr : null;
+        },
+      }),
+    ];
+  },
+  parseMarkdown(token, helpers) {
+    if (!this.parent) {
+      throw new Error("Heading has no markdown parser to extend");
+    }
+
+    const parsed = this.parent(token, helpers);
+
+    return Array.isArray(parsed) || parsed.content === undefined
+      ? parsed
+      : { ...parsed, content: onOneLine(parsed.content) };
   },
   renderMarkdown(node, helpers, context) {
     if (!this.parent) {
@@ -121,12 +367,11 @@ const NoteHeading = Heading.extend({
       return "#".repeat(Number(node.attrs?.level));
     }
 
-    // marked splits a heading at a carriage return, and reads none on a line
-    // with a Unicode line separator.
-    return this.parent(node, helpers, context).replaceAll(
-      /[\r\u2028\u2029]/gu,
-      " "
-    );
+    // marked splits a heading at a line ending, and reads none on a line with
+    // a Unicode line separator.
+    return spelled(this.parent(node, helpers, context))
+      .replaceAll(/[\n\r\u2028\u2029]/gu, " ")
+      .replace(CLOSING_SEQUENCE, "\\");
   },
 });
 
@@ -140,6 +385,8 @@ const NoteStrike = Strike.extend({
       markInputRule({ find: SINGLE_TILDE, type: this.type }),
     ];
   },
+  renderMarkdown: (node, helpers) =>
+    delimited("~~", helpers.renderChildren(node)),
 });
 
 /**
@@ -263,16 +510,19 @@ function renderParagraphLines(
     )
     .replaceAll(BLANK_LINE, "$<caret>\\");
 
-  return escaped
-    .split(held)
-    .map((piece, index) => {
-      const atom = atoms[index];
+  // After each node is back, so a delimiter beside one meets its text.
+  return spelled(
+    escaped
+      .split(held)
+      .map((piece, index) => {
+        const atom = atoms[index];
 
-      return atom === undefined
-        ? piece
-        : piece + render({ ...node, content: [{ ...atom, marks: [] }] });
-    })
-    .join("");
+        return atom === undefined
+          ? piece
+          : piece + render({ ...node, content: [{ ...atom, marks: [] }] });
+      })
+      .join("")
+  );
 }
 
 /**
@@ -311,7 +561,7 @@ const NoteParagraph = Paragraph.extend({
 
     // A cell holds no block, and an escape there widens its column.
     return context.parentType === "table"
-      ? parent(node, helpers, context)
+      ? spelled(parent(node, helpers, context))
       : renderParagraphLines(node, (paragraph) =>
           parent(paragraph, helpers, context)
         );
@@ -443,11 +693,34 @@ const NoteImage = Image.extend<NoteImageOptions>({
 // that swallows the next line, so the break after a sized image is the
 // backslash form, which is text after the tag.
 const NoteHardBreak = HardBreak.extend({
+  // A heading is one line, so the chords end it as Enter does.
+  addKeyboardShortcuts() {
+    const breakLine = () =>
+      this.editor.state.selection.$from.parent.type.name === "heading"
+        ? this.editor.commands.keyboardShortcut("Enter")
+        : this.editor.commands.setHardBreak();
+
+    return { "Mod-Enter": breakLine, "Shift-Enter": breakLine };
+  },
   renderMarkdown: (_node, _helpers, context) =>
     context.previousNode?.type === "image" &&
     hasNumber(context.previousNode.attrs, "width")
       ? "\\\n"
       : "  \n",
+});
+
+/** A cell holds no divider, and upstream's rule would split the table for one. */
+const NoteHorizontalRule = HorizontalRule.extend({
+  addInputRules() {
+    return (this.parent?.() ?? []).map(
+      ({ find, handler, undoable }) =>
+        new InputRule({
+          find,
+          handler: (props) => (isInTable(props.state) ? null : handler(props)),
+          undoable,
+        })
+    );
+  },
 });
 
 /**
@@ -850,16 +1123,18 @@ function isEmphasized(json: JSONContent) {
 }
 
 /**
- * Each character and inline node, counted once for every emphasis on it.
- * Spaces are left out, since the serializer moves those at the edges of a text
- * out of the emphasis.
+ * The characters and inline nodes that hold the mark. Spaces are left out,
+ * since the serializer moves those at the edges of a text out of the emphasis.
  */
-function emphasisLength(json: JSONContent): number {
-  const marks = (json.marks ?? []).filter((mark) => EMPHASIS.has(mark.type));
+function markedLength(json: JSONContent, type: string): number {
+  const own =
+    json.marks?.some((mark) => mark.type === type) === true
+      ? (json.text?.replaceAll(/\s/gu, "").length ?? 1)
+      : 0;
 
   return (json.content ?? []).reduce(
-    (length, child) => length + emphasisLength(child),
-    marks.length * (json.text?.replaceAll(/\s/gu, "").length ?? 1)
+    (length, child) => length + markedLength(child, type),
+    own
   );
 }
 
@@ -883,11 +1158,177 @@ function emphasizedRuns(inline: JSONContent[]) {
   });
 }
 
+function markOf(inline: JSONContent, type: string) {
+  return inline.marks?.find((mark) => mark.type === type);
+}
+
+/** The marks of one type on each stretch of the run that carries it unbroken. */
+function stretchesOf(run: JSONContent[], type: string) {
+  return run.flatMap((inline, start) => {
+    if (
+      markOf(inline, type) === undefined ||
+      (start > 0 && markOf(run[start - 1] ?? {}, type) !== undefined)
+    ) {
+      return [];
+    }
+
+    const end = run.findIndex(
+      (next, index) => index > start && markOf(next, type) === undefined
+    );
+
+    return [
+      run
+        .slice(start, end === -1 ? undefined : end)
+        .flatMap((next) => markOf(next, type) ?? []),
+    ];
+  });
+}
+
+/**
+ * The marks to try writing with `_`, one set after another. Bold and italic
+ * share `*`, so where one carries on past the end of the other inside a word,
+ * the delimiters that close one run into those that reopen the other, and
+ * Markdown can refuse the run they make. The mark that reopens comes first,
+ * then the one that closes. marked also loses `*` italic that opens on
+ * punctuation around bold, and one that closes on punctuation ahead of `~`,
+ * so italic and then bold follow, each stretch alone before the whole run.
+ */
+function underscoreSpellings(content: JSONContent[], runs: JSONContent[][]) {
+  const crossings = content.flatMap((inline, index) =>
+    [
+      { carried: "bold", closed: "italic" },
+      { carried: "italic", closed: "bold" },
+    ].flatMap(({ carried, closed }) => {
+      const before = content[index - 1];
+      const opened = content[index - 2];
+
+      // The serializer closes both where the older one ends, and reopens the
+      // one that started inside it.
+      if (
+        opened === undefined ||
+        before === undefined ||
+        markOf(opened, carried) !== undefined ||
+        markOf(opened, closed) === undefined ||
+        markOf(before, carried) === undefined ||
+        markOf(before, closed) === undefined ||
+        markOf(inline, carried) === undefined ||
+        markOf(inline, closed) !== undefined ||
+        /\s$/u.test(before.text ?? "") ||
+        /^\s/u.test(inline.text ?? "")
+      ) {
+        return [];
+      }
+
+      const end = content.findIndex(
+        (next, at) => at > index && markOf(next, carried) === undefined
+      );
+
+      const start = content.findLastIndex(
+        (earlier, at) => at < index && markOf(earlier, closed) === undefined
+      );
+
+      return [
+        content
+          .slice(index, end === -1 ? undefined : end)
+          .flatMap((next) => markOf(next, carried) ?? []),
+        content
+          .slice(start + 1, index)
+          .flatMap((earlier) => markOf(earlier, closed) ?? []),
+      ];
+    })
+  );
+
+  return [
+    ...crossings,
+    ...runs.flatMap((run) =>
+      ["italic", "bold"].flatMap((type) => stretchesOf(run, type))
+    ),
+    ...runs.flatMap((run) =>
+      ["italic", "bold"].map((type) =>
+        run.flatMap((inline) => markOf(inline, type) ?? [])
+      )
+    ),
+  ].filter((marks) => marks.length > 0);
+}
+
+/**
+ * The spellings, taken in turn, that each leave marked less to misread. Each is
+ * tried beside those already taken, then in place of the ones in its own run,
+ * since an earlier one can stop the delimiters next to it from reading.
+ */
+function readableSpelling(
+  spellings: object[][],
+  runs: JSONContent[][],
+  misreadsOf: (spelling: ReadonlySet<object>) => number
+) {
+  let taken: ReadonlySet<object> = new Set();
+  let misreads = misreadsOf(taken);
+
+  for (const spelling of spellings) {
+    const own = new Set<object>(
+      runs
+        .map((run) => run.flatMap((inline) => inline.marks ?? []))
+        .find((marks) => marks.some((mark) => spelling.includes(mark)))
+    );
+
+    const elsewhere = [...taken].filter((mark) => !own.has(mark));
+
+    const bases =
+      elsewhere.length === taken.size ? [taken] : [taken, elsewhere];
+
+    for (const kept of bases) {
+      if (misreads <= 0) {
+        return taken;
+      }
+
+      const tried = new Set([...kept, ...spelling]);
+      const left = misreadsOf(tried);
+
+      if (left < misreads) {
+        taken = tried;
+        misreads = left;
+      }
+    }
+  }
+
+  return taken;
+}
+
+/** The inline node with each of its marks in the spelling written with `_`. */
+function underscored(inline: JSONContent, spelling: ReadonlySet<object>) {
+  return inline.marks?.some((mark) => spelling.has(mark)) === true
+    ? {
+        ...inline,
+        marks: inline.marks.map((mark) =>
+          spelling.has(mark)
+            ? { ...mark, attrs: { ...mark.attrs, underscore: true } }
+            : mark
+        ),
+      }
+    : inline;
+}
+
+/** The paragraph as the file holds it, where the caret is no character. */
+function withoutSentinel(paragraph: JSONContent) {
+  return {
+    ...paragraph,
+    content: paragraph.content?.flatMap((child) => {
+      if (child.text === undefined) {
+        return [child];
+      }
+
+      const text = child.text.replace(SENTINEL, "");
+
+      return text === "" ? [] : [{ ...child, text }];
+    }),
+  };
+}
+
 /**
  * The inline nodes whose emphasis does not read back: it leaves a delimiter as
- * text, or its delimiters pair with another run's and spread to the text
- * between them. A candidate counts when writing it plain lowers the two
- * together. A run can fail at both ends, where no single node clears it, so
+ * text, or its delimiters pair with another run's and read as emphasis on other
+ * text or of another kind. A candidate counts when writing it plain lowers
+ * those together. A run can fail at both ends, where no single node clears it, so
  * each node is tried alone and then each run whole. Two failing runs can pair
  * their delimiters with each other, where clearing one leaves as many, so every
  * run is tried together last, and a run that reads back is then taken out again.
@@ -933,16 +1374,115 @@ function unreadableInlines(
 }
 
 /**
- * The block with emphasis kept only where its delimiters read back. marked
- * leaves a delimiter as text where its flanking rules refuse it, around bold
- * code or a bold image inside a word for one, so each paragraph is parsed back
- * instead of predicting them. A text or inline node that fails keeps its code
- * and link marks, and the editor keeps showing its emphasis until the note is
- * reopened.
+ * How far the paragraph reads back from what it holds: the delimiters marked
+ * left as text, and for each kind of emphasis the characters that gained or
+ * lost it. marked reads the caret's sentinel as a letter, and the caret must
+ * not change how the block is spelled, so it is read without one.
+ */
+function misreadsIn(manager: MarkdownConverter, paragraph: JSONContent) {
+  const saved = withoutSentinel(paragraph);
+  const read = manager.parse(renderInDoc(manager, saved, undefined));
+
+  return [...EMPHASIS].reduce(
+    (misreads, type) =>
+      misreads + Math.abs(markedLength(read, type) - markedLength(saved, type)),
+    delimiterCount(read) - delimiterCount(saved)
+  );
+}
+
+interface Respelling {
+  /** The inline nodes to write without their emphasis. */
+  plain: ReadonlySet<JSONContent>;
+  /** The marks to write with `_`. */
+  underscores: ReadonlySet<object>;
+}
+
+function respelled(paragraph: JSONContent, { plain, underscores }: Respelling) {
+  return {
+    ...paragraph,
+    content: paragraph.content?.map((child) =>
+      plain.has(child)
+        ? {
+            ...child,
+            marks: child.marks?.filter((mark) => !EMPHASIS.has(mark.type)),
+          }
+        : underscored(child, underscores)
+    ),
+  };
+}
+
+/**
+ * What to change so that marked reads the paragraph back: marks to write with
+ * `_`, then the emphasis to drop from a text or an inline node that still
+ * fails.
+ */
+function readableRespelling(
+  manager: MarkdownConverter,
+  paragraph: JSONContent
+): Respelling {
+  const content = paragraph.content ?? [];
+  const runs = emphasizedRuns(content);
+
+  const underscores = readableSpelling(
+    underscoreSpellings(content, runs),
+    runs,
+    (tried) =>
+      misreadsIn(
+        manager,
+        respelled(paragraph, { plain: new Set(), underscores: tried })
+      )
+  );
+
+  const plain = unreadableInlines(runs, (inlines) =>
+    misreadsIn(manager, respelled(paragraph, { plain: inlines, underscores }))
+  );
+
+  return { plain, underscores };
+}
+
+/** The run in a paragraph of its own, between the nodes that sit beside it. */
+function runAlone(
+  paragraph: JSONContent,
+  content: JSONContent[],
+  run: JSONContent[]
+) {
+  const start = content.indexOf(run[0] ?? {});
+  const end = start + run.length;
+
+  // The caret's sentinel is no neighbour: the file holds what is past it.
+  const before = content.findLast(
+    (inline, index) => index < start && inline.text !== SENTINEL
+  );
+
+  const after = content.find(
+    (inline, index) => index >= end && inline.text !== SENTINEL
+  );
+
+  return {
+    ...paragraph,
+    content: [
+      ...(before === undefined ? [] : [before]),
+      ...run,
+      ...(after === undefined ? [] : [after]),
+    ],
+  };
+}
+
+/**
+ * The block with its emphasis spelled so that marked reads it back. `spelled`
+ * writes each delimiter as Markdown reads it, and marked departs from that in
+ * places, so each paragraph is parsed back instead of predicting them. One
+ * that misreads has marks written with `_`. A text or inline node that still
+ * fails loses its emphasis and keeps its code and link marks, and the editor
+ * keeps showing the emphasis until the note is reopened.
  *
  * Each paragraph is read back alone, since its delimiters meet only its own
  * content, and reading the whole block for every try took 1.2 seconds on a
- * list of 200 bold items.
+ * list of 200 bold items. Inside a paragraph that misreads, each run of
+ * emphasis is worked out alone for the same reason: every try on the whole
+ * paragraph took 7.4 seconds for 400 runs that each misread. Runs that read
+ * back alone can still pair their delimiters with each other, so the paragraph
+ * is read once more whole, and worked out whole when that fails.
  */
 function withReadableEmphasis(
   manager: MarkdownConverter,
@@ -963,30 +1503,22 @@ function withReadableEmphasis(
     };
   }
 
-  const without = (plain: ReadonlySet<JSONContent>) => ({
-    ...json,
-    content: content.map((child) =>
-      plain.has(child)
-        ? {
-            ...child,
-            marks: child.marks?.filter((mark) => !EMPHASIS.has(mark.type)),
-          }
-        : child
-    ),
+  if (misreadsIn(manager, json) <= 0) {
+    return json;
+  }
+
+  const alone = runs.map((run) =>
+    readableRespelling(manager, runAlone(json, content, run))
+  );
+
+  const together = respelled(json, {
+    plain: new Set(alone.flatMap(({ plain }) => [...plain])),
+    underscores: new Set(alone.flatMap(({ underscores }) => [...underscores])),
   });
 
-  const plain = unreadableInlines(runs, (inlines) => {
-    const candidate = without(inlines);
-    const read = manager.parse(renderInDoc(manager, candidate, undefined));
-
-    return (
-      delimiterCount(read) -
-      delimiterCount(json) +
-      Math.max(0, emphasisLength(read) - emphasisLength(candidate))
-    );
-  });
-
-  return plain.size === 0 ? json : without(plain);
+  return misreadsIn(manager, together) <= 0
+    ? together
+    : respelled(json, readableRespelling(manager, json));
 }
 
 function renderBlock(
@@ -1007,7 +1539,7 @@ function renderBlock(
 
   const before = previous === undefined ? undefined : contentOf(previous);
 
-  const json = withReadableEmphasis(manager, contentOf(node));
+  const json = withReadableEmphasis(manager, contentOf(withListsApart(node)));
 
   const escaped = renderInDoc(manager, json, before);
   const standIns = freeStandIns(before === undefined ? [json] : [before, json]);
@@ -1078,10 +1610,6 @@ interface Source {
  * the text the file had, and an edit carries its change into that text.
  */
 const sources = new WeakMap<Node, Source>();
-
-export function isBlankParagraph(node: Node) {
-  return node.type.name === "paragraph" && node.childCount === 0;
-}
 
 /** The text after the note's last block, and the blank paragraphs it stands for. */
 interface Ending {
@@ -1250,7 +1778,7 @@ function readsAs(
     nodes.every((node, index) => {
       const block = parsed[index];
 
-      return block !== undefined && same(block, node);
+      return block !== undefined && same(block, withListsApart(node));
     })
   );
 }
@@ -1403,12 +1931,13 @@ function editedBlock(old: readonly Node[], now: readonly Node[]) {
 }
 
 function keepCaretForms(manager: MarkdownConverter, before: Node, after: Node) {
-  const old = before.content.content;
-  const at = editedBlock(old, after.content.content);
+  const old = listsApart(before.content.content);
+  const now = listsApart(after.content.content);
+  const at = editedBlock(old, now);
   const was = old[at];
-  const node = after.maybeChild(at);
+  const node = now[at];
 
-  if (was !== undefined && node !== null) {
+  if (was !== undefined && node !== undefined) {
     caretForms.set(
       node,
       renderBlock(manager, was, old[at - 1], definitionsOf(manager, before))
@@ -1651,10 +2180,13 @@ function spannedRuns(nodes: readonly Node[]) {
  * could still resolve against a link definition elsewhere in the note, so the
  * check parses each form with the note's definitions after it.
  *
- * A block nobody touched is written as the file had it instead.
+ * A block nobody touched is written as the file had it instead, except a list
+ * that needs another marker to stay apart from the list above.
  */
 export function fileMarkdown(manager: MarkdownConverter, doc: Node) {
-  const nodes = doc.content.content;
+  // A list that takes another marker keeps its text for when an edit parts it
+  // from the list above again.
+  const nodes = listsApart(doc.content.content);
   const definitions = definitionsOf(manager, doc);
 
   const pieces = nodes.map(
@@ -1720,7 +2252,7 @@ export function fileMarkdown(manager: MarkdownConverter, doc: Node) {
 export function copiedMarkdown(manager: MarkdownConverter, doc: Node) {
   const definitions = definitionsOf(manager, doc);
 
-  return doc.content.content
+  return listsApart(doc.content.content)
     .map((node, index, siblings) =>
       isBlankParagraph(node)
         ? ""
@@ -1793,8 +2325,12 @@ export function createEditorExtensions(
   options: EditorExtensionOptions
 ): Extensions {
   return [
+    // Where the kit ranks its own bold and italic, ahead of the other marks.
+    NoteBold,
+    NoteItalic,
     StarterKit.configure({
       blockquote: false,
+      bold: false,
       bulletList: false,
       code: false,
       codeBlock: false,
@@ -1803,6 +2339,8 @@ export function createEditorExtensions(
       dropcursor: false,
       hardBreak: false,
       heading: false,
+      horizontalRule: false,
+      italic: false,
       link: false,
       listItem: false,
       orderedList: false,
@@ -1842,6 +2380,7 @@ export function createEditorExtensions(
     NoteStrike,
     NoteCode,
     NoteHardBreak,
+    NoteHorizontalRule,
     HtmlBlock,
     HtmlInline,
     LinkDefinition,
@@ -1878,7 +2417,9 @@ export function createEditorExtensions(
       readClipboardText: options.readClipboardText ?? null,
       saveImage: options.saveImage ?? null,
     }),
-    TableKit.configure({ table: false }),
+    TableKit.configure({ table: false, tableCell: false, tableHeader: false }),
+    NoteTableCell,
+    NoteTableHeader,
     BoundedTable.extend({
       addNodeView() {
         return ReactNodeViewRenderer(TableNodeView, {
@@ -1890,7 +2431,7 @@ export function createEditorExtensions(
     NoteBulletList,
     NoteOrderedList,
     NoteTaskList,
-    TaskItem.configure({ nested: true }),
+    NoteTaskItem.configure({ nested: true }),
     NoteImage.configure({
       // Markdown images are inline; the block default breaks a paragraph.
       inline: true,
