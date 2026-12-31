@@ -31,9 +31,6 @@ permissions: {}
 
 jobs:
   typescript:
-    needs: rust
-    # Run even when a Rust job fails, so a lint or test failure shows in the same run.
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -71,8 +68,13 @@ jobs:
       - name: 🚨 Check
         run: pnpm check
 
+      # `--with-deps` runs apt, and some azure.archive.ubuntu.com nodes trickle
+      # archives at tens of kB/s without tripping apt's timeout: this step took
+      # 284s and 309s where 12s is usual.
       - name: 🌐 Install Chromium
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        run: |
+          sudo sed -i '/azure\.archive\.ubuntu\.com/d' /etc/apt/apt-mirrors.txt
+          pnpm exec playwright install --with-deps --only-shell chromium
 
       - name: ✅ Coverage
         run: pnpm coverage
