@@ -1,11 +1,24 @@
 import cases from "@fixtures/image-tags.json";
+import { readMarkdown } from "@notras/markdown";
 import { describe, expect, it } from "vitest";
 
 import { imageTag, imageTagAttrs } from "./image-tag";
 
 describe(imageTagAttrs, () => {
-  it.each(cases)("should read $name as image: $image", ({ html, image }) => {
-    expect(imageTagAttrs(html) !== null).toBe(image);
+  it.each(cases.filter(({ image }) => image))(
+    "should read the image the reader takes $name for",
+    ({ html }) => {
+      const [block] = readMarkdown(html);
+
+      expect(block).toMatchObject({ image: true, type: "htmlBlock" });
+      expect(imageTagAttrs(html).src).not.toBe("");
+    }
+  );
+
+  it("should refuse a tag that holds no source", () => {
+    expect(() => imageTagAttrs("<img alt=x>")).toThrow(
+      "The browser reads no image source from the tag"
+    );
   });
 
   it("should read the attributes with entities decoded and width as a number", () => {

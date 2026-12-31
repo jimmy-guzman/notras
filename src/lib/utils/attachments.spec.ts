@@ -30,21 +30,27 @@ describe(attachmentLink, () => {
     );
   });
 
-  it("should pad a backslash run that would eat the escaped bracket", () => {
+  it("should escape a backslash ahead of an escaped bracket", () => {
     expect(attachmentLink("attachments/back\\].png", "note.md")).toBe(
       "![back\\\\\\].png](attachments/back%5C%5D.png)"
     );
   });
 
-  it("should leave an even backslash run before a bracket as it is", () => {
-    expect(attachmentLink("attachments/back\\\\].png", "note.md")).toBe(
-      "![back\\\\\\].png](attachments/back%5C%5C%5D.png)"
+  it("should escape each backslash in the label", () => {
+    expect(attachmentLink("attachments/back\\slash.png", "note.md")).toBe(
+      "![back\\\\slash.png](attachments/back%5Cslash.png)"
     );
   });
 
-  it("should leave a backslash in the label alone", () => {
-    expect(attachmentLink("attachments/back\\slash.png", "note.md")).toBe(
-      "![back\\slash.png](attachments/back%5Cslash.png)"
+  it("should escape the delimiters a name holds", () => {
+    expect(attachmentLink("attachments/__init__.py", "note.md")).toBe(
+      "[\\_\\_init\\_\\_.py](attachments/__init__.py)"
+    );
+  });
+
+  it("should leave an underscore inside a word bare", () => {
+    expect(attachmentLink("attachments/snake_case.png", "note.md")).toBe(
+      "![snake_case.png](attachments/snake_case.png)"
     );
   });
 

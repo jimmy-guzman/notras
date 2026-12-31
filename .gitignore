@@ -6,6 +6,7 @@
 # build output
 /dist
 /target
+/crates/notras-markdown/pkg
 
 # testing
 /coverage

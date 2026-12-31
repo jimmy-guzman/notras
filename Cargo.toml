@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/notras-core", "src-tauri"]
+members = ["crates/notras-core", "crates/notras-markdown", "src-tauri"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -24,3 +24,8 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# wasm-bindgen reads the module's feature section, which `strip = true` drops.
+[profile.wasm-release]
+inherits = "release"
+strip = "debuginfo"

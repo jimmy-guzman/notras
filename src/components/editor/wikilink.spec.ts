@@ -22,7 +22,7 @@ const cases: [markdown: string, targets: string[]][] = [
   ["[[a|alias]]", ["a"]],
   ["[[a#h]]", ["a#h"]],
   ["[[a#h|b]]", ["a#h"]],
-  ["[[a|b|c]]", ["a"]],
+  ["[[a|b|c]]", []],
   ["[[#h]]", ["#h"]],
   ["![[x.png|400]]", ["x.png"]],
   ["[[ spaced ]]", [" spaced "]],
@@ -34,7 +34,9 @@ const cases: [markdown: string, targets: string[]][] = [
   ["[a]([[b]])", []],
   ["[a]([[b]]) [[c]]", ["c"]],
   ["[[**a**]]", ["**a**"]],
-  ["[[a\\]]", ["a\\"]],
+  ["[[a\\]]", []],
+  // A line separator is text inside its line, so a title can open on one.
+  ["[[\u2028a]] [[b\u2029c]]", ["\u2028a", "b\u2029c"]],
   // An embed links to its note, and an escaped `!` leaves a plain wikilink.
   ["![[a]]", ["a"]],
   ["\\![[a]]", ["a"]],
@@ -51,26 +53,28 @@ const cases: [markdown: string, targets: string[]][] = [
   ["http://x[[a]]", []],
   ["http://x**y**[[a]]", []],
   ["http://x`y`[[a]]", []],
-  ["www.x*y*[[a]]", []],
-  // A bare URL inside emphasis ends where the emphasis closes.
-  ["*http://x*[[a]]", ["a"]],
-  ["**http://x**[[a]]", ["a"]],
-  ["~~http://x~~[[a]]", ["a"]],
+  // `www.x` names no host, so it is no URL.
+  ["www.x*y*[[a]]", ["a"]],
+  // A bare URL runs to the next space, through the delimiter that would
+  // close emphasis.
+  ["*http://x*[[a]]", []],
+  ["**http://x**[[a]]", []],
+  ["~~http://x~~[[a]]", []],
+  // An underscore in the host leaves no URL, so the emphasis closes.
   ["_http://x_[[a]]", ["a"]],
-  ["a *b http://x*[[c]]", ["c"]],
-  ["x*http://y*[[a]]", ["a"]],
-  ["*http://x*~~[[a]]~~", ["a"]],
-  ["*http://x*_[[a]]_", ["a"]],
-  ["**http://x**__[[a]]__", ["a"]],
-  // The editor closes no emphasis at a `*` between punctuation and `~` then anything but whitespace, punctuation or a symbol.
+  ["a *b http://x*[[c]]", []],
+  ["x*http://y*[[a]]", []],
+  ["*http://x*~~[[a]]~~", []],
+  ["*http://x*_[[a]]_", []],
+  ["**http://x**__[[a]]__", []],
   ["*http://x(a)*~~c[[b]]~~", []],
-  ["*http://x(a)*~~[[b]]~~", ["b"]],
-  ["***http://x(a)***~~[[b]]~~", ["b"]],
-  ["_http://x(a)_~~[[b]]~~", ["b"]],
-  ["*http://xe\u0301*~~[[b]]~~", ["b"]],
-  ["*http://x$*~~[[b]]~~", ["b"]],
+  ["*http://x(a)*~~[[b]]~~", []],
+  ["***http://x(a)***~~[[b]]~~", []],
+  ["_http://x(a)_~~[[b]]~~", []],
+  ["*http://xe\u0301*~~[[b]]~~", []],
+  ["*http://x$*~~[[b]]~~", []],
   ["*http://x(a)*~~\u0085[[b]]~~", []],
-  ["*http://x(a)*~~\uFEFF[[b]]~~", ["b"]],
+  ["*http://x(a)*~~\uFEFF[[b]]~~", []],
   // The editor's table unescapes `\|` before reading a cell, so the `|` it leaves starts no `www.` URL and the wikilink stands.
   ["|a|\n|-|\n|\\|www.github.com[[b]]|", ["b"]],
   // A bracket behind an odd run of backslashes is text.

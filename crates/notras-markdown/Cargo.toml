@@ -1,0 +1,33 @@
+[package]
+name = "notras-markdown"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "MIT"
+description = "The Markdown reader the notras editor and index share"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+bindings = ["dep:specta"]
+
+[dependencies]
+comrak = { version = "1.5.0", default-features = false }
+serde.workspace = true
+specta = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+serde_json.workspace = true
+# The `wasm-bindgen` command has to be this exact version.
+wasm-bindgen = "=0.2.130"
+
+[dev-dependencies]
+serde_json.workspace = true
+specta-serde = "=0.0.16"
+specta-typescript = "=0.0.16"
+tempfile.workspace = true
+
+[lints]
+workspace = true

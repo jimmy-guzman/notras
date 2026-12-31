@@ -46,6 +46,20 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.ref }}
 
+      # Installing the dependencies builds the Markdown reader.
+      - name: 🏗️ Setup Rust
+        uses: $/.github/actions/setup-rust
+        with:
+          save-cache: ${{ !inputs.skip-cache && github.ref == 'refs/heads/main' }}
+          shared-key: markdown
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: wasm-bindgen@0.2.130
+          fallback: none
+
       - name: 🏗️ Setup Node
         uses: $/.github/actions/setup-node
         with:
@@ -98,6 +112,7 @@ jobs:
         with:
           save-cache: ${{ !inputs.skip-cache && github.ref == 'refs/heads/main' }}
           shared-key: test
+          targets: wasm32-unknown-unknown
 
       - name: Install Rust gate tools
         if: runner.os == 'Linux'
@@ -113,6 +128,14 @@ jobs:
       - name: Check Rust formatting
         if: runner.os == 'Linux'
         run: cargo fmt --all -- --check
+
+      # Installing the dependencies builds the Markdown reader.
+      - name: Install wasm-bindgen
+        if: runner.os != 'Windows'
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: wasm-bindgen@0.2.130
+          fallback: none
 
       - name: Setup Node for Tauri, bindings and smoke
         if: runner.os != 'Windows'

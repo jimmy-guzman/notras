@@ -303,6 +303,30 @@ describe("source editor", () => {
     expect(note.content()).toBe("10. one\nx  ");
   });
 
+  it.for(["\u2028", "\u2029"])(
+    "should indent to the text of an item that opens on the separator %j on tab",
+    async (separator, { onTestFinished }) => {
+      const user = userEvent.setup();
+      const source = `-   ${separator}a\n`;
+      const note = createNoteDocument(source, "a.md");
+      onTestFinished(() => {
+        note.destroy();
+      });
+      render(
+        createElement(SourceEditor, {
+          editor: note.editor,
+          labelledBy: "tab",
+          focusOnMount: true,
+          initialCursor: source.length,
+        })
+      );
+
+      await user.keyboard("{Tab}");
+
+      expect(note.content()).toBe(`${source}    `);
+    }
+  );
+
   it.for([
     ["fenced code", "```\n1. x\n"],
     ["fenced code a shorter run leaves open", "````\nx\n```\n1. x\n"],

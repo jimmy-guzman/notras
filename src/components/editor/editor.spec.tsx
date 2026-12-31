@@ -983,9 +983,10 @@ describe("embeds", () => {
   });
 
   it("should insert an unmarked embed while retaining bold for subsequent typing", async () => {
-    const { editor, handle } = await mount({ initialContent: "left " });
+    const { editor, handle } = await mount({ initialContent: "left" });
 
     act(() => {
+      editor.commands.insertContentAt(5, " ");
       editor.commands.setTextSelection(6);
       editor.commands.toggleBold();
       editor.view.dispatch(
@@ -3451,7 +3452,7 @@ describe("title menu", () => {
     });
     await user.keyboard("see [[[[groc{Enter}");
 
-    expect(handle.getContent()).toBe("see [[grocery list]] ");
+    expect(handle.getContent()).toBe("see [[grocery list]]");
   });
 
   it("should insert an embed from the title menu after a bang", async () => {
@@ -3564,7 +3565,7 @@ describe("title menu", () => {
     });
     await user.keyboard("see [[[[groc{ArrowDown}{Enter}");
 
-    expect(handle.getContent()).toBe("see [[groceries]] ");
+    expect(handle.getContent()).toBe("see [[groceries]]");
   });
 
   it("should wrap to the last title from the first", async () => {
@@ -3580,7 +3581,7 @@ describe("title menu", () => {
     });
     await user.keyboard("see [[[[groc{ArrowUp}{Enter}");
 
-    expect(handle.getContent()).toBe("see [[grocer]] ");
+    expect(handle.getContent()).toBe("see [[grocer]]");
   });
 
   it("should close the title menu on escape and keep the typed text", async () => {
@@ -5024,7 +5025,53 @@ describe("markdown written elsewhere", () => {
     });
 
     expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toMatch(
-      /foo $/u
+      /\| foo$/u
+    );
+  });
+
+  it.each([
+    ["the last cell", "b", "| a   | b"],
+    ["a cell before the last", "a", "| a"],
+  ])(
+    "should keep the caret in its cell after spaces typed at the end of %s of a header",
+    async (_name, cell, before) => {
+      const initialContent = "| a   | b   |\n| --- | --- |\n| foo | 2   |\n";
+      const { editor, handle } = await mount({ initialContent });
+      const positions: number[] = [];
+
+      editor.state.doc.descendants((node, pos) => {
+        if (node.text === cell) {
+          positions.push(pos + cell.length);
+        }
+      });
+      act(() => {
+        editor.commands.insertContentAt(positions[0] ?? -1, "     ");
+      });
+
+      expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toBe(
+        before
+      );
+    }
+  );
+
+  it("should keep the caret ahead of a line break after a space typed before it in a table cell", async () => {
+    const initialContent =
+      "| a<br>b | c   |\n| ------ | --- |\n| foo    | 2   |\n";
+
+    const { editor, handle } = await mount({ initialContent });
+    const positions: number[] = [];
+
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === "a") {
+        positions.push(pos + "a".length);
+      }
+    });
+    act(() => {
+      editor.commands.insertContentAt(positions[0] ?? -1, " ");
+    });
+
+    expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toBe(
+      "| a"
     );
   });
 

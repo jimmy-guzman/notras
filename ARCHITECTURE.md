@@ -4,7 +4,8 @@ This document holds ownership and cross-module constraints: what must hold and w
 
 ## System map
 
-- `crates/notras-core/src/` owns filesystem operations, Markdown interpretation, and the derived SQLite index.
+- `crates/notras-markdown/src/` owns reading a note's Markdown. The index calls it natively and the editor calls it as WebAssembly.
+- `crates/notras-core/src/` owns filesystem operations, what the index takes from a note, and the derived SQLite index.
 - `src-tauri/src/` owns Tauri integration, native windows, events, and operating-system services. It also owns the `notras` command. The app's own program is `notras-app`, which its icon starts.
 - `src/core/` owns platform-independent frontend logic.
 - `src/data/` owns frontend data operations and query definitions over the generated native client.
@@ -34,7 +35,7 @@ Each loaded tab owns one document, undo history, and persistence queue. Rich and
 
 Saving must carry the content revision it started from. A revision mismatch cannot be acknowledged as a successful save. External observations cannot discard unsaved work, and save completion cannot replace newer typing. Closing and quitting must account for pending writes and report failures.
 
-Every editor node must have a Markdown representation and round-trip coverage. Source preservation cannot retain text that parses to different content. Frontmatter, title, and link interpretation must agree across Rust and TypeScript.
+Every editor node must have a Markdown representation and round-trip coverage. Source preservation cannot retain text that parses to different content. Frontmatter, title, and link interpretation must agree across Rust and TypeScript. The editor and the index must read a note's body through `notras-markdown`, and a rule for what a note shows belongs in that crate, where both get it.
 
 ## Filesystem and index integrity
 
@@ -67,6 +68,8 @@ React component tests use Testing Library and happy-dom; shared setup owns clean
 Engine tests use real SQLite and temporary note directories without a window dependency. Native IPC tests use the production command registry and Tauri's test runtime. Index failure injection belongs at the database boundary, without giving the shell access to the engine's connection.
 
 Tests of the `notras` command run the built program against a temporary notes folder.
+
+A behavior Rust and TypeScript must agree on is asserted by both against one file in `fixtures/`. The editor writes the links it draws for a seeded set of notes to `fixtures/index-parity.jsonl`, and the engine's tests hold the index to that file.
 
 Native smoke instrumentation requires the explicit test feature and frontend build mode. Production builds cannot include it. Smoke coverage and manual verification requirements belong in `CONTRIBUTING.md` and `AGENTS.md`.
 

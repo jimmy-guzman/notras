@@ -1,23 +1,21 @@
+import { readMarkdown } from "@notras/markdown";
+import type { Block, Spanned } from "@notras/markdown";
 import { Extension } from "@tiptap/core";
 import type { Extensions } from "@tiptap/core";
 import { Document } from "@tiptap/extension-document";
 import { Text } from "@tiptap/extension-text";
 import { UndoRedo } from "@tiptap/extensions";
 import type { Plugin, Transaction } from "@tiptap/pm/state";
-import type { Token, Tokens } from "marked";
 
 import { parseNote } from "@/core/frontmatter";
 import { titleSource } from "@/core/notes";
 
 import { CodeBlockSyntax } from "./code-block-syntax";
 import { Find } from "./find";
-import { createNoteMarked } from "./marked-blocks";
 import { SelectionHighlight } from "./selection-highlight";
 import { SENTINEL } from "./sentinel";
 
 const INDENT = "  ";
-
-const marked = createNoteMarked();
 
 interface OpenItem {
   /** The column the item's children and wrapped lines start at. */
@@ -26,12 +24,10 @@ interface OpenItem {
   indent: number;
 }
 
-function isList(token: Token): token is Tokens.List {
-  return token.type === "list";
-}
+function lastItem(blocks: Spanned<Block>[]) {
+  const last = blocks.at(-1);
 
-function lastBlock(tokens: readonly Token[]) {
-  return tokens.findLast((token) => token.type !== "space");
+  return last?.type === "list" ? last.items.at(-1) : undefined;
 }
 
 /** The column `prefix` ends at from `column`, with a tab stop every four. */
@@ -45,58 +41,50 @@ function columnAfter(prefix: string, column: number) {
   return at;
 }
 
-/**
- * The column an item's children start at, for an item whose raw text starts
- * at `offset`. An empty item's children start one column past its marker, and
- * a task's sit under the marker's text rather than after its checkbox.
- */
-function nestColumn(item: Tokens.ListItem, offset: number) {
-  const [raw = ""] = item.raw.split("\n");
-  const [text = ""] = item.text.split("\n");
-  const [first] = item.tokens;
-  const checkbox = first?.type === "checkbox" ? first.raw.length : 0;
-
-  return text === ""
-    ? columnAfter(raw.trimEnd(), offset) + 1
-    : columnAfter(raw.slice(0, raw.length - text.length - checkbox), offset);
-}
+/** A list item's marker, the space behind it and the rest of its line. */
+const ITEM_MARKER =
+  /^(?<marker>[-+*]|\d{1,9}[.)])(?<gap>[ \t]*)(?<rest>[^\n\r]*)/u;
 
 /**
- * The list items a line after `tokens` can still nest in, outermost first.
- * A nested item's raw text starts at its parent's children column.
+ * The list items a line after `blocks` can still nest in, outermost first.
+ * An item's children start where its text does, a task's where its checkbox
+ * does.
+ * They start one column past the marker when the item is empty, or opens on
+ * code indented more than four columns past it.
  */
-function openItems(tokens: readonly Token[], offset: number): OpenItem[] {
-  const last = lastBlock(tokens);
-
-  const item =
-    last !== undefined && isList(last) ? last.items.at(-1) : undefined;
+function openItems(blocks: Spanned<Block>[], source: string): OpenItem[] {
+  const item = lastItem(blocks);
 
   if (item === undefined) {
     return [];
   }
 
-  const nest = nestColumn(item, offset);
+  const line = source.lastIndexOf("\n", item.start - 1) + 1;
+  const indent = columnAfter(source.slice(line, item.start), 0);
+
+  const found = ITEM_MARKER.exec(source.slice(item.start))?.groups;
+
+  if (found === undefined) {
+    throw new Error("A list item does not open on its marker");
+  }
+
+  const { gap = "", marker = "", rest = "" } = found;
+
+  const after = columnAfter(marker, indent);
+  const text = columnAfter(gap, after);
 
   return [
-    {
-      indent: columnAfter(
-        item.raw.slice(0, item.raw.length - item.raw.trimStart().length),
-        offset
-      ),
-      nest,
-    },
-    ...openItems(item.tokens, nest),
+    { indent, nest: rest === "" || text - after > 4 ? after + 1 : text },
+    ...openItems(item.blocks, source),
   ];
 }
 
-function endsInCode(tokens: readonly Token[]): boolean {
-  const last = lastBlock(tokens);
-
-  const item =
-    last !== undefined && isList(last) ? last.items.at(-1) : undefined;
+function endsInCode(blocks: Spanned<Block>[]): boolean {
+  const item = lastItem(blocks);
 
   return (
-    last?.type === "code" || (item !== undefined && endsInCode(item.tokens))
+    blocks.at(-1)?.type === "codeBlock" ||
+    (item !== undefined && endsInCode(item.blocks))
   );
 }
 
@@ -118,9 +106,9 @@ function nestingAt(text: string, start: number, indent: number) {
 
   const above = lines.slice(body, -1).join("\n");
 
-  return endsInCode(marked.lexer(`${above}\n${" ".repeat(indent)}${SENTINEL}`))
+  return endsInCode(readMarkdown(`${above}\n${" ".repeat(indent)}${SENTINEL}`))
     ? []
-    : openItems(marked.lexer(above), 0);
+    : openItems(readMarkdown(above), above);
 }
 
 /** ProseMirror swallows every Enter keydown, so an unbound Shift+Enter is dead. */

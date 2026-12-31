@@ -1,4 +1,4 @@
-import { Editor, Extension, findChildren } from "@tiptap/core";
+import { Editor, findChildren } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
@@ -62,6 +62,37 @@ function imageSources(markdown: string) {
   return sources;
 }
 
+describe("line endings", () => {
+  it.each([
+    ["a carriage return and a line feed", "\r\n"],
+    ["a carriage return", "\r"],
+  ])("should read %s as a line feed", (_name, ending) => {
+    const editor = load("");
+    const converter = converterOf(editor);
+    const markdown = "a\n\n\n\nb\n\n-\n  c\n\n> d\n> e";
+
+    expect(converter.parse(markdown.replaceAll("\n", ending))).toStrictEqual(
+      converter.parse(markdown)
+    );
+
+    editor.destroy();
+  });
+});
+
+describe("deep nesting", () => {
+  it.each([
+    ["quotes", `${"> ".repeat(5000)}a`],
+    ["emphasis", `${"*a _b ".repeat(1000)}a${" b_ a*".repeat(1000)}`],
+  ])(
+    "should save %s nested too deep to read as the file wrote them",
+    (_name, deep) => {
+      const markdown = `x\n\n${deep}\n\n*y*`;
+
+      expect(roundtrip(markdown)).toBe(markdown);
+    }
+  );
+});
+
 describe("markdown round-trip", () => {
   it.each([
     "````markdown\n```ts\nconst value = 1;\n```\n````",
@@ -100,7 +131,6 @@ describe("markdown round-trip", () => {
       "image label with a bracket",
       "![notes \\].png](attachments/notes%20%5D.png)",
     ],
-    ["image label with a backslash", "![back\\slash.png](attachments/x.png)"],
     [
       "image label with two backslashes",
       "![back\\\\slash.png](attachments/x.png)",
@@ -260,6 +290,15 @@ describe("markdown round-trip", () => {
     expect(breaks).toHaveLength(1);
     expect(compact).toContain("| one<br>two |");
   });
+
+  it.each(["\u2028", "\u2029"])(
+    "should keep a line separator in a heading, a wikilink and a table cell: %j",
+    (separator) => {
+      const markdown = `# b${separator}c\n\n[[${separator}f]] g\n\n| a |\n| --- |\n| d${separator}e |`;
+
+      expect(roundtrip(markdown).replaceAll(/ +/gu, " ").trim()).toBe(markdown);
+    }
+  );
 
   it("should write a block bare beside one that needs its backslash", () => {
     expect(
@@ -459,21 +498,23 @@ describe("markdown round-trip", () => {
     }
   );
 
-  it.each(["&#13;", "&#8232;", "&#8233;"])(
-    "should keep a table whole when a cell holds %s",
-    (separator) => {
-      expect(roundtrip(`| h |\n| --- |\n| a${separator}b |\n| last |`)).toBe(
-        "| h    |\n| ---- |\n| a b  |\n| last |"
-      );
-    }
-  );
+  it.each([
+    ["&#13;", " "],
+    ["&#8232;", "\u2028"],
+    ["&#8233;", "\u2029"],
+  ])("should keep a table whole when a cell holds %s", (separator, saved) => {
+    expect(roundtrip(`| h |\n| --- |\n| a${separator}b |\n| last |`)).toBe(
+      `| h    |\n| ---- |\n| a${saved}b  |\n| last |`
+    );
+  });
 
-  it.each(["&#13;", "&#8232;", "&#8233;"])(
-    "should keep a heading whole when it holds %s",
-    (separator) => {
-      expect(roundtrip(`# a${separator}b`)).toBe("# a b");
-    }
-  );
+  it.each([
+    ["&#13;", " "],
+    ["&#8232;", "\u2028"],
+    ["&#8233;", "\u2029"],
+  ])("should keep a heading whole when it holds %s", (separator, saved) => {
+    expect(roundtrip(`# a${separator}b`)).toBe(`# a${saved}b`);
+  });
 
   it.each([
     ["between paragraphs", "a\n\n###\n\nb"],
@@ -656,7 +697,7 @@ describe("markdown round-trip", () => {
         { marks: [{ type: "italic" }], text: "(a)", type: "text" },
         { marks: [{ type: "strike" }], text: "b", type: "text" },
       ],
-      "_(a)_~~b~~",
+      "*(a)*~~&#x62;~~",
     ],
     [
       "italic that opens on punctuation around bold",
@@ -669,7 +710,7 @@ describe("markdown round-trip", () => {
         },
         { marks: [{ type: "italic" }], text: "a.", type: "text" },
       ],
-      "_.**a**a._",
+      "*.**a**a.*",
     ],
     [
       "bold code inside a word",
@@ -833,7 +874,7 @@ describe("markdown round-trip", () => {
         { marks: [{ type: "strike" }], text: "x", type: "text" },
         { marks: [{ type: "italic" }], text: "(p)", type: "text" },
       ],
-      "_(p)_~~x~~*(p)*",
+      "*(p)*~~&#x78;~~*(p)*",
     ],
     [
       "italic punctuation ahead of struck text, twice in a paragraph",
@@ -844,7 +885,7 @@ describe("markdown round-trip", () => {
         { marks: [{ type: "italic" }], text: "(c)", type: "text" },
         { marks: [{ type: "strike" }], text: "d", type: "text" },
       ],
-      "_(a)_~~b~~ and _(c)_~~d~~",
+      "*(a)*~~&#x62;~~ and *(c)*~~&#x64;~~",
     ],
     [
       "bold beside italic punctuation ahead of struck text",
@@ -854,7 +895,7 @@ describe("markdown round-trip", () => {
         { marks: [{ type: "italic" }], text: "(a)", type: "text" },
         { marks: [{ type: "strike" }], text: "b", type: "text" },
       ],
-      "**fine** then _(a)_~~b~~",
+      "**fine** then *(a)*~~&#x62;~~",
     ],
   ])(
     "should write %s with delimiters that read back",
@@ -939,11 +980,58 @@ describe("markdown round-trip", () => {
     ["a bullet before a tab", "\\-\tnot a bullet"],
     ["a heading before a tab", "\\#\tnot a heading"],
     ["a numbered item before a tab", "1\\.\tnot a list"],
-    ["a setext underline before a tab", "para\n\\=== \t"],
     ["a table delimiter row", "a | b\n\\--- | ---"],
     ["a piped table delimiter row", "| a | b |\n\\| --- | --- |"],
   ])("should keep the backslash that stops %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it("should double a lone backslash in an image label", () => {
+    expect(roundtrip("![back\\slash.png](attachments/x.png)")).toBe(
+      "![back\\\\slash.png](attachments/x.png)"
+    );
+  });
+
+  it("should keep the delimiters an image label holds as text", () => {
+    expect(roundtrip("![\\_\\_init\\_\\_.py \\*a\\* \\`b\\`](x.png)")).toBe(
+      "![\\_\\_init\\_\\_.py \\*a\\* \\`b\\`](x.png)"
+    );
+  });
+
+  it.for<[string, JSONContent, string]>([
+    ["paragraph", { type: "paragraph" }, "**a**"],
+    ["heading", { attrs: { level: 2 }, type: "heading" }, "## **a**"],
+  ])(
+    "should not write the spaces that end a %s",
+    ([, block, saved], { onTestFinished }) => {
+      const editor = new Editor({
+        content: {
+          content: [
+            {
+              ...block,
+              content: [
+                { marks: [{ type: "bold" }], text: "a ", type: "text" },
+              ],
+            },
+          ],
+          type: "doc",
+        },
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      onTestFinished(() => {
+        editor.destroy();
+      });
+
+      expect(serializeMarkdown(editor)).toBe(saved);
+    }
+  );
+
+  it("should drop the spaces and tabs that end a paragraph", () => {
+    expect(roundtrip("para\n\\=== \t")).toBe("para\n\\===");
+    expect(roundtrip("body\n\\:-:\t")).toBe("body\n\\:-:");
+    expect(roundtrip("> [!NOTE]\n>\n> ===\t")).toBe("> [!NOTE]\n>\n> ===");
   });
 
   it("should drop backslashes beside an escaped dash in inline html", () => {
@@ -1282,7 +1370,7 @@ describe("markdown round-trip", () => {
     expect(serializeMarkdown(editor)).toBe(saved);
   });
 
-  it("should keep the link and drop the bold on linked code that holds a backtick", ({
+  it("should keep the bold on linked code that holds a backtick", ({
     onTestFinished,
   }) => {
     const editor = new Editor({
@@ -1313,7 +1401,7 @@ describe("markdown round-trip", () => {
       editor.destroy();
     });
 
-    expect(serializeMarkdown(editor)).toBe("[``a`b``](https://e.com)");
+    expect(serializeMarkdown(editor)).toBe("[**``a`b``**](https://e.com)");
   });
 
   it("should keep the link on an image beside a bold image inside a word", ({
@@ -1482,12 +1570,9 @@ describe("markdown round-trip", () => {
     expect(roundtrip("para\n    --- | ---")).toBe("para\n--- | ---");
   });
 
-  it.each(["body\n\\:-:", "body\n\\:-:\t"])(
-    "should keep the escape that stops %j from being a table",
-    (markdown) => {
-      expect(roundtrip(markdown)).toBe(markdown);
-    }
-  );
+  it("should keep the escape that stops a delimiter row from being a table", () => {
+    expect(roundtrip("body\n\\:-:")).toBe("body\n\\:-:");
+  });
 
   it("should keep an escaped pipe above a delimiter row in one paragraph", () => {
     expect(roundtrip("a \\| b\n--- | ---")).toBe("a | b\n\\--- | ---");
@@ -1577,6 +1662,15 @@ describe("markdown round-trip", () => {
     ["a blockquote", "&gt; not a quote"],
   ])("should keep the entity that stops %s", (_name, markdown) => {
     expect(roundtrip(markdown)).toBe(markdown);
+  });
+
+  it("should read the backslash that text opens on beside a character reference", () => {
+    const editor = load(String.raw`\\*x &amp; y`);
+    const text = editor.state.doc.textContent;
+
+    editor.destroy();
+
+    expect(text).toBe(String.raw`\*x & y`);
   });
 
   it("should drop backslashes from a note that keeps its entities", () => {
@@ -2385,7 +2479,7 @@ describe("markdown the user did not touch", () => {
     editor.commands.splitBlock();
 
     expect(serializeMarkdown(editor)).toBe(
-      "one \n\n[a](https://a.b)\n\n[r]: https://a.b\n"
+      "one\n\n[a](https://a.b)\n\n[r]: https://a.b\n"
     );
 
     editor.destroy();
@@ -3036,8 +3130,6 @@ describe("callouts", () => {
     ["a callout opening on an underline", "> [!NOTE]\n>\n> ==="],
     ["a callout opening on a table delimiter", "> [!NOTE]\n>\n> :-:"],
     ["a callout opening on a piped table delimiter", "> [!NOTE]\n>\n> |---|"],
-    ["a callout opening on a tab after a delimiter", "> [!NOTE]\n>\n> :-:\t"],
-    ["a callout opening on a tab after an underline", "> [!NOTE]\n>\n> ===\t"],
     ["a callout opening on a blank line", "> [!NOTE]\n>\n>\n>\n> body"],
     ["a callout in a quote", "> outer\n>\n> > [!NOTE]\n> > inner"],
     ["a callout in a list", "- item\n  > [!TIP]\n  > body"],
@@ -3058,6 +3150,7 @@ describe("callouts", () => {
     ["text after the marker", "> [!NOTE] body"],
     ["an unknown type", "> [!FAQ]\n> body"],
     ["the marker past the first line", "> body\n> [!NOTE]"],
+    ["a blank quote line above the marker", ">\n> [!NOTE]\n> body"],
     [
       "a reference definition linking the marker",
       "> [!NOTE]\n> body\n\n[!note]: https://example.com",
@@ -3098,53 +3191,6 @@ describe("callouts", () => {
     editor.destroy();
 
     expect(calloutsOf(markdown)).toStrictEqual([null]);
-  });
-});
-
-describe("a tokenizer without a start", () => {
-  const fenced = Extension.create({
-    markdownTokenizer: {
-      level: "block",
-      name: "fenced",
-      tokenize: (src, _tokens, lexer) =>
-        src.startsWith(":::")
-          ? {
-              raw: src,
-              tokens: lexer.inlineTokens(src.slice(3)),
-              type: "fenced",
-            }
-          : undefined,
-    },
-    name: "fenced",
-    parseMarkdown: (token, helpers) =>
-      helpers.createNode(
-        "paragraph",
-        undefined,
-        helpers.parseInline(token.tokens ?? [])
-      ),
-  });
-
-  const textOf = (markdown: string) => {
-    const editor = new Editor({
-      content: markdown,
-      contentType: "markdown",
-      element: document.createElement("div"),
-      extensions: [...createEditorExtensions({}), fenced],
-    });
-
-    const text = editor.getText();
-
-    editor.destroy();
-
-    return text;
-  };
-
-  it("should keep the plain text it does not match", () => {
-    expect(textOf("plain text")).toBe("plain text");
-  });
-
-  it("should still read its own syntax", () => {
-    expect(textOf("::: hi *there*")).toBe(" hi there");
   });
 });
 
@@ -3198,6 +3244,14 @@ const emphasisOf = (doc: Node) => {
 /** The serializer marks its own delimiters and the caret with these. */
 const PRIVATE_USE = /\p{Co}/u;
 
+// A paragraph drops the spaces that open it and the ones that end it.
+function isSavedWhole(content: JSONContent[]) {
+  return (
+    content[0]?.text?.startsWith(" ") !== true &&
+    content.at(-1)?.text?.endsWith(" ") !== true
+  );
+}
+
 describe("mark combinations", () => {
   type Marks = NonNullable<JSONContent["marks"]>;
 
@@ -3226,7 +3280,7 @@ describe("mark combinations", () => {
       ...(marks.includes(code) ? [] : [image(marks)]),
     ]);
 
-  /** The neighbours decide whether marked reads a delimiter back. */
+  /** The neighbours decide whether the reader reads a delimiter back. */
   const between = (inline: JSONContent[], lefts: string[], rights: string[]) =>
     lefts.flatMap((left) =>
       rights.map((right) => [
@@ -3279,20 +3333,6 @@ describe("mark combinations", () => {
           .filter((second) => second.marks !== marks)
           .flatMap((second) => between([first, second], ["", "x"], ["", "y"]))
       );
-
-  // A paragraph drops the spaces that open it.
-  //
-  // TODO: marked reads no link whose label holds a code span with a backtick
-  // ahead of anything else, the closing `**` for one. The save drops that bold
-  // to keep the link.
-  const isSavedWhole = (content: JSONContent[]) =>
-    content[0]?.text?.startsWith(" ") !== true &&
-    !content.some(
-      (inline) =>
-        inline.text === "a`b" &&
-        inline.marks?.includes(bold) === true &&
-        inline.marks.includes(link)
-    );
 
   // One test for each set of marks, since all of them in one outlast its
   // timeout on CI.

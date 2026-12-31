@@ -1,10 +1,11 @@
+import { isWikilinkTitle } from "@notras/markdown";
 import { mergeAttributes, Node } from "@tiptap/core";
 import type { Attrs, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { PluginKey } from "@tiptap/pm/state";
 import type { SuggestionOptions } from "@tiptap/suggestion";
 import { Suggestion } from "@tiptap/suggestion";
 
-import { isWikilinkTitle, WIKILINK_TOKEN, wikilinkParts } from "@/core/notes";
+import { wikilinkParts } from "@/core/notes";
 
 import { hasString } from "./attrs";
 import type { SuggestionMenuItem } from "./suggestion-menu";
@@ -54,8 +55,7 @@ function toItems(props: {
 
 /**
  * `[[note title]]` as a first-class inline atom: renders as a pill showing
- * its alias or else its link, serializes back to `[[title]]` as written, and
- * parses from markdown through a custom marked tokenizer.
+ * its alias or else its link, and serializes back to `[[title]]` as written.
  */
 export const Wikilink = Node.create<WikilinkOptions>({
   addAttributes() {
@@ -144,21 +144,6 @@ export const Wikilink = Node.create<WikilinkOptions>({
 
   inline: true,
 
-  markdownTokenName: "wikilink",
-
-  markdownTokenizer: {
-    level: "inline",
-    name: "wikilink",
-    start: (src: string) => src.indexOf("[["),
-    tokenize: (src: string) => {
-      const match = WIKILINK_TOKEN.exec(src);
-
-      return match === null
-        ? undefined
-        : { raw: match[0], title: match.groups?.title, type: "wikilink" };
-    },
-  },
-
   name: "wikilink",
 
   parseHTML() {
@@ -176,11 +161,6 @@ export const Wikilink = Node.create<WikilinkOptions>({
       },
     ];
   },
-
-  parseMarkdown: (token, helpers) =>
-    helpers.createNode("wikilink", {
-      title: hasString(token, "title") ? token.title : "",
-    }),
 
   renderHTML({ HTMLAttributes, node }) {
     // `data-wikilink` comes from the attribute's own renderHTML, so the

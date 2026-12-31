@@ -5,6 +5,31 @@ import { describe, expect, it } from "vitest";
 import { LinkEditor } from "./link-editor";
 
 describe("link editor", () => {
+  it.each([
+    ["a|b|c", "A link's title cannot hold a second |"],
+    ["a\\", "A link's title cannot end in \\"],
+  ])("should say why it refuses the title %s", async (title, reason) => {
+    const user = userEvent.setup();
+    const submitted: string[] = [];
+
+    render(
+      <LinkEditor
+        onCancel={() => {}}
+        onRemove={() => {}}
+        onSubmit={(url) => {
+          submitted.push(url);
+        }}
+        state={{ id: 1, kind: "wikilink", left: 0, text: "", top: 0, url: "" }}
+      />
+    );
+    const field = screen.getByRole("textbox", { name: "note title" });
+
+    await user.type(field, `${title}{Enter}`);
+
+    expect(field).toHaveAccessibleDescription(reason);
+    expect(submitted).toStrictEqual([]);
+  });
+
   it("should not submit on the Enter WebKit sends after compositionend to confirm a candidate", async () => {
     const user = userEvent.setup();
     const submitted: [string, string | undefined][] = [];

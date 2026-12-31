@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index d915d9c0cb36bcd22e12eeea935028bead5ea410..8a5e1193eae14c14bd4d18dc1317e84a2a526489 100644
+index d915d9c0cb36bcd22e12eeea935028bead5ea410..335fbba93ba6568ef512d9e7b71f599181aba4f5 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -464,7 +464,7 @@ function preprocessTablePipes(src) {
@@ -7,12 +7,12 @@ index d915d9c0cb36bcd22e12eeea935028bead5ea410..8a5e1193eae14c14bd4d18dc1317e84a
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/dist/index.js b/dist/index.js
-index aa497a87c3a383655e17e9b0f35b0f8f1ee6e2b1..9ff578a3deeb95d69863eaf89fa7cadd32fd3847 100644
+index aa497a87c3a383655e17e9b0f35b0f8f1ee6e2b1..0b34cc67c53e6e9a7f0d1bf4377d2517028cbcb1 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -463,7 +463,7 @@ function preprocessTablePipes(src) {
@@ -20,12 +20,12 @@ index aa497a87c3a383655e17e9b0f35b0f8f1ee6e2b1..9ff578a3deeb95d69863eaf89fa7cadd
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/dist/kit/index.cjs b/dist/kit/index.cjs
-index 1c07075660cec4ad52c8be34df32d198419847ad..ac4816b77f5216a1f336842ca4a4f9ef14871afa 100644
+index 1c07075660cec4ad52c8be34df32d198419847ad..39f497a5826d688bdaedd2aa253de9044888a2ab 100644
 --- a/dist/kit/index.cjs
 +++ b/dist/kit/index.cjs
 @@ -462,7 +462,7 @@ function preprocessTablePipes(src) {
@@ -33,12 +33,12 @@ index 1c07075660cec4ad52c8be34df32d198419847ad..ac4816b77f5216a1f336842ca4a4f9ef
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/dist/kit/index.js b/dist/kit/index.js
-index b5dd7a04278187c114b8b3ca78ed8eefb9ccaf0f..44d38ae32f294ee4d9ab012dd4f5bbd87e92a08d 100644
+index b5dd7a04278187c114b8b3ca78ed8eefb9ccaf0f..6ad10be72157d34b485e8f83e88fc5541f83df20 100644
 --- a/dist/kit/index.js
 +++ b/dist/kit/index.js
 @@ -461,7 +461,7 @@ function preprocessTablePipes(src) {
@@ -46,12 +46,12 @@ index b5dd7a04278187c114b8b3ca78ed8eefb9ccaf0f..44d38ae32f294ee4d9ab012dd4f5bbd8
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/dist/table/index.cjs b/dist/table/index.cjs
-index 5e0f54fc5ed59e688f9f8e2a8d348156451bedef..cd38153e155b6843e025d26bb348be8069885679 100644
+index 5e0f54fc5ed59e688f9f8e2a8d348156451bedef..4af47bcaa8ec519aedc7373dd8535f890d955247 100644
 --- a/dist/table/index.cjs
 +++ b/dist/table/index.cjs
 @@ -267,7 +267,7 @@ function preprocessTablePipes(src) {
@@ -59,12 +59,12 @@ index 5e0f54fc5ed59e688f9f8e2a8d348156451bedef..cd38153e155b6843e025d26bb348be80
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/dist/table/index.js b/dist/table/index.js
-index ce6ed4f4f484891a9edb9d23d82c84b05e0a159b..0eeefe55ff0ddd34787ca9ad4c3ca2689d7cf7a3 100644
+index ce6ed4f4f484891a9edb9d23d82c84b05e0a159b..c6e219e6e83464443c3ca0ccf8033204da53b004 100644
 --- a/dist/table/index.js
 +++ b/dist/table/index.js
 @@ -266,7 +266,7 @@ function preprocessTablePipes(src) {
@@ -72,12 +72,12 @@ index ce6ed4f4f484891a9edb9d23d82c84b05e0a159b..0eeefe55ff0ddd34787ca9ad4c3ca268
  }
  function collapseWhitespace(s) {
 -	return (s || "").replaceAll("", " ").replace(/\s+/g, " ").trim();
-+	return (s || "").replaceAll("", " ").replace(/[\r\u2028\u2029]+/g, " ").trim();
++	return (s || "").replaceAll("", " ").replace(/\r+/g, " ").trim();
  }
  function replaceCellLineSeparator(value, cellLineSeparator) {
  	if (!cellLineSeparator) return value;
 diff --git a/src/table/utilities/markdown.ts b/src/table/utilities/markdown.ts
-index 7304aaa7e2e83e9e02453d968147ce7ee89fefe6..82f9a01b1b2771c6cfaac38cc2132505f9afae95 100644
+index 7304aaa7e2e83e9e02453d968147ce7ee89fefe6..c99b9388fe502883140b5b6848ecf6cb8aab49e5 100644
 --- a/src/table/utilities/markdown.ts
 +++ b/src/table/utilities/markdown.ts
 @@ -82,7 +82,7 @@ export function preprocessTablePipes(src: string): string {
@@ -85,7 +85,7 @@ index 7304aaa7e2e83e9e02453d968147ce7ee89fefe6..82f9a01b1b2771c6cfaac38cc2132505
  
  function collapseWhitespace(s: string) {
 -  return (s || '').replaceAll(DEFAULT_CELL_LINE_SEPARATOR, ' ').replace(/\s+/g, ' ').trim()
-+  return (s || '').replaceAll(DEFAULT_CELL_LINE_SEPARATOR, ' ').replace(/[\r\u2028\u2029]+/g, ' ').trim()
++  return (s || '').replaceAll(DEFAULT_CELL_LINE_SEPARATOR, ' ').replace(/\r+/g, ' ').trim()
  }
  
  function replaceCellLineSeparator(value: string, cellLineSeparator?: string) {

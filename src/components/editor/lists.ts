@@ -1,9 +1,7 @@
+import { readMarkdown } from "@notras/markdown";
 import type {
   JSONContent,
-  MarkdownParseHelpers,
   MarkdownRendererHelpers,
-  MarkdownToken,
-  MarkdownTokenizer,
   RenderContext,
 } from "@tiptap/core";
 import { InputRule } from "@tiptap/core";
@@ -16,23 +14,9 @@ import {
 } from "@tiptap/extension-list";
 import { Fragment } from "@tiptap/pm/model";
 import type { Attrs, Node } from "@tiptap/pm/model";
-import { Lexer } from "marked";
 
 import { hasNumber, hasString, isAttrs } from "./attrs";
 import { SENTINEL } from "./sentinel";
-
-/** marked's own rule for a line that opens an HTML block. */
-const HTML_RULE = Lexer.rules.block.gfm.html;
-
-/** `extend` falls back to the parent for an undefined field. */
-const NO_TOKENIZER: MarkdownTokenizer = {
-  level: "block",
-  name: "none",
-  start: () => -1,
-  tokenize() {
-    // marked falls through to its own list rule.
-  },
-};
 
 /**
  * Upstream writes a space after a marker that ends its line, which would land
@@ -46,19 +30,13 @@ const BLANK_FIRST_LINE = /(?<=^\S+) +(?=\n\s*\n)/u;
 /** Upstream writes every numbered marker with a period. */
 const MARKER_PERIOD = /^(?<marker>\S+)\. /u;
 
-/** The delimiter after the first marker, which GFM fixes for the whole list. */
-const LIST_DELIMITER = /^\s*\d+(?<delimiter>[.)])/u;
-
-/** The character that opens the first item, which GFM fixes for the whole list. */
-const LIST_BULLET = /^\s*(?<marker>[-*+])/u;
-
 /** Upstream writes every bullet and checkbox after a hyphen. */
 const MARKER_HYPHEN = /^-/u;
 
 /** The markers a bullet or task list can open its items with. */
 const BULLETS = ["-", "*", "+"];
 
-/** marked reads a marker of up to nine digits, as GFM does. */
+/** A marker holds up to nine digits. */
 const LAST_MARKER = 999_999_999;
 
 /** The integer HTML reads from `start`, when a marker can hold it. */
@@ -66,90 +44,6 @@ const PASTED_START = /^\s*\+?0*(?<start>\d{1,9})(?!\d)/u;
 
 /** Upstream's pattern takes any number of digits. */
 const TYPED_MARKER = /^(?<start>\d{1,9})\.\s$/u;
-
-/** `- [ ]` alone is text to marked, an empty task to GitHub and to the app. */
-const BARE_CHECKBOX = /^\[(?<mark>[ xX])\] *$/u;
-
-/**
- * marked puts the checkbox first among an item's blocks in a tight list and
- * first inside its paragraph in a loose one.
- */
-function replaceCheckbox(
-  tokens: MarkdownToken[],
-  replace: (checkbox: MarkdownToken) => MarkdownToken[]
-) {
-  const [first, ...rest] = tokens;
-
-  if (first?.type === "checkbox") {
-    const [next, ...after] = rest;
-
-    return next?.tokens === undefined
-      ? rest
-      : [{ ...next, tokens: [...replace(first), ...next.tokens] }, ...after];
-  }
-
-  const [inline, ...inlineRest] = first?.tokens ?? [];
-
-  if (first === undefined || inline?.type !== "checkbox") {
-    return tokens;
-  }
-
-  return [{ ...first, tokens: [...replace(inline), ...inlineRest] }, ...rest];
-}
-
-interface Task {
-  checked: boolean;
-  tokens: MarkdownToken[];
-}
-
-function taskOf(item: MarkdownToken): null | Task {
-  if (item.task === true) {
-    return {
-      checked: item.checked === true,
-      tokens: replaceCheckbox(item.tokens ?? [], () => []),
-    };
-  }
-
-  const [first, ...rest] = item.tokens ?? [];
-  const mark = BARE_CHECKBOX.exec(first?.text ?? "")?.groups?.mark;
-
-  return mark === undefined ? null : { checked: mark !== " ", tokens: rest };
-}
-
-function taskItemOf(
-  item: MarkdownToken,
-  task: Task,
-  helpers: MarkdownParseHelpers
-) {
-  const [parsed] = helpers.parseChildren([{ ...item, tokens: task.tokens }]);
-
-  return { ...parsed, attrs: { checked: task.checked }, type: "taskItem" };
-}
-
-function listsOf(token: MarkdownToken, helpers: MarkdownParseHelpers) {
-  const lists: JSONContent[] = [];
-  const marker = LIST_BULLET.exec(token.raw ?? "")?.groups?.marker;
-
-  for (const item of token.items ?? []) {
-    const task = taskOf(item);
-    const type = task === null ? "bulletList" : "taskList";
-
-    const node =
-      task === null
-        ? helpers.parseChildren([item])
-        : [taskItemOf(item, task, helpers)];
-
-    const last = lists.at(-1);
-
-    if (last?.type === type && last.content !== undefined) {
-      last.content.push(...node);
-    } else {
-      lists.push(helpers.createNode(type, { marker }, node));
-    }
-  }
-
-  return lists;
-}
 
 /**
  * The context with a list start that keeps this item's marker readable. GFM
@@ -216,6 +110,7 @@ function joinsText(block: JSONContent) {
 const TAKES_ROWS = new Set<string | undefined>([
   "blockquote",
   "bulletList",
+  "linkDefinition",
   "orderedList",
   "table",
   "taskList",
@@ -226,7 +121,8 @@ const TAKES_ROWS = new Set<string | undefined>([
  * above it. Upstream joins an item's blocks with one newline, a paragraph
  * aside. An HTML block runs to a blank line, two quotes in a row are one, and
  * a definition interrupts nothing. Right under text, a divider underlines a
- * heading and a numbered list that does not start at 1 is more text.
+ * heading and a numbered list that does not start at 1 is more text. A
+ * definition is text until a blank line ends it.
  */
 function readsIntoBlockAbove(
   item: JSONContent,
@@ -250,6 +146,7 @@ function readsIntoBlockAbove(
       above.type === "htmlBlock" ||
       block.type === "linkDefinition" ||
       (above.type === "blockquote" && block.type === "blockquote") ||
+      (above.type === "linkDefinition" && joinsText(block)) ||
       (block.type === "table" && TAKES_ROWS.has(above.type))
     );
   }
@@ -260,7 +157,11 @@ function readsIntoBlockAbove(
 
     // A sized image is written as an `<img>` tag, and a line that holds only
     // tags opens an HTML block.
-    return HTML_RULE.test(text) || joinsText(block);
+    return (
+      (text.trimStart().startsWith("<") &&
+        readMarkdown(text)[0]?.type === "htmlBlock") ||
+      joinsText(block)
+    );
   }
 
   // An empty paragraph past the first is only its blank lines. The first one
@@ -328,36 +229,7 @@ const LIST_MARKER = {
       : {},
 };
 
-/**
- * TODO: drop the `text` remap once `@tiptap/extension-list` parses a tight
- * item's lines as paragraphs. Through 3.35.1 its block parser leaves them as
- * bare text once another block precedes them.
- */
 export const NoteListItem = ListItem.extend({
-  // Only `1. [ ] x` brings a checkbox here, and the schema has no numbered
-  // task, so it stays text.
-  parseMarkdown(token, helpers) {
-    const tokens = replaceCheckbox(token.tokens ?? [], (checkbox) => [
-      { raw: checkbox.raw, text: checkbox.raw, type: "text" },
-    ]);
-
-    const paragraphs = tokens.map((block) =>
-      block.type === "text" ? { ...block, type: "paragraph" } : block
-    );
-
-    // Upstream reads a heading that opens an item as the item's text, which
-    // drops its `#` on save. An empty first line keeps it a block.
-    const blocks =
-      tokens[0]?.type === "heading"
-        ? [{ raw: "", text: "", tokens: [], type: "paragraph" }, ...paragraphs]
-        : paragraphs;
-
-    if (!this.parent) {
-      throw new Error("ListItem has no markdown parser to extend");
-    }
-
-    return this.parent({ ...token, tokens: blocks }, helpers);
-  },
   renderMarkdown(node, helpers, context) {
     const { parent } = this;
 
@@ -393,13 +265,6 @@ export const NoteListItem = ListItem.extend({
 
 export const NoteBulletList = BulletList.extend({
   addAttributes: () => ({ marker: LIST_MARKER }),
-  parseMarkdown(token, helpers) {
-    if (token.type !== "list" || token.ordered === true) {
-      return [];
-    }
-
-    return listsOf(token, helpers);
-  },
 });
 
 export const NoteTaskItem = TaskItem.extend({
@@ -415,13 +280,9 @@ export const NoteTaskItem = TaskItem.extend({
   },
 });
 
-/**
- * Upstream's tokenizer read letter markers as lists, "Mr. Smith" among them,
- * and saved that as "1. Smith". marked reads digits only, as GitHub does.
- */
 export const NoteOrderedList = OrderedList.extend({
-  // Upstream's `type` is left out, since it saves the letter markers marked
-  // does not read. The element carries the delimiter so a pasted copy keeps it.
+  // Upstream's `type` is left out, since it saves letter markers, which read
+  // back as text. The element carries the delimiter so a pasted copy keeps it.
   addAttributes() {
     return {
       delimiter: {
@@ -454,33 +315,10 @@ export const NoteOrderedList = OrderedList.extend({
   addProseMirrorPlugins() {
     return [];
   },
-  markdownTokenizer: NO_TOKENIZER,
-  parseMarkdown(token, helpers) {
-    if (token.type !== "list" || token.ordered !== true) {
-      return [];
-    }
-
-    return helpers.createNode(
-      "orderedList",
-      {
-        delimiter: LIST_DELIMITER.exec(token.raw ?? "")?.groups?.delimiter,
-        start: hasNumber(token, "start") ? token.start : 1,
-      },
-      helpers.parseChildren(token.items ?? [])
-    );
-  },
 });
 
-/**
- * With no `taskList` parser registered, `@tiptap/markdown` hands a list that
- * mixes tasks and bullets to `NoteBulletList` whole, instead of re-reading
- * each task from its raw text.
- */
 export const NoteTaskList = TaskList.extend({
   addAttributes: () => ({ marker: LIST_MARKER }),
-  markdownTokenName: "list",
-  markdownTokenizer: NO_TOKENIZER,
-  parseMarkdown: () => [],
 });
 
 /** The attribute that holds each list's marker, and the markers it can take. */

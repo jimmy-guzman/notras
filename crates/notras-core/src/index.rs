@@ -66,7 +66,7 @@ pub fn open(index_dir: &Path) -> Result<Connection, IndexError> {
 
 /// Bump when a row's derivation changes. The mtime skip would otherwise leave
 /// every unedited note on the old derivation until someone ran "reindex".
-pub(crate) const SCHEMA_VERSION: i64 = 28;
+pub(crate) const SCHEMA_VERSION: i64 = 29;
 
 /// The derived, disposable search index. Files are the source of truth; this
 /// database can be deleted at any time and rebuilt from the notes directory.
@@ -1116,7 +1116,7 @@ mod tests {
             ),
             (
                 "__ada@example.com and bob@example.com_",
-                &["mailto:__ada@example.com"],
+                &["mailto:ada@example.com", "mailto:bob@example.com"],
             ),
             (
                 "https://github.com/*foo and https://example.com/a*b",
@@ -1124,30 +1124,30 @@ mod tests {
             ),
             ("__a__.b@example.com", &["mailto:.b@example.com"]),
             ("xmpp:ada@example.com/home.", &["xmpp:ada@example.com/home"]),
-            ("1xmpp:ada@example.com", &["mailto:ada@example.com"]),
+            ("1xmpp:ada@example.com", &["1xmpp:ada@example.com"]),
             ("XMPP:ada@example.com/home", &["mailto:ada@example.com"]),
             ("mailto:ada@example.com/home", &["mailto:ada@example.com"]),
             ("prefixhttps://github.com", &[]),
             ("1https://github.com", &["https://github.com"]),
             ("awww.github.com", &[]),
             ("(www.github.com", &["http://www.github.com"]),
-            ("`c`www.github.com", &["http://www.github.com"]),
-            ("<b>www.github.com", &["http://www.github.com"]),
-            (
-                "[a](b.md)www.github.com",
-                &["b.md", "http://www.github.com"],
-            ),
-            ("\\!www.github.com", &["http://www.github.com"]),
+            ("`c`www.github.com", &[]),
+            ("<b>www.github.com", &[]),
+            ("[a](b.md)www.github.com", &["b.md"]),
+            ("\\!www.github.com", &[]),
             ("a\\\\!www.github.com", &[]),
             (">www.github.com", &["http://www.github.com"]),
             ("|a|\n|-|\n|www.github.com|", &["http://www.github.com"]),
             ("|a|\n|-|\n|a\\|www.github.com|", &[]),
             ("|a|\n|-|\n|\\|www.github.com|", &[]),
-            ("a\\|www.github.com", &["http://www.github.com"]),
-            ("a\u{feff}www.github.com", &["http://www.github.com"]),
+            ("a\\|www.github.com", &[]),
+            ("a\u{feff}www.github.com", &[]),
             ("a\u{85}www.github.com", &[]),
             ("www.github.com\u{85}a", &["http://www.github.com\u{85}a"]),
-            ("https://github.com/a\u{feff}b", &["https://github.com/a"]),
+            (
+                "https://github.com/a\u{feff}b",
+                &["https://github.com/a\u{feff}b"],
+            ),
             ("https://github.com/a&amp;", &["https://github.com/a"]),
             ("https://github.com/a&amp;&lt;.", &["https://github.com/a"]),
             ("https://github.com/a;", &["https://github.com/a"]),
@@ -1166,23 +1166,23 @@ mod tests {
             ("www.", &[]),
             ("`https://github.com/a`", &[]),
             ("https://github.com/`a`b", &["https://github.com/`a`b"]),
-            ("*https://github.com/a*b", &["https://github.com/a"]),
-            ("*https://github.com/a*~~b~~", &["https://github.com/a"]),
+            ("*https://github.com/a*b", &["https://github.com/a*b"]),
+            ("*https://github.com/a*~~b~~", &["https://github.com/a*~~b"]),
             (
                 "*https://github.com/a(b)*~~(c)~~",
-                &["https://github.com/a(b)"],
+                &["https://github.com/a(b)*~~(c)"],
             ),
-            ("*http://x(a)*~~[[b]]~~", &["http://x(a)"]),
-            ("***http://x(a)***~~[[b]]~~", &["http://x(a)"]),
-            ("_http://x(a)_~~[[b]]~~", &["http://x(a)"]),
-            ("*http://xe\u{301}*~~[[b]]~~", &["http://xe\u{301}"]),
+            ("*http://x(a)*~~[[b]]~~", &["http://x(a)*~~[[b]]"]),
+            ("***http://x(a)***~~[[b]]~~", &["http://x(a)***~~[[b]]"]),
+            ("_http://x(a)_~~[[b]]~~", &["http://x(a)_~~[[b]]"]),
+            ("*http://xe\u{301}*~~[[b]]~~", &["http://xe\u{301}*~~[[b]]"]),
             (
                 "***https://github.com/a(b)***~~c~~",
                 &["https://github.com/a(b)***~~c"],
             ),
             (
                 "_https://github.com/a(b)_~~(c)~~",
-                &["https://github.com/a(b)"],
+                &["https://github.com/a(b)_~~(c)"],
             ),
             ("see https://x.com[a](b.md)", &["https://x.com[a](b.md)"]),
             ("![a](https://github.com/a.png)", &[]),
@@ -1190,11 +1190,11 @@ mod tests {
             ("<span>https://github.com/a</span>", &[]),
             (
                 "[[https://github.com\n[[a much longer valid wikilink target]]",
-                &["https://github.com"],
+                &[],
             ),
             (
                 "\\[[https://github.com\n[[a much longer valid wikilink target]]",
-                &["https://github.com"],
+                &[],
             ),
             (
                 "[[https://github.com]] https://example.com",

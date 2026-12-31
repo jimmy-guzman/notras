@@ -424,7 +424,9 @@ describe("markdown paste", () => {
       new ClipboardEvent("paste", { clipboardData })
     );
 
-    expect(serializeMarkdown(editor).trimEnd()).toBe("# hone two three");
+    expect(serializeMarkdown(editor).trimEnd()).toBe(
+      "# hone\u2028two\u2029three"
+    );
   });
 
   it.each([false, true])(
