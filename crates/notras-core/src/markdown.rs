@@ -117,15 +117,26 @@ struct FoundLink {
     target: String,
 }
 
+/// What a byte of a note reads as, which decides the mentions it can hold.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Reads {
+    /// Inline code outside a link, less its backticks.
+    Code,
+    /// Anything else: HTML, an image, a link, a callout's marker, a block's
+    /// own markup.
+    #[default]
+    Neither,
+    /// Text outside all of those. An emphasis delimiter is prose, so emphasis
+    /// inside a word leaves the word whole.
+    Prose,
+}
+
 /// What a note shows, from the tree the editor reads it into.
 struct Scan<'a> {
     body: &'a str,
     /// Each link in order, the outer one alone where a link holds another.
     links: Vec<FoundLink>,
-    /// Whether each byte is prose: text outside code, HTML, an image, a link
-    /// and a callout's marker. An emphasis delimiter is prose, so emphasis
-    /// inside a word leaves the word whole.
-    prose: Vec<bool>,
+    reads: Vec<Reads>,
     /// Each wikilink as the text its pill shows, each text that holds an
     /// escape or a character reference as its words, and as nothing each
     /// image, each link's brackets and destination, each emphasis delimiter
@@ -166,13 +177,18 @@ impl Scan<'_> {
 
     fn inlines(&mut self, inlines: &[Spanned<Inline>], in_link: bool) {
         let body = self.body;
+        let prose = if in_link {
+            Reads::Neither
+        } else {
+            Reads::Prose
+        };
 
         for inline in inlines {
             let at = span(inline);
 
             match &inline.node {
                 Inline::Text { literal } => {
-                    self.prose[at.clone()].fill(!in_link);
+                    self.reads[at.clone()].fill(prose);
                     if *literal != body[at.clone()] {
                         self.shown.push(Shown {
                             span: at,
@@ -193,14 +209,17 @@ impl Scan<'_> {
                 Inline::Code { .. } => {
                     let content = code_content(body, &at);
 
-                    self.prose[at.clone()].fill(false);
+                    self.reads[at.clone()].fill(Reads::Neither);
+                    if !in_link {
+                        self.reads[content.clone()].fill(Reads::Code);
+                    }
                     self.hide(at.start..content.start);
                     self.hide(content.end..at.end);
                 }
                 Inline::Emph { inlines: held }
                 | Inline::Strikethrough { inlines: held }
                 | Inline::Strong { inlines: held } => {
-                    self.prose[at.clone()].fill(!in_link);
+                    self.reads[at.clone()].fill(prose);
                     self.delimited(&at, held, in_link);
                 }
                 Inline::Link {
@@ -208,7 +227,7 @@ impl Scan<'_> {
                     url,
                     ..
                 } => {
-                    self.prose[at.clone()].fill(false);
+                    self.reads[at.clone()].fill(Reads::Neither);
                     // A link inside a link is part of the outer one's label,
                     // and an empty label draws nothing to follow.
                     if !in_link && !label.is_empty() {
@@ -220,14 +239,14 @@ impl Scan<'_> {
                     self.delimited(&at, label, true);
                 }
                 Inline::HtmlInline { image: true, .. } | Inline::Image { .. } => {
-                    self.prose[at.clone()].fill(false);
+                    self.reads[at.clone()].fill(Reads::Neither);
                     self.hide(at);
                 }
-                Inline::HtmlInline { image: false, .. } => self.prose[at].fill(false),
+                Inline::HtmlInline { image: false, .. } => self.reads[at].fill(Reads::Neither),
                 Inline::WikiLink { embed, title } => {
                     let (target, shown) = wikilink_parts(title, *embed);
 
-                    self.prose[at.clone()].fill(false);
+                    self.reads[at.clone()].fill(Reads::Neither);
                     self.shown.push(Shown {
                         span: at.clone(),
                         text: shown.to_owned(),
@@ -275,7 +294,7 @@ fn scan(body: &str) -> Scan<'_> {
     let mut scan = Scan {
         body,
         links: Vec::new(),
-        prose: vec![false; body.len()],
+        reads: vec![Reads::Neither; body.len()],
         shown: Vec::new(),
         wikilinks: Vec::new(),
     };
@@ -860,6 +879,8 @@ fn case_insensitive_prefix(text: &str, needle: &[char]) -> Option<usize> {
 /// A line of a note as the editor shows it.
 #[derive(Default)]
 pub(crate) struct ShownLine {
+    /// The bytes of `text` that are inline code outside a link.
+    pub(crate) code: Vec<Range<usize>>,
     pub(crate) line: usize,
     /// Whether this is the readable line that names the note.
     pub(crate) names_note: bool,
@@ -867,30 +888,38 @@ pub(crate) struct ShownLine {
     /// Emphasis inside a word leaves the word whole.
     pub(crate) prose: Vec<Range<usize>>,
     pub(crate) text: String,
-    /// Whether the text so far ends in prose that the next prose continues.
-    open: bool,
+    /// What the text so far ends in, which more of the same continues.
+    open: Reads,
 }
 
 impl ShownLine {
-    fn push(&mut self, text: &str, is_prose: bool) {
+    fn push(&mut self, text: &str, reads: Reads) {
         let start = self.text.len();
         self.text.push_str(text);
-        if !is_prose {
-            self.open = false;
-        } else if !text.is_empty() {
-            match self.prose.last_mut() {
-                Some(last) if self.open => last.end = self.text.len(),
-                _ => self.prose.push(start..self.text.len()),
+        let runs = match reads {
+            Reads::Code => &mut self.code,
+            Reads::Neither => {
+                self.open = Reads::Neither;
+                return;
             }
-            self.open = true;
+            Reads::Prose => &mut self.prose,
+        };
+        if text.is_empty() {
+            return;
         }
+        match runs.last_mut() {
+            Some(last) if self.open == reads => last.end = self.text.len(),
+            _ => runs.push(start..self.text.len()),
+        }
+        self.open = reads;
     }
 }
 
-/// Each line of `body` that shows prose, which is where a title can be
-/// mentioned. A title inside `[[...]]` or a markdown link is a link already.
+/// Each line of `body` that shows prose or inline code, which is where a
+/// note can be mentioned. A name inside `[[...]]` or a markdown link is a
+/// link already.
 pub(crate) fn shown_lines(body: &str) -> Vec<ShownLine> {
-    let Scan { prose, shown, .. } = scan(body);
+    let Scan { reads, shown, .. } = scan(body);
     let title = body_title(body).map(|title| title.line);
     let starts = line_starts(body);
     let mut pieces = shown.iter().peekable();
@@ -910,19 +939,19 @@ pub(crate) fn shown_lines(body: &str) -> Vec<ShownLine> {
             let piece = pieces.peek().filter(|piece| piece.span.start < end);
             let stop = piece.map_or(end, |piece| piece.span.start.max(cursor));
             while cursor < stop {
-                let is_prose = prose[cursor];
+                let read = reads[cursor];
                 let to = (cursor..stop)
-                    .find(|&byte| prose[byte] != is_prose)
+                    .find(|&byte| reads[byte] != read)
                     .unwrap_or(stop);
-                line.push(&body[cursor..to], is_prose);
+                line.push(&body[cursor..to], read);
                 cursor = to;
             }
             if let Some(piece) = piece {
-                line.push(&piece.text, prose[piece.span.start]);
+                line.push(&piece.text, reads[piece.span.start]);
                 cursor = piece.span.end;
             }
         }
-        if !line.prose.is_empty() {
+        if !(line.prose.is_empty() && line.code.is_empty()) {
             lines.push(line);
         }
     }
@@ -952,60 +981,176 @@ fn first_word(text: &str) -> String {
         .collect()
 }
 
-/// Titles to look for together, folded and grouped by first word, so a place
-/// in a line is tried against only the titles that could start there.
-pub(crate) struct TitleSearch<'a> {
-    by_first_word: HashMap<String, Vec<(Vec<char>, &'a str)>>,
+/// Whether `ch` beside a filename makes it part of a longer name or path.
+fn joins_name(ch: char) -> bool {
+    is_word(ch) || matches!(ch, '-' | '.' | '/' | '\\')
 }
 
-impl<'a> TitleSearch<'a> {
-    pub(crate) fn new(titles: &[&'a str]) -> Self {
-        let mut by_first_word: HashMap<String, Vec<(Vec<char>, &str)>> = HashMap::new();
-        for title in titles {
-            let folded: Vec<char> = title.chars().flat_map(char::to_lowercase).collect();
+/// Whether `rest` carries on the filename it follows. A full stop ends a
+/// sentence unless more of a name follows it.
+fn continues_name(rest: &str) -> bool {
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some('.') => chars.next().is_some_and(is_word),
+        Some(ch) => joins_name(ch),
+        None => false,
+    }
+}
+
+/// What a note can be mentioned by.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Phrase<'a> {
+    /// A filename, named whole in prose or inline code.
+    File(&'a str),
+    /// A path in the library, named whole in prose or inline code, alone or
+    /// after the library folder.
+    Path(&'a str),
+    /// A title, named as whole words in prose.
+    Title(&'a str),
+}
+
+impl<'a> Phrase<'a> {
+    pub(crate) fn text(self) -> &'a str {
+        match self {
+            Self::File(text) | Self::Path(text) | Self::Title(text) => text,
+        }
+    }
+}
+
+pub(crate) fn fold(text: &str) -> Vec<char> {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// `found` in reading order, without each phrase inside a longer file or path,
+/// where it is part of that name. A title as long as the file is left out too.
+fn outside_longer_names<'a>(
+    mut found: Vec<(Phrase<'a>, Range<usize>)>,
+) -> Vec<(Phrase<'a>, Range<usize>)> {
+    found.sort_by_key(|(_, at)| at.start);
+    let files: Vec<Range<usize>> = found
+        .iter()
+        .filter(|(phrase, _)| !matches!(phrase, Phrase::Title(_)))
+        .map(|(_, at)| at.clone())
+        .collect();
+    found.retain(|(phrase, at)| {
+        let is_title = matches!(phrase, Phrase::Title(_));
+        !files.iter().any(|file| {
+            file.start <= at.start && at.end <= file.end && (is_title || at.len() < file.len())
+        })
+    });
+    found
+}
+
+/// Phrases to look for together, folded and grouped by first word, so a place
+/// in a line is tried against only the phrases that could start there.
+pub(crate) struct PhraseSearch<'a> {
+    by_first_word: HashMap<String, Vec<(Vec<char>, Phrase<'a>)>>,
+    roots: Vec<Vec<char>>,
+}
+
+impl<'a> PhraseSearch<'a> {
+    /// `roots` is each way a note can write the library folder, with no
+    /// separator at its end.
+    pub(crate) fn new(phrases: &[Phrase<'a>], roots: &[String]) -> Self {
+        let mut by_first_word: HashMap<String, Vec<(Vec<char>, Phrase)>> = HashMap::new();
+        for phrase in phrases {
+            let folded = fold(phrase.text());
             if !folded.is_empty() {
-                let entry = by_first_word.entry(first_word(title)).or_default();
-                entry.push((folded, title));
+                let entry = by_first_word.entry(first_word(phrase.text())).or_default();
+                entry.push((folded, *phrase));
             }
         }
-        Self { by_first_word }
+        Self {
+            by_first_word,
+            roots: roots.iter().map(|root| fold(root)).collect(),
+        }
     }
 
-    /// Each title named as whole words in the `prose` of `text`, with the byte
-    /// it starts at, in the order they appear. A title that repeats itself is
-    /// not found inside its own mention, and never hides another that overlaps
-    /// it.
-    pub(crate) fn find(&self, text: &str, prose: &[Range<usize>]) -> Vec<(&'a str, usize)> {
-        let mut ends: HashMap<&str, usize> = HashMap::new();
-        let mut found = Vec::new();
+    /// The byte of `text` after the library folder and one separator, where
+    /// `text` opens with them.
+    fn path_after_root(&self, text: &str) -> Option<usize> {
+        self.roots.iter().find_map(|root| {
+            let len = case_insensitive_prefix(text, root)?;
+            text[len..].starts_with(['/', '\\']).then_some(len + 1)
+        })
+    }
 
-        for range in prose {
+    /// Each phrase `text` names, with the byte it starts at, in the order they
+    /// appear. A path after the library folder starts at the folder. A phrase
+    /// that repeats itself is not found inside its own mention. A title
+    /// overlapping another is found too, but nothing is found inside a longer
+    /// file or path, where it is part of that name.
+    pub(crate) fn find(
+        &self,
+        text: &str,
+        prose: &[Range<usize>],
+        code: &[Range<usize>],
+    ) -> Vec<(Phrase<'a>, usize)> {
+        let mut runs: Vec<(&Range<usize>, bool)> = prose
+            .iter()
+            .map(|run| (run, false))
+            .chain(code.iter().map(|run| (run, true)))
+            .collect();
+        runs.sort_by_key(|(run, _)| run.start);
+        let mut ends: HashMap<Phrase, usize> = HashMap::new();
+        let mut found: Vec<(Phrase, Range<usize>)> = Vec::new();
+
+        for (range, in_code) in runs {
             let run = &text[range.clone()];
-            let mut inside_word = false;
+            let mut before = None;
+            let mut path_and_folder_at = None;
 
             for (at, ch) in run.char_indices() {
-                let starts_word = !inside_word;
-                inside_word = is_word(ch);
+                let starts_word = !before.is_some_and(is_word);
+                let starts_name = !before.is_some_and(joins_name);
+                before = Some(ch);
+                if starts_name {
+                    if let Some(len) = self.path_after_root(&run[at..]) {
+                        path_and_folder_at = Some((at + len, at));
+                    }
+                }
+                let root = path_and_folder_at
+                    .filter(|(path, _)| *path == at)
+                    .map(|(_, root)| root);
+                // A library path is kept with `/`, whatever the folder is written with.
+                let slashed = root.map(|_| run[at..].replace('\\', "/"));
                 let candidates = starts_word
                     .then(|| self.by_first_word.get(&first_word(&run[at..])))
                     .flatten();
                 let start = range.start + at;
 
-                for (folded, title) in candidates.into_iter().flatten() {
-                    let Some(len) = case_insensitive_prefix(&run[at..], folded) else {
+                for (folded, phrase) in candidates.into_iter().flatten() {
+                    let read = match (phrase, &slashed) {
+                        (Phrase::Path(_), Some(slashed)) => slashed,
+                        _ => &run[at..],
+                    };
+                    let Some(len) = case_insensitive_prefix(read, folded) else {
                         continue;
                     };
-                    let ends_word = !run[at + len..].chars().next().is_some_and(is_word);
-                    if !ends_word || ends.get(title).is_some_and(|&end| start < end) {
+                    let rest = &run[at + len..];
+                    let (whole, from) = match phrase {
+                        Phrase::File(_) => (starts_name && !continues_name(rest), at),
+                        Phrase::Path(_) => (
+                            (starts_name || root.is_some()) && !continues_name(rest),
+                            root.unwrap_or(at),
+                        ),
+                        Phrase::Title(_) => {
+                            (!in_code && !rest.chars().next().is_some_and(is_word), at)
+                        }
+                    };
+                    if !whole || ends.get(phrase).is_some_and(|&end| start < end) {
                         continue;
                     }
-                    ends.insert(title, start + len);
-                    found.push((*title, start));
+                    ends.insert(*phrase, start + len);
+                    found.push((*phrase, range.start + from..start + len));
                 }
             }
         }
 
-        found
+        outside_longer_names(found)
+            .into_iter()
+            .map(|(phrase, at)| (phrase, at.start))
+            .collect()
     }
 }
 
@@ -1016,26 +1161,49 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// Each of `titles` in `body`: the title, its line, the context, and where
-    /// the title starts in it.
-    fn title_mentions<'a>(
+    /// Each of `phrases` in `body`: the phrase, its line, the context, and
+    /// where the phrase starts in it.
+    fn mentions<'a>(
         body: &str,
-        titles: &[&'a str],
+        phrases: &[Phrase<'a>],
         exclude_title_line: bool,
-    ) -> Vec<(&'a str, usize, String, usize)> {
-        let search = TitleSearch::new(titles);
+    ) -> Vec<(Phrase<'a>, usize, String, usize)> {
+        rooted_mentions(body, phrases, &[], exclude_title_line)
+    }
+
+    /// As `mentions`, in a library whose folder a note can write as `roots`.
+    fn rooted_mentions<'a>(
+        body: &str,
+        phrases: &[Phrase<'a>],
+        roots: &[&str],
+        exclude_title_line: bool,
+    ) -> Vec<(Phrase<'a>, usize, String, usize)> {
+        let roots: Vec<String> = roots.iter().copied().map(String::from).collect();
+        let search = PhraseSearch::new(phrases, &roots);
         shown_lines(body)
             .iter()
             .filter(|line| !(exclude_title_line && line.names_note))
             .flat_map(|line| {
                 search
-                    .find(&line.text, &line.prose)
+                    .find(&line.text, &line.prose, &line.code)
                     .into_iter()
-                    .map(|(title, at)| {
+                    .map(|(phrase, at)| {
                         let (context, at) = around(&line.text, at);
-                        (title, line.line, context.to_owned(), at)
+                        (phrase, line.line, context.to_owned(), at)
                     })
             })
+            .collect()
+    }
+
+    fn title_mentions<'a>(
+        body: &str,
+        titles: &[&'a str],
+        exclude_title_line: bool,
+    ) -> Vec<(&'a str, usize, String, usize)> {
+        let phrases: Vec<_> = titles.iter().copied().map(Phrase::Title).collect();
+        mentions(body, &phrases, exclude_title_line)
+            .into_iter()
+            .map(|(phrase, line, context, at)| (phrase.text(), line, context, at))
             .collect()
     }
 
@@ -1096,10 +1264,18 @@ mod tests {
             ),
         ) {
             let body = pieces.concat();
-            let search = TitleSearch::new(&["a", "b c", "x.co"]);
+            let search = PhraseSearch::new(
+                &[
+                    Phrase::Title("a"),
+                    Phrase::Title("b c"),
+                    Phrase::File("x.co"),
+                    Phrase::Path("b c"),
+                ],
+                &["a".to_owned(), "<b>".to_owned()],
+            );
 
             for line in shown_lines(&body) {
-                search.find(&line.text, &line.prose);
+                search.find(&line.text, &line.prose, &line.code);
             }
             wikilinks(&body);
             destinations(&body);
@@ -1218,6 +1394,167 @@ mod tests {
                 "{title} in {body}"
             );
         }
+    }
+
+    #[test]
+    fn should_mention_a_file_by_its_whole_name_in_prose_and_inline_code() {
+        let files = [
+            Phrase::File("pour-over.md"),
+            Phrase::Path("recipes/pour-over.md"),
+        ];
+
+        for (body, named) in [
+            ("brew with pour-over.md.", &["pour-over.md"][..]),
+            ("`pour-over.md`", &["pour-over.md"]),
+            ("`Pour-Over.MD`", &["pour-over.md"]),
+            ("`cat pour-over.md | wc`", &["pour-over.md"]),
+            ("`to:pour-over.md`", &["pour-over.md"]),
+            ("pour-over.md:12 and (pour-over.md)", &["pour-over.md"; 2]),
+            ("`recipes/pour-over.md`", &["recipes/pour-over.md"]),
+            ("in recipes/pour-over.md, twice", &["recipes/pour-over.md"]),
+            ("# `pour-over.md`", &["pour-over.md"]),
+            ("my-pour-over.md", &[]),
+            ("`my_pour-over.md` and `my.pour-over.md`", &[]),
+            ("`other/pour-over.md` and `..\\pour-over.md`", &[]),
+            ("`old/recipes/pour-over.md`", &[]),
+            ("pour-over.mdx and pour-over.md.bak", &[]),
+            ("`pour-over.md-old` and `pour-over.md/notes`", &[]),
+            ("`pour-over`", &[]),
+            ("[pour-over.md](x.md) and [`pour-over.md`](x.md)", &[]),
+            ("[[pour-over.md]]", &[]),
+            ("```\npour-over.md\n```", &[]),
+            ("    pour-over.md", &[]),
+        ] {
+            let found: Vec<_> = mentions(body, &files, false)
+                .into_iter()
+                .map(|(phrase, ..)| phrase.text())
+                .collect();
+            assert_eq!(found, named, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_mention_only_the_longest_file_where_names_hold_spaces() {
+        let files = [
+            Phrase::File("notes.md"),
+            Phrase::Path("notes.md"),
+            Phrase::Path("work/notes.md"),
+            Phrase::Path("meeting notes.md"),
+            Phrase::Path("home work/notes.md"),
+        ];
+
+        for (body, named) in [
+            (
+                "`meeting notes.md`",
+                &[Phrase::Path("meeting notes.md")][..],
+            ),
+            (
+                "in home work/notes.md",
+                &[Phrase::Path("home work/notes.md")],
+            ),
+            ("`work/notes.md`", &[Phrase::Path("work/notes.md")]),
+            (
+                "`notes.md`",
+                &[Phrase::File("notes.md"), Phrase::Path("notes.md")],
+            ),
+            (
+                "meeting notes.md, notes.md",
+                &[
+                    Phrase::Path("meeting notes.md"),
+                    Phrase::File("notes.md"),
+                    Phrase::Path("notes.md"),
+                ],
+            ),
+        ] {
+            let found: Vec<_> = mentions(body, &files, false)
+                .into_iter()
+                .map(|(phrase, ..)| phrase)
+                .collect();
+            assert_eq!(found, named, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_count_a_title_inside_a_file_the_line_names_as_the_file() {
+        let taste = [Phrase::Title("taste"), Phrase::Path("taste.md")];
+        let found: Vec<_> = mentions("taste.md is my taste, in `taste.md`", &taste, false)
+            .into_iter()
+            .map(|(phrase, _, _, at)| (phrase, at))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Phrase::Path("taste.md"), 0),
+                (Phrase::Title("taste"), 15),
+                (Phrase::Path("taste.md"), 25),
+            ]
+        );
+
+        assert_eq!(bare_mentions("taste.md", "taste", false).len(), 1);
+    }
+
+    #[test]
+    fn should_mention_a_path_written_from_the_library_folder() {
+        let phrases = [
+            Phrase::File("pour-over.md"),
+            Phrase::Path("recipes/pour-over.md"),
+            Phrase::Path("taste.md"),
+            Phrase::Title("notes"),
+        ];
+        let unix = &["/Users/ada/notes", "~/notes"][..];
+        let windows = &["C:\\Users\\ada\\notes", "~\\notes"][..];
+
+        for (roots, body, named) in [
+            (
+                unix,
+                "`/Users/ada/notes/recipes/pour-over.md`",
+                &[(Phrase::Path("recipes/pour-over.md"), 0)][..],
+            ),
+            (
+                unix,
+                "in ~/notes/recipes/pour-over.md.",
+                &[(Phrase::Path("recipes/pour-over.md"), 3)],
+            ),
+            (unix, "`~/Notes/taste.md`", &[(Phrase::Path("taste.md"), 0)]),
+            (unix, "`~/notes/pour-over.md`", &[]),
+            (unix, "`/Users/ada/other/notes/recipes/pour-over.md`", &[]),
+            (unix, "`/backup/Users/ada/notes/recipes/pour-over.md`", &[]),
+            (unix, "`/Users/ada/notes-old/recipes/pour-over.md`", &[]),
+            (unix, "`~/notes/old/recipes/pour-over.md`", &[]),
+            (
+                windows,
+                "`C:\\Users\\ada\\notes\\recipes\\pour-over.md`",
+                &[(Phrase::Path("recipes/pour-over.md"), 0)],
+            ),
+            (
+                windows,
+                "`~\\notes\\taste.md`",
+                &[(Phrase::Path("taste.md"), 0)],
+            ),
+            (windows, "`D:\\Users\\ada\\notes\\taste.md`", &[]),
+        ] {
+            let found: Vec<_> = rooted_mentions(body, &phrases, roots, false)
+                .into_iter()
+                .map(|(phrase, _, _, at)| (phrase, at))
+                .collect();
+            assert_eq!(found, named, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_keep_a_line_that_shows_only_inline_code() {
+        let lines = shown_lines("# Brew\n\n`pour-over.md`\n\n```\nfenced\n```\n\n[`linked`](a.md)");
+
+        assert_eq!(
+            lines
+                .iter()
+                .map(|line| {
+                    let code: Vec<_> = line.code.iter().map(|run| (run.start, run.end)).collect();
+                    (line.line, line.text.as_str(), code)
+                })
+                .collect::<Vec<_>>(),
+            [(1, "# Brew", vec![]), (3, "pour-over.md", vec![(0, 12)])]
+        );
     }
 
     #[test]

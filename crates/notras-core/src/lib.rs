@@ -53,6 +53,9 @@ pub(crate) fn index_key(notes_dir: &Path) -> String {
 /// A library directory and its disposable index, accessed under one host-owned lock.
 #[derive(Debug)]
 pub struct Library {
+    /// The root as the user chose it, which a symlink keeps apart from `notes_dir`.
+    chosen_dir: PathBuf,
+    home: Option<PathBuf>,
     notes_dir: Utf8PathBuf,
     root: Dir,
     index_dir: PathBuf,
@@ -65,18 +68,36 @@ impl Library {
     /// root. Scanning is a separate operation so the host can start it off its UI thread.
     pub fn open(notes_dir: &Path, cache_dir: &Path) -> Result<Self, CommandError> {
         fs::create_dir_all(notes_dir)?;
+        let chosen_dir = std::path::absolute(notes_dir)?;
         let notes_dir = Utf8PathBuf::from_path_buf(dunce::canonicalize(notes_dir)?)
             .map_err(|_| "The notes folder path is not valid Unicode")?;
         let root = Dir::open_ambient_dir(&notes_dir, ambient_authority())?;
         let index_dir = cache_dir.join(index_key(notes_dir.as_std_path()));
         let conn = index::open(&index_dir)?;
         Ok(Self {
+            chosen_dir,
+            home: None,
             notes_dir,
             root,
             index_dir,
             conn,
             index_dirty: Cell::new(false),
         })
+    }
+
+    /// Count a path a note writes from `~` as one below `home`.
+    pub fn with_home(self, home: PathBuf) -> Self {
+        Self {
+            home: Some(home),
+            ..self
+        }
+    }
+
+    /// Count a path a note writes from `chosen`, another spelling of the root
+    /// already open, in place of the spelling before it.
+    pub fn respell(&mut self, chosen: &Path) -> Result<(), CommandError> {
+        self.chosen_dir = std::path::absolute(chosen)?;
+        Ok(())
     }
 
     /// The selected library root, used by the host's watcher and asset scope.

@@ -523,7 +523,11 @@ fn switch_notes_dir<R: Runtime>(
     } else {
         let cache = crate::index_cache(app)
             .map_err(|error| CommandError::with_source("The cache folder is unavailable", error))?;
-        let library = Library::open(Path::new(path), &cache)?;
+        let home = app
+            .path()
+            .home_dir()
+            .map_err(|error| CommandError::with_source("The home folder is unavailable", error))?;
+        let library = Library::open(Path::new(path), &cache)?.with_home(home);
         let notes_dir = library.directory().as_std_path().to_owned();
         // Watched before it is scanned, so a write that lands during the scan
         // reaches the owner, which holds it until the replacement is installed.
@@ -556,6 +560,8 @@ fn switch_notes_dir<R: Runtime>(
             }
         }
         emit_changed(app, generation, vec![]);
+    } else {
+        state.library.respell(Path::new(path))?;
     }
     Ok(change)
 }

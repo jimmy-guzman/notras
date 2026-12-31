@@ -49,7 +49,7 @@ Save guarantees are platform-dependent. On macOS and Linux, supported filesystem
 
 Indexing failure cannot undo a committed file operation or hide its warning. Indexed reads cannot expose a partial scan or an unrecovered dirty index. Direct file reads must remain independent of index health. The shell's library owner coordinates foreground operations, scans, and event publication; the engine owns index state.
 
-The core answers how notes connect with one graph, and every surface that shows connections reads it. A link is written by a person, and a mention is a note's title found in another note's text, so the two stay separate connections. The index saves links as written and the text that mentions are found in. It cannot save a connection, since renaming another note would make it stale.
+The core answers how notes connect with one graph, and every surface that shows connections reads it. A link is written by a person, and a mention is a note's title, filename or path found in another note's text, so the two stay separate connections. The index saves links as written and the text that mentions are found in. It cannot save a connection, since renaming another note would make it stale.
 
 The `notras` command must work beside a running app and where every write is blocked. It builds its own index in memory on each run. It cannot write a file, create the notes folder, or open the app's index.
 

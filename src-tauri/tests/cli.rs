@@ -420,13 +420,14 @@ fn should_agree_between_links_filters_and_the_graph() {
         "# Beans\nfor the [[Pour over]]\nand a pour over again\n",
     );
     library.write("ride.md", "# Ride\na pour over with no beans\n");
+    library.write("gear.md", "# Gear\nlisted in `pour-over.md`\n");
     let graph = library.json(&["graph"]);
     for (path, title, linked, mentioned) in [
         (
             "pour-over.md",
             "Pour over",
             &["beans.md"][..],
-            &["beans.md", "ride.md"][..],
+            &["beans.md", "gear.md", "ride.md"][..],
         ),
         ("beans.md", "Beans", &["pour-over.md"], &["ride.md"]),
     ] {
@@ -456,6 +457,34 @@ fn should_agree_between_links_filters_and_the_graph() {
             assert_eq!(library.found(&[flag, title]), expected, "{flag} {title}");
         }
     }
+}
+
+// Windows looks the home folder up in the system, so a run there cannot be
+// given another.
+#[cfg(unix)]
+#[test]
+fn should_count_a_path_written_from_home_as_a_mention() {
+    let library = Library::new();
+    library.write("recipes/pour-over.md", "# Pour over\n");
+    library.write(
+        "gear.md",
+        "# Gear\nlisted in `~/notes/recipes/pour-over.md`\n",
+    );
+
+    let output = program()
+        .env("HOME", library.directory.path())
+        .arg("--notes")
+        .arg(library.root())
+        .args(["graph", "--json"])
+        .output();
+    let run = read(output.unwrap());
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let rows: Vec<Value> = serde_json::from_str(&run.stdout).unwrap();
+
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["kind"], "mention");
+    assert_eq!(library.short(&rows[0]["from"]), "gear.md");
+    assert_eq!(library.short(&rows[0]["to"]), "recipes/pour-over.md");
 }
 
 #[test]

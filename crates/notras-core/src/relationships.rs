@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{frontmatter, images::is_image_path, index, markdown, queries::NoteMeta};
+use crate::{
+    frontmatter, images::is_image_path, index, markdown, markdown::Phrase, queries::NoteMeta,
+};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct NoteLink {
@@ -24,7 +26,8 @@ pub struct NoteLink {
 pub enum ConnectionKind {
     /// Written as a link.
     Link,
-    /// A note's title in another note's prose.
+    /// A note's title in another note's prose, or its filename or path there
+    /// or in inline code.
     Mention,
 }
 
@@ -95,6 +98,13 @@ impl NoteGraph {
 
 fn folder(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+/// What names the note at `path` as a file: its path, and its filename where
+/// a folder holds it. Outside a folder the path is the filename.
+pub(crate) fn file_phrases(path: &str) -> impl Iterator<Item = Phrase<'_>> {
+    let name = path.rsplit_once('/').map(|(_, name)| Phrase::File(name));
+    name.into_iter().chain([Phrase::Path(path)])
 }
 
 fn escaped_byte(bytes: &[u8]) -> Option<u8> {
@@ -216,12 +226,14 @@ fn fold_destination(destination: &str, from: &str, kept: &[u8]) -> Option<String
 pub struct Resolver<'a> {
     by_name: HashMap<String, Vec<&'a NoteMeta>>,
     by_path: HashMap<&'a str, &'a NoteMeta>,
+    by_phrase: HashMap<Phrase<'a>, Vec<&'a NoteMeta>>,
     by_lower_path: HashMap<String, &'a NoteMeta>,
 }
 
 impl<'a> Resolver<'a> {
     pub fn new(notes: &'a [NoteMeta]) -> Self {
         let mut by_name: HashMap<String, Vec<&NoteMeta>> = HashMap::new();
+        let mut by_phrase: HashMap<Phrase, Vec<&NoteMeta>> = HashMap::new();
         for note in notes {
             let title = note.title.to_lowercase();
             let stem = markdown::title_of(&note.path).to_lowercase();
@@ -229,9 +241,13 @@ impl<'a> Resolver<'a> {
                 by_name.entry(stem).or_default().push(note);
             }
             by_name.entry(title).or_default().push(note);
+            for phrase in file_phrases(&note.path).chain([Phrase::Title(&note.title)]) {
+                by_phrase.entry(phrase).or_default().push(note);
+            }
         }
         Self {
             by_name,
+            by_phrase,
             by_path: notes
                 .iter()
                 .map(|note| (note.path.as_str(), note))
@@ -260,14 +276,10 @@ impl<'a> Resolver<'a> {
             })
     }
 
-    /// Every note titled exactly `title`.
-    fn titled<'s>(&'s self, title: &'s str) -> impl Iterator<Item = &'a NoteMeta> + 's {
-        self.by_name
-            .get(&title.to_lowercase())
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(move |note| note.title == title)
+    /// Every note `phrase` is exactly the title of, or the filename in a
+    /// folder, or the path.
+    fn mentioned<'s>(&'s self, phrase: Phrase<'s>) -> impl Iterator<Item = &'a NoteMeta> + 's {
+        self.by_phrase.get(&phrase).into_iter().flatten().copied()
     }
 
     pub fn resolve(&self, link: &NoteLink) -> Option<&'a NoteMeta> {
@@ -329,7 +341,7 @@ impl<K: Clone + Eq + std::hash::Hash> Gathered<K> {
 }
 
 /// How `notes` connect, from their links and mentions, each by path and in
-/// reading order. A mention connects to every other note with its title.
+/// reading order. A mention connects to every other note its phrase names.
 pub fn graph(notes: &[NoteMeta], links: &[NoteLink], mentions: &[index::Mention]) -> NoteGraph {
     let resolver = Resolver::new(notes);
     let mut connected = Gathered::new();
@@ -357,7 +369,7 @@ pub fn graph(notes: &[NoteMeta], links: &[NoteLink], mentions: &[index::Mention]
     }
     for mention in mentions {
         for note in resolver
-            .titled(mention.title)
+            .mentioned(mention.phrase)
             .filter(|note| note.path != mention.path)
         {
             let key = (
@@ -452,8 +464,8 @@ mod tests {
                         context: row["context"].as_str().unwrap().to_owned(),
                         line: row["line"].as_u64().unwrap() as usize,
                         path: row["path"].as_str().unwrap().to_owned(),
+                        phrase: Phrase::Title(&title),
                         shown_at: row["at"].as_u64().unwrap() as usize,
-                        title: &title,
                     })
                     .collect();
                 let part = graph(&notes, &links, &mentions).around(path);

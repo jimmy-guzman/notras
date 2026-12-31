@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use camino::Utf8Path;
@@ -9,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::application::CommandError;
 use crate::index;
-use crate::relationships::{self, NoteGraph, NoteLink};
+use crate::markdown::{fold, Phrase, PhraseSearch};
+use crate::relationships::{self, file_phrases, NoteGraph, NoteLink};
 use crate::scan::Scan;
 use crate::Library;
 
@@ -17,6 +19,42 @@ use crate::Library;
 /// Its connection is independent of the writer and is released when dropped.
 pub struct ReadView {
     conn: Connection,
+    /// Each way a note can write the library folder ahead of a path.
+    roots: Vec<String>,
+}
+
+/// Each way a note can write the library folder: every one of `folders` in full,
+/// and from `~` where `home` holds it, as given or resolved. A Windows folder is
+/// written with `/` as well. A folder that is not Unicode cannot be written in a
+/// note.
+fn written_roots(folders: [&Path; 2], home: Option<&Path>) -> Vec<String> {
+    // A home that cannot be resolved still counts as given.
+    let resolved_home = home.and_then(|home| dunce::canonicalize(home).ok());
+    let homes: Vec<&str> = home
+        .into_iter()
+        .chain(resolved_home.as_deref())
+        .filter_map(Path::to_str)
+        .map(|home| home.trim_end_matches(['/', '\\']))
+        .collect();
+    let mut seen = HashSet::new();
+    folders
+        .into_iter()
+        .filter_map(Path::to_str)
+        .flat_map(|folder| {
+            let full = folder.trim_end_matches(['/', '\\']);
+            let from_home = homes
+                .iter()
+                .filter_map(move |above| full.strip_prefix(above))
+                .filter(|below| below.is_empty() || below.starts_with(['/', '\\']))
+                .map(|below| format!("~{below}"));
+            [full.to_owned()].into_iter().chain(from_home)
+        })
+        .flat_map(|root| {
+            let slashed = root.replace('\\', "/");
+            [root, slashed]
+        })
+        .filter(|root| seen.insert(root.clone()))
+        .collect()
 }
 
 impl Library {
@@ -35,15 +73,21 @@ impl Library {
         conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| {
             row.get::<_, i64>(0)
         })?;
-        Ok(ReadView { conn })
+        Ok(ReadView {
+            conn,
+            roots: written_roots(
+                [&self.chosen_dir, self.notes_dir.as_std_path()],
+                self.home.as_deref(),
+            ),
+        })
     }
 }
 
 impl ReadView {
     /// Read the notes in a folder that exists, saving nothing. A note or folder
     /// that cannot be read fails the whole view, as a partial answer reads as a
-    /// complete one.
-    pub fn of_folder(notes_dir: &Utf8Path) -> Result<Self, CommandError> {
+    /// complete one. `home` is the folder a note writes as `~`.
+    pub fn of_folder(notes_dir: &Utf8Path, home: Option<&Path>) -> Result<Self, CommandError> {
         let root = Dir::open_ambient_dir(notes_dir, ambient_authority()).map_err(|error| {
             index::IndexError::Unreadable {
                 path: notes_dir.to_string(),
@@ -58,7 +102,13 @@ impl ReadView {
         while !scan.step(&conn, &root)? {}
         match scan.finish().failures.into_iter().next() {
             Some(error) => Err(error.into()),
-            None => Ok(Self { conn }),
+            None => Ok(Self {
+                conn,
+                roots: written_roots(
+                    [notes_dir.as_std_path(), &dunce::canonicalize(notes_dir)?],
+                    home,
+                ),
+            }),
         }
     }
 }
@@ -127,7 +177,7 @@ pub struct LibrarySearch {
     pub limit: Option<u32>,
     /// Paths of notes the results have written links to.
     pub linking_to: Vec<String>,
-    /// Phrases the results hold in their prose, as [`NoteGraph`] finds mentions.
+    /// Phrases the results name, as [`NoteGraph`] finds mentions.
     pub mentioning: Vec<String>,
     /// Order by last change alone, ignoring pins and relevance.
     pub newest_first: bool,
@@ -521,20 +571,69 @@ fn select_links(conn: &Connection, destinations: bool) -> Result<Vec<NoteLink>, 
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Every place a note's prose names a note by its title.
+/// Every place a note names another by its title, its filename or its path.
 fn select_mentions<'a>(
-    conn: &Connection,
+    view: &ReadView,
     notes: &'a [NoteMeta],
 ) -> Result<Vec<index::Mention<'a>>, CommandError> {
     let mut seen = HashSet::new();
-    let titles: Vec<&str> = notes
+    let titles = notes
         .iter()
         .map(|note| note.title.as_str())
         // A title with no letter or digit has no word boundary to respect.
         .filter(|title| title.chars().any(char::is_alphanumeric))
-        .filter(|title| seen.insert(*title))
+        .map(Phrase::Title);
+    let files = notes.iter().flat_map(|note| file_phrases(&note.path));
+    let phrases: Vec<Phrase> = titles
+        .chain(files)
+        .filter(|phrase| seen.insert(*phrase))
         .collect();
-    Ok(index::scan_mentions(conn, &titles, false)?)
+    let search = PhraseSearch::new(&phrases, &view.roots);
+    Ok(index::scan_mentions(&view.conn, &search, false)?)
+}
+
+/// The notes `phrase` is the title of, or the filename or path, in any case.
+fn named_by<'a>(notes: &'a [NoteMeta], phrase: &str) -> Vec<&'a NoteMeta> {
+    let wanted = fold(phrase);
+    notes
+        .iter()
+        .filter(|note| {
+            fold(&note.title) == wanted
+                || file_phrases(&note.path).any(|file| fold(file.text()) == wanted)
+        })
+        .collect()
+}
+
+/// Every place a note names `phrase`, or names one of `named` as a file, itself
+/// included. When `phrase` names a note, it does not count inside a longer
+/// filename, as in the graph. Otherwise it is text to look for, and a filename
+/// can hold it.
+fn select_phrase<'a>(
+    view: &ReadView,
+    notes: &'a [NoteMeta],
+    phrase: &'a str,
+    named: &[&'a NoteMeta],
+    include_naming_line: bool,
+) -> Result<Vec<index::Mention<'a>>, CommandError> {
+    let is_title = named.is_empty() || named.iter().any(|note| fold(&note.title) == fold(phrase));
+    let title = is_title.then_some(Phrase::Title(phrase));
+    let wanted: HashSet<Phrase> = named
+        .iter()
+        .flat_map(|note| file_phrases(&note.path))
+        .chain(title)
+        .collect();
+    // Another note's longer filename can hold a wanted phrase, so it is looked
+    // for too.
+    let others = notes
+        .iter()
+        .filter(|_| !named.is_empty())
+        .flat_map(|note| file_phrases(&note.path));
+    let phrases: HashSet<Phrase> = wanted.iter().copied().chain(others).collect();
+    let phrases: Vec<Phrase> = phrases.into_iter().collect();
+    let search = PhraseSearch::new(&phrases, &view.roots);
+    let mut mentions = index::scan_mentions(&view.conn, &search, include_naming_line)?;
+    mentions.retain(|mention| wanted.contains(&mention.phrase));
+    Ok(mentions)
 }
 
 /// Each path with the first context found for it.
@@ -566,7 +665,7 @@ fn filter_matches(
             .map(|note| (note.path.clone(), None))
             .collect()),
         SearchFilter::Mention(value) => Ok(first_contexts(
-            index::scan_mentions(&core.conn, &[value], true)?
+            select_phrase(core, notes, value, &named_by(notes, value), true)?
                 .into_iter()
                 .map(|mention| (mention.path, mention.context)),
         )),
@@ -574,7 +673,7 @@ fn filter_matches(
             links_holding(links, value).map(|link| (link.path.clone(), link.context.clone())),
         )),
         SearchFilter::To(value) => {
-            let mentions = select_mentions(&core.conn, notes)?;
+            let mentions = select_mentions(core, notes)?;
             let mut connections = relationships::graph(notes, links, &mentions).connections;
             connections.retain(|connection| connection.to == *value);
             connections
@@ -648,17 +747,22 @@ fn filter_lines(
         }
     }
     for phrase in &search.mentioning {
-        let titled: Vec<&str> = notes
-            .iter()
-            .filter(|note| note.title.to_lowercase() == phrase.to_lowercase())
-            .map(|note| note.path.as_str())
-            .collect();
+        let named = named_by(&notes, phrase);
         kept.push(by_note(
-            index::scan_mentions(&view.conn, &[phrase], false)?
+            select_phrase(view, &notes, phrase, &named, false)?
                 .into_iter()
                 // A note does not mention itself, but it can mention another
-                // note that shares its title.
-                .filter(|mention| titled != [mention.path.as_str()])
+                // note that shares its name.
+                .filter(|mention| {
+                    named.is_empty()
+                        || named.iter().any(|note| {
+                            note.path != mention.path
+                                && match mention.phrase {
+                                    Phrase::Title(title) => fold(&note.title) == fold(title),
+                                    file => file_phrases(&note.path).any(|own| own == file),
+                                }
+                        })
+                })
                 .map(|mention| (mention.path, mention.line, mention.context)),
         ));
     }
@@ -694,7 +798,7 @@ impl ReadView {
     pub fn graph(&self) -> Result<NoteGraph, CommandError> {
         let notes = select_notes(&self.conn, &NoteFilters::default(), &[])?;
         let links = select_links(&self.conn, false)?;
-        let mentions = select_mentions(&self.conn, &notes)?;
+        let mentions = select_mentions(self, &notes)?;
         Ok(relationships::graph(&notes, &links, &mentions))
     }
 
@@ -1473,7 +1577,8 @@ mod tests {
         fs::create_dir(directory.path().join("work")).unwrap();
         fs::write(directory.path().join("work/plan.md"), "# Plan\nship it").unwrap();
 
-        let view = ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap()).unwrap();
+        let view =
+            ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap(), None).unwrap();
 
         let notes = view.list_notes(&NoteFilters::default()).unwrap();
         assert_eq!(notes[0].path, "work/plan.md");
@@ -1484,12 +1589,12 @@ mod tests {
     fn should_refuse_a_folder_that_is_missing_or_holds_an_unreadable_note() {
         let directory = tempfile::tempdir().unwrap();
         let absent = directory.path().join("absent");
-        assert!(ReadView::of_folder(Utf8Path::from_path(&absent).unwrap()).is_err());
+        assert!(ReadView::of_folder(Utf8Path::from_path(&absent).unwrap(), None).is_err());
         assert!(!absent.exists());
 
         let broken = directory.path().join("broken.md");
         fs::write(&broken, [0xff]).unwrap();
-        let failure = ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap())
+        let failure = ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap(), None)
             .err()
             .unwrap();
         assert_eq!(
@@ -2333,6 +2438,433 @@ mod tests {
             incoming(&view, "home/map.md")
         );
         assert_eq!(incoming(&view, "old/map.md"), json!([]));
+    }
+
+    #[test]
+    fn should_count_a_filename_or_a_path_as_a_mention() {
+        let (_directory, core) = library();
+        save(&core, "recipes/pour-over.md", "# Pour over", 1);
+        save(&core, "titled.md", "# Titled\nbrew a Pour over", 2);
+        save(&core, "plain.md", "# Plain\nsee pour-over.md", 3);
+        save(&core, "coded.md", "# Coded\nsee `pour-over.md`", 4);
+        save(
+            &core,
+            "pathed.md",
+            "# Pathed\nsee `recipes/pour-over.md`",
+            5,
+        );
+        save(&core, "quoted.md", "# Quoted\nsee `Pour over`", 6);
+        save(&core, "longer.md", "# Longer\nsee my-pour-over.md", 7);
+        save(&core, "fenced.md", "# Fenced\n```\npour-over.md\n```", 8);
+        save(
+            &core,
+            "linked.md",
+            "# Linked\n[pour-over.md](https://example.test)",
+            9,
+        );
+
+        assert_eq!(
+            incoming(&core.read_view().unwrap(), "recipes/pour-over.md"),
+            json!([
+                ["coded.md", "mention", [[2, 4, "see pour-over.md"]]],
+                ["pathed.md", "mention", [[2, 4, "see recipes/pour-over.md"]]],
+                ["plain.md", "mention", [[2, 4, "see pour-over.md"]]],
+                ["titled.md", "mention", [[2, 7, "brew a Pour over"]]]
+            ])
+        );
+    }
+
+    #[test]
+    fn should_reach_each_note_with_a_filename_and_the_one_note_at_a_path() {
+        let (_directory, core) = library();
+        save(&core, "home/map.md", "# Home", 1);
+        save(&core, "work/map.md", "# Work\nnot `map.md` itself", 2);
+        save(
+            &core,
+            "trip.md",
+            "# Trip\nsee `map.md` and `work/map.md`",
+            3,
+        );
+        let view = core.read_view().unwrap();
+
+        assert_eq!(
+            incoming(&view, "home/map.md"),
+            json!([
+                ["trip.md", "mention", [[2, 4, "see map.md and work/map.md"]]],
+                ["work/map.md", "mention", [[2, 4, "not map.md itself"]]]
+            ])
+        );
+        assert_eq!(
+            incoming(&view, "work/map.md"),
+            json!([[
+                "trip.md",
+                "mention",
+                [
+                    [2, 4, "see map.md and work/map.md"],
+                    [2, 15, "see map.md and work/map.md"]
+                ]
+            ]])
+        );
+    }
+
+    #[test]
+    fn should_count_a_filename_in_prose_once_and_for_the_note_it_names() {
+        let (_directory, core) = library();
+        save(&core, "taste.md", "# Taste", 1);
+        save(&core, "flavor.md", "# taste", 2);
+        save(&core, "log.md", "# Log\nread taste.md first", 3);
+        let view = core.read_view().unwrap();
+
+        assert_eq!(
+            incoming(&view, "taste.md"),
+            json!([["log.md", "mention", [[2, 5, "read taste.md first"]]]])
+        );
+        assert_eq!(incoming(&view, "flavor.md"), json!([]));
+    }
+
+    #[test]
+    fn should_write_the_library_folder_in_full_and_from_home() {
+        for (folder, home, roots) in [
+            (
+                "/Users/ada/notes",
+                Some("/Users/ada"),
+                &["/Users/ada/notes", "~/notes"][..],
+            ),
+            (
+                "/Users/ada/notes/",
+                Some("/Users/ada/"),
+                &["/Users/ada/notes", "~/notes"],
+            ),
+            ("/Users/ada", Some("/Users/ada"), &["/Users/ada", "~"]),
+            ("/srv/notes", Some("/Users/ada"), &["/srv/notes"]),
+            (
+                "/Users/adamant/notes",
+                Some("/Users/ada"),
+                &["/Users/adamant/notes"],
+            ),
+            ("/Users/ada/notes", None, &["/Users/ada/notes"]),
+            (
+                "C:\\Users\\ada\\notes",
+                Some("C:\\Users\\ada"),
+                &[
+                    "C:\\Users\\ada\\notes",
+                    "C:/Users/ada/notes",
+                    "~\\notes",
+                    "~/notes",
+                ],
+            ),
+        ] {
+            assert_eq!(
+                written_roots([Path::new(folder); 2], home.map(Path::new)),
+                roots,
+                "{folder}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_count_a_path_written_from_the_library_folder_as_a_mention() {
+        let (_directory, core) = library();
+        let folder = core.notes_dir.as_str();
+        save(&core, "recipes/pour-over.md", "# Pour over", 1);
+        let full = format!("see `{folder}/recipes/pour-over.md`");
+        save(&core, "full.md", &format!("# Full\n{full}"), 2);
+        save(
+            &core,
+            "copied.md",
+            &format!("# Copied\nsee `/backup{folder}/recipes/pour-over.md`"),
+            3,
+        );
+        save(
+            &core,
+            "missing.md",
+            &format!("# Missing\nsee `{folder}/pour-over.md`"),
+            4,
+        );
+
+        assert_eq!(
+            incoming(&core.read_view().unwrap(), "recipes/pour-over.md"),
+            json!([["full.md", "mention", [[2, 4, full.replace('`', "")]]]])
+        );
+    }
+
+    #[test]
+    fn should_count_a_path_written_from_home_as_a_mention() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = Utf8Path::from_path(directory.path()).unwrap();
+        let notes = home.join("notes");
+        let separator = std::path::MAIN_SEPARATOR;
+        fs::create_dir(&notes).unwrap();
+        fs::write(notes.join("map.md"), "# Home").unwrap();
+        fs::write(notes.join("slashed.md"), "# Slashed\n`~/notes/map.md`").unwrap();
+        fs::write(
+            notes.join("native.md"),
+            format!("# Native\n`~{separator}notes{separator}map.md`"),
+        )
+        .unwrap();
+        let core = Library::open(notes.as_std_path(), &directory.path().join(".index"))
+            .unwrap()
+            .with_home(home.as_std_path().to_owned());
+        for path in ["map.md", "native.md", "slashed.md"] {
+            index::index_note(&core.conn, &core.root, path, false).unwrap();
+        }
+
+        for view in [
+            core.read_view().unwrap(),
+            ReadView::of_folder(&notes, Some(home.as_std_path())).unwrap(),
+        ] {
+            let connections = view.graph().unwrap().connections;
+            let from: Vec<_> = connections.iter().map(|row| row.from.as_str()).collect();
+            assert_eq!(from, ["native.md", "slashed.md"]);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_count_a_path_written_from_a_symlinked_home() {
+        let directory = tempfile::tempdir().unwrap();
+        let parent =
+            camino::Utf8PathBuf::from_path_buf(directory.path().canonicalize().unwrap()).unwrap();
+        let (real, link) = (parent.join("real"), parent.join("link"));
+        fs::create_dir_all(real.join("notes")).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        fs::write(real.join("notes/a.md"), "# Alpha").unwrap();
+        fs::write(real.join("notes/log.md"), "# Log\n`~/notes/a.md`").unwrap();
+
+        for (home, folder) in [(&link, &real), (&link, &link), (&real, &link)] {
+            let view =
+                ReadView::of_folder(&folder.join("notes"), Some(home.as_std_path())).unwrap();
+            assert_eq!(
+                incoming(&view, "a.md"),
+                json!([["log.md", "mention", [[2, 0, "~/notes/a.md"]]]]),
+                "{folder} from {home}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_count_both_spellings_of_a_symlinked_library_folder() {
+        let directory = tempfile::tempdir().unwrap();
+        let parent =
+            camino::Utf8PathBuf::from_path_buf(directory.path().canonicalize().unwrap()).unwrap();
+        let (real, link) = (parent.join("real"), parent.join("link"));
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        fs::write(real.join("a.md"), "# Alpha").unwrap();
+        fs::write(real.join("chosen.md"), format!("# Chosen\n`{link}/a.md`")).unwrap();
+        fs::write(
+            real.join("resolved.md"),
+            format!("# Resolved\n`{real}/a.md`"),
+        )
+        .unwrap();
+        let core = Library::open(link.as_std_path(), &directory.path().join(".index")).unwrap();
+        for path in ["a.md", "chosen.md", "resolved.md"] {
+            index::index_note(&core.conn, &core.root, path, false).unwrap();
+        }
+
+        for view in [
+            core.read_view().unwrap(),
+            ReadView::of_folder(&link, None).unwrap(),
+        ] {
+            let connections = view.graph().unwrap().connections;
+            let from: Vec<_> = connections.iter().map(|row| row.from.as_str()).collect();
+            assert_eq!(from, ["chosen.md", "resolved.md"]);
+        }
+    }
+
+    #[test]
+    fn should_find_a_note_named_as_a_file_through_the_mention_filters() {
+        let (_directory, core) = library();
+        save(
+            &core,
+            "recipes/pour-over.md",
+            "# Pour over\nthis is `pour-over.md`",
+            1,
+        );
+        save(&core, "coded.md", "# Coded\nsee `pour-over.md`", 2);
+        save(
+            &core,
+            "longer.md",
+            "# Longer\nmy-pour-over.md, other/pour-over.md, pour-over.md.bak",
+            3,
+        );
+        let view = core.read_view().unwrap();
+
+        for phrase in ["Pour over", "pour-over.md", "RECIPES/pour-over.md"] {
+            let searched = view
+                .search(&LibrarySearch {
+                    mentioning: vec![phrase.into()],
+                    ..Default::default()
+                })
+                .unwrap();
+            let lines: Vec<_> = searched
+                .notes
+                .iter()
+                .map(|found| {
+                    let lines: Vec<_> = found.lines.iter().map(|line| line.line).collect();
+                    (found.note.path.as_str(), lines)
+                })
+                .collect();
+            assert_eq!(lines, [("coded.md", vec![2])], "{phrase}");
+
+            let mut filtered: Vec<_> = view
+                .search_notes(NoteSearch {
+                    query: "".into(),
+                    incomplete: false,
+                    filters: vec![SearchFilter::Mention(phrase.into())],
+                })
+                .unwrap()
+                .into_iter()
+                .map(|note| note.path)
+                .collect();
+            filtered.sort();
+            assert_eq!(filtered, ["coded.md", "recipes/pour-over.md"], "{phrase}");
+        }
+    }
+
+    #[test]
+    fn should_filter_mentions_by_the_note_a_filename_names() {
+        let (_directory, core) = library();
+        save(&core, "taste.md", "# My bar", 1);
+        save(&core, "flavor.md", "# taste", 2);
+        save(&core, "notes.md", "# Scraps", 3);
+        save(&core, "meeting notes.md", "# Meeting", 4);
+        save(&core, "log.md", "# Log\ntaste.md and meeting notes.md", 5);
+        save(&core, "plain.md", "# Plain\na taste of `notes.md`", 6);
+        let view = core.read_view().unwrap();
+        let graph = view.graph().unwrap();
+
+        for (phrase, path, from) in [
+            ("taste", "flavor.md", "plain.md"),
+            ("My bar", "taste.md", "log.md"),
+            ("notes.md", "notes.md", "plain.md"),
+            ("meeting notes.md", "meeting notes.md", "log.md"),
+        ] {
+            let connected: Vec<_> = graph
+                .connections
+                .iter()
+                .filter(|connection| connection.to == path)
+                .map(|connection| connection.from.as_str())
+                .collect();
+            assert_eq!(connected, [from], "{phrase}");
+
+            let searched = view
+                .search(&LibrarySearch {
+                    mentioning: vec![phrase.into()],
+                    ..Default::default()
+                })
+                .unwrap();
+            let found: Vec<_> = searched
+                .notes
+                .iter()
+                .map(|found| found.note.path.as_str())
+                .collect();
+            assert_eq!(found, [from], "{phrase}");
+        }
+    }
+
+    #[test]
+    fn should_leave_out_a_note_that_names_only_itself_where_a_name_is_shared() {
+        let (_directory, core) = library();
+        save(&core, "notes.md", "# Scraps", 1);
+        save(&core, "work/notes.md", "# Work\nthis is work/notes.md", 2);
+        save(&core, "a.md", "# Plan\nthis is a.md", 3);
+        save(&core, "b.md", "# Plan\nthe other plan", 4);
+        let view = core.read_view().unwrap();
+        let mentioning = |phrase: &str| -> Vec<String> {
+            view.search(&LibrarySearch {
+                mentioning: vec![phrase.into()],
+                ..Default::default()
+            })
+            .unwrap()
+            .notes
+            .into_iter()
+            .map(|found| found.note.path)
+            .collect()
+        };
+
+        assert_eq!(incoming(&view, "work/notes.md"), json!([]));
+        assert_eq!(mentioning("notes.md"), [""; 0]);
+        assert_eq!(
+            incoming(&view, "a.md"),
+            json!([["b.md", "mention", [[2, 10, "the other plan"]]]])
+        );
+        assert_eq!(incoming(&view, "b.md"), json!([]));
+        assert_eq!(mentioning("Plan"), ["b.md"]);
+    }
+
+    #[test]
+    fn should_leave_out_a_note_that_names_only_itself_beside_a_title_with_another_final_sigma() {
+        let (_directory, core) = library();
+        save(&core, "low.md", "# οδος", 1);
+        save(&core, "up.md", "# ΟΔΟΣ\nsee ΟΔΟΣ", 2);
+        save(&core, "other.md", "# Other\nthe ΟΔΟΣ here", 3);
+
+        let searched = core
+            .read_view()
+            .unwrap()
+            .search(&LibrarySearch {
+                mentioning: vec!["ΟΔΟΣ".into()],
+                ..Default::default()
+            })
+            .unwrap();
+
+        let found: Vec<_> = searched
+            .notes
+            .iter()
+            .map(|found| found.note.path.as_str())
+            .collect();
+        assert_eq!(found, ["other.md"]);
+    }
+
+    #[test]
+    fn should_find_text_beside_a_name_that_differs_only_in_its_final_sigma() {
+        for (path, title, phrase) in [
+            ("titled.md", "οδος", "ΟΔΟΣ"),
+            ("titled.md", "ΟΔΟΣ", "οδος"),
+            ("titled.md", "ΟΔΟΣ", "οδοσ"),
+            ("οδος-2.md", "Road", "ΟΔΟΣ-2.md"),
+        ] {
+            let (_directory, core) = library();
+            save(&core, path, &format!("# {title}\nsee {title}"), 1);
+            save(&core, "other.md", &format!("# Other\nthe {phrase} here"), 2);
+
+            let searched = core
+                .read_view()
+                .unwrap()
+                .search(&LibrarySearch {
+                    mentioning: vec![phrase.into()],
+                    ..Default::default()
+                })
+                .unwrap();
+
+            let found: Vec<_> = searched
+                .notes
+                .iter()
+                .map(|found| found.note.path.as_str())
+                .collect();
+            assert_eq!(found, ["other.md"], "{phrase} beside {title} at {path}");
+        }
+    }
+
+    #[test]
+    fn should_find_a_phrase_that_names_no_note_inside_a_filename() {
+        let (_directory, core) = library();
+        save(&core, "pour-over.md", "# Coffee", 1);
+        save(&core, "log.md", "# Log\nsee pour-over.md", 2);
+
+        let searched = core
+            .read_view()
+            .unwrap()
+            .search(&LibrarySearch {
+                mentioning: vec!["pour".into()],
+                ..Default::default()
+            })
+            .unwrap();
+
+        assert_eq!(searched.notes.len(), 1);
+        assert_eq!(searched.notes[0].note.path, "log.md");
     }
 
     #[test]

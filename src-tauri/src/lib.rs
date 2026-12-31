@@ -434,10 +434,11 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     use_compact_window_controls(&window);
 
-    let requested_dir = notes_dir_or_default(settings.notes_dir()?, &app.path().home_dir()?);
+    let home = app.path().home_dir()?;
+    let requested_dir = notes_dir_or_default(settings.notes_dir()?, &home);
     app.manage(settings);
 
-    let library = Library::open(&requested_dir, &index_cache(app)?)?;
+    let library = Library::open(&requested_dir, &index_cache(app)?)?.with_home(home);
     let notes_dir = library.directory().as_std_path().to_owned();
 
     // Images are rendered through the asset protocol; the scope follows the

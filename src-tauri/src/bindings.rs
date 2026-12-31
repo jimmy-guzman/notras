@@ -1037,6 +1037,52 @@ mod tests {
         *app.state::<AppState>().watcher() = None;
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn should_count_paths_from_the_new_spelling_of_the_folder_already_open() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = notras_core::canonicalize(directory.path()).unwrap();
+        let real = root.join("real");
+        let alias = root.join("alias");
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        fs::write(real.join("a.md"), "# Alpha").unwrap();
+        for (name, folder) in [("viareal.md", &real), ("viaalias.md", &alias)] {
+            let content = format!("# Via\n`{}/a.md`", folder.display());
+            fs::write(real.join(name), content).unwrap();
+        }
+        let contract = builder::<tauri::test::MockRuntime>();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().identifier = root.join("settings").to_string_lossy().into();
+        let app = tauri::test::mock_builder()
+            .manage(crate::settings::Settings::load(root.join("settings/settings.json")).unwrap())
+            .manage(AppState {
+                library: crate::library::LibraryOwner::new(
+                    Library::open(&real, &root.join(".index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                pending_open: Mutex::new(vec![]),
+                quit: QuitHandshake::default(),
+            })
+            .invoke_handler(contract.invoke_handler())
+            .build(context)
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let naming = || {
+            let read = invoke(&window, "read_connections", json!({"path": "a.md"})).unwrap();
+            ["viaalias.md", "viareal.md"].map(|name| read.to_string().contains(name))
+        };
+
+        assert_eq!(naming(), [false, true]);
+        invoke(&window, "set_notes_dir", json!({"path": alias})).unwrap();
+        assert_eq!(naming(), [true, true]);
+        invoke(&window, "set_notes_dir", json!({"path": real})).unwrap();
+        assert_eq!(naming(), [false, true]);
+    }
+
     #[test]
     fn should_deliver_a_search_result_once_and_reject_a_stale_library() {
         let directory = tempfile::tempdir().unwrap();
