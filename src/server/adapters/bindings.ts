@@ -51,7 +51,7 @@ export const commands = {
 	 * flushed their pending writes, through the same handshake as a quit.
 	 */
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_app", undefined, options),
-	createNote: (options: CreateNote_Deserialize, _options?: InvokeOptions) => __TAURI_INVOKE<CreatedNote_Serialize>("create_note", { options }, _options).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
+	createNote: (options: CreateNote_Deserialize, _options?: InvokeOptions) => __TAURI_INVOKE<CreatedNote>("create_note", { options }, _options).then((v) => (({...v,updatedAt:new Date(v.updatedAt)}) as typeof v)),
 	moveNote: (path: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<PathMutationReceipt_Serialize>("move_note", { path, folder }, options).then((v) => (({...v,file:({...v.file,updatedAt:new Date(v.file.updatedAt)})}) as typeof v)),
 	openCode: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_code", { path }, options),
 	openCsv: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_csv", { path }, options),
@@ -267,14 +267,8 @@ export type CreateNote_Serialize = {
 	name: NoteName | null,
 };
 
-export type CreatedNote = CreatedNote_Serialize | CreatedNote_Deserialize;
-
-export type CreatedNote_Deserialize = {
-	hostPath?: string | null,
-} & MutationReceipt;
-
-export type CreatedNote_Serialize = {
-	hostPath: string | null,
+export type CreatedNote = {
+	hostPath: string,
 } & MutationReceipt;
 
 /**

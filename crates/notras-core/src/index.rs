@@ -486,7 +486,7 @@ mod tests {
     use super::*;
 
     fn scan_all(conn: &Connection, root: &Dir, notes_dir: &Path) -> Result<ScanReport, IndexError> {
-        let mut scan = crate::Scan::new(notes_dir, false);
+        let mut scan = crate::Scan::new(camino::Utf8Path::from_path(notes_dir).unwrap(), false);
         while !scan.step(conn, root)? {}
         Ok(scan.finish())
     }
@@ -642,7 +642,7 @@ mod tests {
             .unwrap();
         assert_eq!(stale, "agent-note");
 
-        let mut scan = crate::Scan::new(&dir, true);
+        let mut scan = crate::Scan::new(camino::Utf8Path::from_path(&dir).unwrap(), true);
         let root = root(&dir);
         while !scan.step(&conn, &root).unwrap() {}
         assert_eq!(scan.finish().changed.len(), 1);

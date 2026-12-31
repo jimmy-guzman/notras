@@ -438,7 +438,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(settings);
 
     let library = Library::open(&requested_dir, &index_cache(app)?)?;
-    let notes_dir = library.directory().to_owned();
+    let notes_dir = library.directory().as_std_path().to_owned();
 
     // Images are rendered through the asset protocol; the scope follows the
     // notes dir at runtime rather than blanketing $HOME in the config.

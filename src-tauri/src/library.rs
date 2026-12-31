@@ -626,7 +626,7 @@ mod tests {
             Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
             |_| {},
         );
-        let observed = owner.read().directory().join("observed.md");
+        let observed = owner.read().directory().as_std_path().join("observed.md");
 
         owner.observe(0, vec![observed]).unwrap();
 
@@ -1044,7 +1044,7 @@ mod tests {
         fs::write(fresh.path().join("one.md"), "# One").unwrap();
         let replacement = Library::open(fresh.path(), &fresh.path().join(".index")).unwrap();
         // The watcher reports paths under the resolved root, as the library names it.
-        let late = replacement.directory().join("late.md");
+        let late = replacement.directory().as_std_path().join("late.md");
 
         let preparation = owner.begin_replacement();
         owner.prepare(&replacement).unwrap();
@@ -1189,9 +1189,11 @@ mod tests {
                 view: Some(Arc::new(Mutex::new(state.library.read_view().unwrap()))),
                 changed: Vec::new(),
             });
-            state
+            state.library.begin_observations(vec![state
                 .library
-                .begin_observations(vec![state.library.directory().join("after")])
+                .directory()
+                .as_std_path()
+                .join("after")])
         };
         {
             let library = owner.read();

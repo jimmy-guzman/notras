@@ -31,14 +31,17 @@ pub use application::{
     MutationReceipt, MutationWarning, NoteFile, NoteName, OpenKind, PathMutationReceipt,
     PendingOpen, SaveName, SaveOutcome,
 };
+pub use camino::{Utf8Path, Utf8PathBuf};
 pub use conflicts::{clear_conflict, read_conflict, stash_conflict, ConflictStash};
 pub use dunce::canonicalize;
 pub use images::{ImageList, ImageWalk};
+pub use index::relative_path;
 pub use queries::{
     has_search_words, CountedTag, Found, FoundLine, FoundNote, LibrarySearch, NoteFilters,
     NoteMeta, NoteSearch, ReadView, SearchFilter,
 };
 pub use relationships::{Connection, ConnectionKind, ConnectionLine, MissingNote, NoteGraph};
+pub use relative_path::host_path;
 pub use scan::Scan;
 #[cfg(feature = "bindings")]
 pub use timestamp::UnixMillis;
@@ -50,7 +53,7 @@ pub(crate) fn index_key(notes_dir: &Path) -> String {
 /// A library directory and its disposable index, accessed under one host-owned lock.
 #[derive(Debug)]
 pub struct Library {
-    notes_dir: PathBuf,
+    notes_dir: Utf8PathBuf,
     root: Dir,
     index_dir: PathBuf,
     conn: rusqlite::Connection,
@@ -62,9 +65,10 @@ impl Library {
     /// root. Scanning is a separate operation so the host can start it off its UI thread.
     pub fn open(notes_dir: &Path, cache_dir: &Path) -> Result<Self, CommandError> {
         fs::create_dir_all(notes_dir)?;
-        let notes_dir = dunce::canonicalize(notes_dir)?;
+        let notes_dir = Utf8PathBuf::from_path_buf(dunce::canonicalize(notes_dir)?)
+            .map_err(|_| "The notes folder path is not valid Unicode")?;
         let root = Dir::open_ambient_dir(&notes_dir, ambient_authority())?;
-        let index_dir = cache_dir.join(index_key(&notes_dir));
+        let index_dir = cache_dir.join(index_key(notes_dir.as_std_path()));
         let conn = index::open(&index_dir)?;
         Ok(Self {
             notes_dir,
@@ -76,7 +80,7 @@ impl Library {
     }
 
     /// The selected library root, used by the host's watcher and asset scope.
-    pub fn directory(&self) -> &Path {
+    pub fn directory(&self) -> &Utf8Path {
         &self.notes_dir
     }
 
@@ -134,7 +138,7 @@ impl Library {
 
     /// Classify user-selected files as library notes or explicit external files.
     pub fn classify_open(&self, path: String) -> PendingOpen {
-        application::classify_open(&self.notes_dir, path)
+        application::classify_open(self.notes_dir.as_std_path(), path)
     }
 
     pub fn classify_opens(&self, paths: Vec<String>) -> Vec<PendingOpen> {
@@ -146,7 +150,7 @@ impl Library {
 
     /// Where a link to a host file leads: a tab, or the system app.
     pub fn link_target(&self, path: &Path) -> Result<LinkTarget, CommandError> {
-        application::link_target(&self.notes_dir, path)
+        application::link_target(self.notes_dir.as_std_path(), path)
     }
 }
 
@@ -161,7 +165,23 @@ mod tests {
 
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
 
-        assert!(!library.directory().to_string_lossy().starts_with(r"\\?\"));
+        assert!(!library.directory().as_str().starts_with(r"\\?\"));
+    }
+
+    // macOS refuses to create a name that is not valid UTF-8.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_refuse_a_notes_folder_whose_path_is_not_valid_unicode() {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let directory = tempfile::tempdir().unwrap();
+        let folder = directory
+            .path()
+            .join(std::ffi::OsStr::from_bytes(b"notes-\xff"));
+
+        let error = Library::open(&folder, &directory.path().join(".index")).unwrap_err();
+
+        assert_eq!(error.message, "The notes folder path is not valid Unicode");
     }
 
     #[test]
@@ -174,12 +194,12 @@ mod tests {
                 name: Some(NoteName::Filename("saved".into())),
             })
             .unwrap();
-        let saved_path = library.directory().join(saved.path);
+        let saved_path = library.directory().as_std_path().join(saved.path);
         let mut scan = library.begin_observations(vec![saved_path]);
         while !library.advance_scan(&mut scan).unwrap() {}
         assert!(library.finish_scan(scan).unwrap().is_empty());
 
-        let external = library.directory().join("external.md");
+        let external = library.directory().as_std_path().join("external.md");
         fs::write(&external, "# external").unwrap();
         let mut external_scan =
             library.begin_observations(vec![external.clone(), external.clone()]);
@@ -230,8 +250,8 @@ mod tests {
     fn should_reconcile_children_when_only_the_folder_move_is_observed() {
         let directory = tempfile::tempdir().unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let source = library.directory().join("before");
-        let destination = library.directory().join("after");
+        let source = library.directory().as_std_path().join("before");
+        let destination = library.directory().as_std_path().join("after");
         fs::create_dir(&source).unwrap();
         fs::write(source.join("note.md"), "# note").unwrap();
         let mut scan = library.begin_scan(false);
@@ -261,7 +281,7 @@ mod tests {
     fn should_require_recovery_after_an_observed_file_cannot_be_indexed() {
         let directory = tempfile::tempdir().unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let unreadable = library.directory().join("broken.md");
+        let unreadable = library.directory().as_std_path().join("broken.md");
         fs::write(&unreadable, [0xff]).unwrap();
 
         let mut scan = library.begin_observations(vec![unreadable.clone()]);

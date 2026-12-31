@@ -2,12 +2,13 @@ use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_fs_ext::DirExt;
 use cap_std::fs::{Dir, ReadDir};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::index::{self, IndexError, ScanReport};
-use crate::relative_path::{join, RelativePath};
+use crate::relative_path::{host_path, join, RelativePath};
 
 #[derive(Debug)]
 enum Entry {
@@ -34,7 +35,7 @@ fn reported_folder_path(relative: &str) -> String {
 /// mutations; no document bytes are retained between steps.
 #[derive(Debug)]
 pub struct Scan {
-    pub(crate) root: PathBuf,
+    pub(crate) root: Utf8PathBuf,
     entries: Vec<Entry>,
     force: bool,
     full: bool,
@@ -49,7 +50,7 @@ pub struct Scan {
 }
 
 impl Scan {
-    pub(crate) fn new(root: &Path, force: bool) -> Self {
+    pub(crate) fn new(root: &Utf8Path, force: bool) -> Self {
         Self {
             root: root.to_owned(),
             entries: vec![Entry::Root],
@@ -75,11 +76,11 @@ impl Scan {
     /// folder, so the whole store counts. A folder the index already holds has no
     /// row to change either, though its images may have. Taken up front, since a
     /// folder change in the batch replaces the entries with a walk.
-    pub(crate) fn observed(root: &Path, paths: Vec<PathBuf>) -> Self {
+    pub(crate) fn observed(root: &Utf8Path, paths: Vec<PathBuf>) -> Self {
         let seen = paths
             .iter()
             .filter_map(|path| {
-                let relative = index::relative_path(root, path)?;
+                let relative = index::relative_path(root.as_std_path(), path)?;
                 let note = path.is_file() && index::is_note_file(path);
                 let folder = path.is_dir() && !relative.is_empty();
                 let unindexed = !(index::is_note_file(path) || path.is_dir());
@@ -99,11 +100,7 @@ impl Scan {
     }
 
     fn unreadable(&mut self, relative: &str, error: io::Error) {
-        let path = relative
-            .split('/')
-            .fold(self.root.clone(), |host, part| host.join(part))
-            .display()
-            .to_string();
+        let path = host_path(&self.root, relative).into_string();
         log::warn!("could not list {path}: {error}");
         self.shadowed.push(join(relative, ""));
         self.report
@@ -127,11 +124,7 @@ impl Scan {
             Ok(true) => self.report.changed.push(path.to_owned()),
             Ok(false) => {}
             Err(IndexError::Io(error)) => {
-                let path = path
-                    .split('/')
-                    .fold(self.root.clone(), |host, part| host.join(part))
-                    .display()
-                    .to_string();
+                let path = host_path(&self.root, path).into_string();
                 log::warn!("could not read {path}: {error}");
                 self.report
                     .failures
@@ -269,7 +262,8 @@ impl Scan {
                     }
                 },
                 Entry::Observed(path) => {
-                    let Some(relative) = index::relative_path(&self.root, &path) else {
+                    let Some(relative) = index::relative_path(self.root.as_std_path(), &path)
+                    else {
                         return Ok(false);
                     };
                     let note = index::is_note_file(&path);
@@ -386,7 +380,11 @@ mod tests {
         let mut scan = library.begin_scan(false);
         while !library.advance_scan(&mut scan).unwrap() {}
 
-        let broken = library.directory().join("work").join("broken.md");
+        let broken = library
+            .directory()
+            .as_std_path()
+            .join("work")
+            .join("broken.md");
         assert_eq!(
             library.finish_scan(scan).unwrap_err().message,
             format!("This file is not UTF-8 text: {}", broken.display())
@@ -415,7 +413,7 @@ mod tests {
                 finished.unwrap_err().message,
                 format!(
                     "Permission denied: {}",
-                    library.directory().join("locked").display()
+                    library.directory().as_std_path().join("locked").display()
                 )
             );
         }
@@ -426,7 +424,10 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         fs::create_dir(directory.path().join("attachments")).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let image = library.directory().join("attachments/photo.png");
+        let image = library
+            .directory()
+            .as_std_path()
+            .join("attachments/photo.png");
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -445,9 +446,12 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         fs::create_dir(directory.path().join("projects")).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let root = library.directory().join("data.csv");
-        let filed = library.directory().join("projects/data.tsv");
-        let code = library.directory().join("projects/config.json");
+        let root = library.directory().as_std_path().join("data.csv");
+        let filed = library.directory().as_std_path().join("projects/data.tsv");
+        let code = library
+            .directory()
+            .as_std_path()
+            .join("projects/config.json");
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -473,7 +477,7 @@ mod tests {
         fs::create_dir(directory.path().join("pics")).unwrap();
         fs::write(directory.path().join("pics/photo.png"), [0]).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let root = library.directory();
+        let root = library.directory().as_std_path();
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -496,7 +500,7 @@ mod tests {
         fs::create_dir(directory.path().join("attachments")).unwrap();
         fs::write(directory.path().join("attachments/n.md"), "# N").unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let note = library.directory().join("attachments/n.md");
+        let note = library.directory().as_std_path().join("attachments/n.md");
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -512,7 +516,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("photo.png"), [0]).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let root = library.directory();
+        let root = library.directory().as_std_path();
 
         let mut scan =
             library.begin_observations(vec![root.join("gone.txt"), root.join("photo.png")]);
@@ -531,7 +535,7 @@ mod tests {
         fs::write(directory.path().join(".trash/old.png"), [0]).unwrap();
         fs::write(directory.path().join("ticket.pdf"), [0]).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let root = library.directory();
+        let root = library.directory().as_std_path();
 
         let mut scan =
             library.begin_observations(vec![root.join(".trash/old.png"), root.join("ticket.pdf")]);
@@ -558,10 +562,10 @@ mod tests {
         .unwrap();
         fs::create_dir(directory.path().join("fresh")).unwrap();
         let mut observed_scan = library.begin_observations(vec![
-            library.directory().join("empty"),
-            library.directory().join("named"),
-            library.directory().join("renamed"),
-            library.directory().join("fresh"),
+            library.directory().as_std_path().join("empty"),
+            library.directory().as_std_path().join("named"),
+            library.directory().as_std_path().join("renamed"),
+            library.directory().as_std_path().join("fresh"),
         ]);
         while !library.advance_scan(&mut observed_scan).unwrap() {}
         let mut changed = library.finish_scan(observed_scan).unwrap();
@@ -581,7 +585,7 @@ mod tests {
         fs::create_dir(outside.path().join("archive.md")).unwrap();
         fs::write(outside.path().join("archive.md/inner.md"), "# Inner").unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let archive = library.directory().join("archive.md");
+        let archive = library.directory().as_std_path().join("archive.md");
 
         fs::rename(outside.path().join("archive.md"), &archive).unwrap();
         let mut scan = library.begin_observations(vec![archive]);
@@ -606,7 +610,7 @@ mod tests {
         let mut scan = library.begin_scan(false);
         while !library.advance_scan(&mut scan).unwrap() {}
         library.finish_scan(scan).unwrap();
-        let archive = library.directory().join("archive.md");
+        let archive = library.directory().as_std_path().join("archive.md");
 
         fs::rename(&archive, outside.path().join("archive.md")).unwrap();
         let mut moved_scan = library.begin_observations(vec![archive]);
@@ -626,7 +630,7 @@ mod tests {
         fs::create_dir(directory.path().join("shots.md")).unwrap();
         fs::write(directory.path().join("shots.md/photo.png"), [0]).unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let shots = library.directory().join("shots.md");
+        let shots = library.directory().as_std_path().join("shots.md");
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -650,8 +654,8 @@ mod tests {
             while !library.advance_scan(&mut scan).unwrap() {}
             library.finish_scan(scan).unwrap()
         };
-        let shots = library.directory().join("shots");
-        let named_like_a_note = library.directory().join("shots.md");
+        let shots = library.directory().as_std_path().join("shots");
+        let named_like_a_note = library.directory().as_std_path().join("shots.md");
         observe(vec![shots.clone()]);
 
         fs::write(shots.join("photo.png"), [0]).unwrap();
@@ -665,7 +669,8 @@ mod tests {
     fn should_not_report_the_library_root_when_it_is_observed() {
         let directory = tempfile::tempdir().unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let mut scan = library.begin_observations(vec![library.directory().to_path_buf()]);
+        let mut scan =
+            library.begin_observations(vec![library.directory().as_std_path().to_path_buf()]);
 
         while !library.advance_scan(&mut scan).unwrap() {}
 
@@ -680,7 +685,10 @@ mod tests {
         fs::create_dir(outside.path().join("shots.md")).unwrap();
         fs::write(outside.path().join("shots.md/inner.md"), "# Inner").unwrap();
         let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
-        let shots = library.directory().join("attachments/shots.md");
+        let shots = library
+            .directory()
+            .as_std_path()
+            .join("attachments/shots.md");
         let observe = |paths: Vec<std::path::PathBuf>| {
             let mut scan = library.begin_observations(paths);
             while !library.advance_scan(&mut scan).unwrap() {}
@@ -709,7 +717,7 @@ mod tests {
         let mut scan = library.begin_scan(false);
         while !library.advance_scan(&mut scan).unwrap() {}
         library.finish_scan(scan).unwrap();
-        let archive = library.directory().join("archive.md");
+        let archive = library.directory().as_std_path().join("archive.md");
 
         fs::remove_dir_all(&archive).unwrap();
         fs::write(&archive, "# Archive").unwrap();
@@ -732,7 +740,7 @@ mod tests {
         let mut scan = library.begin_scan(false);
         while !library.advance_scan(&mut scan).unwrap() {}
         library.finish_scan(scan).unwrap();
-        let gone = library.directory().join("gone.md");
+        let gone = library.directory().as_std_path().join("gone.md");
         // A walk would find this note, which no observation names.
         fs::write(directory.path().join("unobserved.md"), "# Unobserved").unwrap();
 

@@ -11,6 +11,7 @@ bindings = ["dep:specta"]
 
 [dependencies]
 base64 = "0.23"
+camino = "1"
 cap-fs-ext = "4"
 cap-std = "4"
 csv = "1.4"

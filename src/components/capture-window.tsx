@@ -189,18 +189,6 @@ export function CaptureWindow() {
       return;
     }
 
-    if (note.hostPath === null) {
-      resetCapture();
-      toast.add({
-        description:
-          "The jot was saved at a path that cannot be represented as text",
-        title: "could not open the saved capture",
-        type: "warning",
-      });
-
-      return;
-    }
-
     await handOff({ caret, hostPath: note.hostPath }, content);
   };
 
