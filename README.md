@@ -173,19 +173,20 @@ To tell an agent about it in every project, paste this into your personal instru
 `notras` searches my notes and shows how they connect. Run `notras --help` first.
 ```
 
-Homebrew puts `notras` on your PATH. If the app updated itself from a version without the command, reinstall it once and clear the quarantine flag again:
-
-```bash
-brew update && brew reinstall --cask notras
-xattr -dr com.apple.quarantine /Applications/notras.app
-```
-
-With the other installers:
+Homebrew puts `notras` on your PATH. With the other installers:
 
 - **`.dmg`**: it is at `/Applications/notras.app/Contents/MacOS/notras`.
 - **`.deb` and `.rpm`**: it is on your PATH.
 - **`.msi` and `.exe`**: it is in the folder notras was installed to, which is not on your PATH. If the `.exe` updated a version without the command, run it once more.
 - **`.AppImage`**: it is inside the image, which cannot run it directly.
+
+> [!NOTE]
+> If you installed with Homebrew and the app updated itself from a version without the command, reinstall it once and clear the quarantine flag again:
+>
+> ```bash
+> brew update && brew reinstall --cask notras
+> xattr -dr com.apple.quarantine /Applications/notras.app
+> ```
 
 ## Your folder
 
