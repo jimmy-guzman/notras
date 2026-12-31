@@ -211,7 +211,7 @@ pub fn open_search_result<R: Runtime>(
     }
 
     let library = state.library();
-    if library.directory().to_string_lossy() != selection.notes_dir {
+    if library.directory().as_str() != selection.notes_dir {
         return Err("The notes folder changed.".into());
     }
 

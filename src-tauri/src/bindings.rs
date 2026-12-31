@@ -891,7 +891,7 @@ mod tests {
             &directory.path().join("restart-index"),
         )
         .unwrap();
-        assert_eq!(json!(reopened.directory()), active);
+        assert_eq!(json!(reopened.directory().as_str()), active);
     }
 
     #[cfg(unix)]
@@ -903,7 +903,7 @@ mod tests {
         fs::create_dir(&real).unwrap();
         std::os::unix::fs::symlink(&real, &alias).unwrap();
         let library = Library::open(&alias, &directory.path().join(".index")).unwrap();
-        let notes_dir = library.directory().to_owned();
+        let notes_dir = library.directory().as_std_path().to_owned();
         assert_eq!(notes_dir, notras_core::canonicalize(&real).unwrap());
         assert_ne!(notes_dir, alias);
         let contract = builder::<tauri::test::MockRuntime>();
@@ -992,7 +992,12 @@ mod tests {
                 .send(serde_json::from_str::<Value>(event.payload()).unwrap())
                 .unwrap();
         });
-        let initial_dir = app.state::<AppState>().library().directory().to_owned();
+        let initial_dir = app
+            .state::<AppState>()
+            .library()
+            .directory()
+            .as_std_path()
+            .to_owned();
         *app.state::<AppState>().watcher() =
             Some(crate::watcher::start(app.handle().clone(), initial_dir, 0).unwrap());
 

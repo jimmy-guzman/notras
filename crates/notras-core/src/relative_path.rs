@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use camino::{Utf8Path, Utf8PathBuf};
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt as _, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, Metadata, OpenOptions};
 
@@ -9,7 +10,7 @@ use cap_std::fs::{Dir, Metadata, OpenOptions};
 /// A canonical path keeps the prefix on a share and where the plain spelling
 /// cannot reach it, so a long file under a short root differs from that root by
 /// the prefix alone. Kept in parity with `unprefixed` in
-/// `src/components/tabs/tab-strip.tsx`.
+/// `src/lib/tabs/tab.ts`.
 fn unprefixed(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_owned();
@@ -40,6 +41,23 @@ pub(crate) fn join(folder: &str, name: &str) -> String {
     } else {
         format!("{folder}/{name}")
     }
+}
+
+/// Whether `segment` can be one part of a library path: not blank, not hidden,
+/// and holding no separator, drive colon or NUL.
+pub(crate) fn valid_segment(segment: &str) -> bool {
+    !segment.trim().is_empty()
+        && !segment.starts_with('.')
+        && !segment.contains(['/', '\\', ':', '\0'])
+}
+
+/// Where the library path `relative` is on disk under `root`, in the host's
+/// own separators.
+pub fn host_path(root: &Utf8Path, relative: &str) -> Utf8PathBuf {
+    // Joined part by part: a whole join keeps the `/` under a plain Windows root.
+    relative
+        .split('/')
+        .fold(root.to_owned(), |host, part| host.join(part))
 }
 
 pub(crate) fn ensure_folder(root: &Dir, folder: &str) -> io::Result<Dir> {
@@ -127,9 +145,7 @@ pub(crate) struct RelativePath(String);
 
 impl RelativePath {
     pub(crate) fn parse(value: &str) -> io::Result<Self> {
-        if value.split('/').any(|part| {
-            part.trim().is_empty() || part.starts_with('.') || part.contains(['\\', ':', '\0'])
-        }) {
+        if !value.split('/').all(valid_segment) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("Invalid note path: {value}"),
@@ -227,6 +243,18 @@ mod tests {
         .unwrap();
 
         assert_eq!(relative.as_str(), "work/a.md");
+    }
+
+    #[test]
+    fn should_spell_a_library_path_with_the_host_separator() {
+        let separator = std::path::MAIN_SEPARATOR;
+
+        let host = host_path(Utf8Path::new("notes"), "work/a.md");
+
+        assert_eq!(
+            host.as_str(),
+            format!("notes{separator}work{separator}a.md")
+        );
     }
 
     fn root(directory: &Path) -> Dir {

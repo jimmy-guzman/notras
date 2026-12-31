@@ -52,6 +52,35 @@ export interface TabState {
 }
 
 /**
+ * A canonical Windows path read as its plain spelling. Rust keeps the `\\?\`
+ * prefix on a share and where the plain spelling cannot reach the file, so a
+ * long file under a short notes dir differs from it by the prefix alone. Kept
+ * in parity with `unprefixed` in `crates/notras-core/src/relative_path.rs`.
+ */
+export function unprefixed(path: string) {
+  return path.replace(/^\\\\\?\\UNC\\/u, "\\\\").replace(/^\\\\\?\\/u, "");
+}
+
+/**
+ * A canonical host path as the library spells it inside the notes dir, or
+ * `undefined` outside it. Only a Unix path starts with `/`, and a Unix folder
+ * name may hold a `\`.
+ */
+export function libraryPath(host: string, notesDir: string) {
+  const plain = unprefixed(host);
+  const plainRoot = unprefixed(notesDir);
+  const separator = plainRoot.startsWith("/") ? "/" : "\\";
+
+  const root = plainRoot.endsWith(separator)
+    ? plainRoot.slice(0, -1)
+    : plainRoot;
+
+  return plain.startsWith(root) && plain.charAt(root.length) === separator
+    ? plain.slice(root.length + 1).replaceAll(separator, "/")
+    : undefined;
+}
+
+/**
  * Where a tab's file is on disk. A note's path is relative to the notes dir
  * and an external file's is already absolute, so the two need joining before
  * anything outside the app can use one. A note joins with the notes dir's own

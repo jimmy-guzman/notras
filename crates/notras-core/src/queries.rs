@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::sync::LazyLock;
 
+use camino::Utf8Path;
 use cap_std::{ambient_authority, fs::Dir};
 use regex::Regex;
 use rusqlite::{Connection, OpenFlags, ToSql};
@@ -43,10 +43,10 @@ impl ReadView {
     /// Read the notes in a folder that exists, saving nothing. A note or folder
     /// that cannot be read fails the whole view, as a partial answer reads as a
     /// complete one.
-    pub fn of_folder(notes_dir: &Path) -> Result<Self, CommandError> {
+    pub fn of_folder(notes_dir: &Utf8Path) -> Result<Self, CommandError> {
         let root = Dir::open_ambient_dir(notes_dir, ambient_authority()).map_err(|error| {
             index::IndexError::Unreadable {
-                path: notes_dir.display().to_string(),
+                path: notes_dir.to_string(),
                 error,
             }
         })?;
@@ -1473,7 +1473,7 @@ mod tests {
         fs::create_dir(directory.path().join("work")).unwrap();
         fs::write(directory.path().join("work/plan.md"), "# Plan\nship it").unwrap();
 
-        let view = ReadView::of_folder(directory.path()).unwrap();
+        let view = ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap()).unwrap();
 
         let notes = view.list_notes(&NoteFilters::default()).unwrap();
         assert_eq!(notes[0].path, "work/plan.md");
@@ -1484,12 +1484,14 @@ mod tests {
     fn should_refuse_a_folder_that_is_missing_or_holds_an_unreadable_note() {
         let directory = tempfile::tempdir().unwrap();
         let absent = directory.path().join("absent");
-        assert!(ReadView::of_folder(&absent).is_err());
+        assert!(ReadView::of_folder(Utf8Path::from_path(&absent).unwrap()).is_err());
         assert!(!absent.exists());
 
         let broken = directory.path().join("broken.md");
         fs::write(&broken, [0xff]).unwrap();
-        let failure = ReadView::of_folder(directory.path()).err().unwrap();
+        let failure = ReadView::of_folder(Utf8Path::from_path(directory.path()).unwrap())
+            .err()
+            .unwrap();
         assert_eq!(
             failure.message,
             format!("This file is not UTF-8 text: {}", broken.display())

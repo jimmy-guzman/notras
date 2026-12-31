@@ -838,39 +838,6 @@ describe("capture window", () => {
       }
     );
 
-    it("should keep a saved jot even when its file path cannot be handed off", async () => {
-      const user = userEvent.setup();
-      const calls: string[] = [];
-      mockIPC((command) => {
-        calls.push(command);
-
-        return command === "create_note"
-          ? { hostPath: null, path: "jot.md", updatedAt: 1, warnings: [] }
-          : null;
-      });
-      const editor = await mountCapture();
-      act(() => {
-        editor.commands.insertContent("a saved thought");
-      });
-      await user.keyboard("{Control>}o{/Control}");
-      await waitFor(() => {
-        expect(document.body.textContent).toContain(
-          "The jot was saved at a path that cannot be represented as text"
-        );
-      });
-
-      expect(calls).not.toContain("continue_jot");
-
-      await user.keyboard("{Escape}");
-      await waitFor(() => {
-        expect(calls).toContain("plugin:window|hide");
-      });
-
-      expect(calls.filter((command) => command === "create_note")).toHaveLength(
-        1
-      );
-    });
-
     it("should go to the main window without a note when the jot is empty", async () => {
       const user = userEvent.setup();
       const calls: { args: unknown; command: string }[] = [];

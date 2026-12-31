@@ -11,7 +11,7 @@ use crate::{
     frontmatter, index, markdown,
     note_file::{content_revision, in_line_feeds, timestamp_millis, Exchange, TempSibling},
     relationships,
-    relative_path::{ensure_folder, join, Located, RelativePath},
+    relative_path::{ensure_folder, host_path, join, valid_segment, Located, RelativePath},
     Library,
 };
 
@@ -354,10 +354,6 @@ pub enum NoteName {
 pub struct CreateNote {
     pub content: Option<String>,
     pub name: Option<NoteName>,
-}
-
-fn valid_segment(segment: &str) -> bool {
-    !segment.is_empty() && !segment.starts_with('.') && !segment.contains(['/', '\\', ':'])
 }
 
 fn validate_folder(folder: &str) -> Result<String, CommandError> {
@@ -1524,7 +1520,7 @@ impl Library {
         if runs_on_open(&located.name, &metadata) {
             return Err("That file is a program".into());
         }
-        Ok(dunce::canonicalize(self.notes_dir.join(path))?)
+        Ok(dunce::canonicalize(host_path(&self.notes_dir, &path))?)
     }
 
     pub fn attach_image(&self, base64_data: &str) -> Result<String, CommandError> {
@@ -2921,6 +2917,25 @@ mod tests {
             "# source"
         );
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn should_refuse_a_blank_or_nul_folder_part_with_the_folder_reason() {
+        let directory = tempfile::tempdir().unwrap();
+        let library = Library::open(directory.path(), &directory.path().join(".index")).unwrap();
+        fs::write(directory.path().join("note.md"), "# source").unwrap();
+
+        let blank = library.move_note("note.md".into(), "a/ /b").unwrap_err();
+        let nul = library.move_note("note.md".into(), "a\0b").unwrap_err();
+
+        assert_eq!(
+            blank.message,
+            r"Folder parts cannot be blank, contain \ or :, or start with a dot"
+        );
+        assert_eq!(
+            nul.message,
+            r"Folder parts cannot be blank, contain \ or :, or start with a dot"
+        );
     }
 
     #[cfg(unix)]

@@ -2731,6 +2731,7 @@ name = "notras-core"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "camino",
  "cap-fs-ext",
  "cap-std",
  "csv",

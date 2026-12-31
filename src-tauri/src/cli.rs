@@ -10,8 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory as _, Parser, Subcommand};
 use notras_core::{
-    has_search_words, CommandError, ConnectionKind, ConnectionLine, FoundLine, LibrarySearch,
-    NoteFilters, NoteGraph, NoteMeta, ReadView, SearchFilter,
+    has_search_words, host_path, relative_path, CommandError, ConnectionKind, ConnectionLine,
+    FoundLine, LibrarySearch, NoteFilters, NoteGraph, NoteMeta, ReadView, SearchFilter,
+    Utf8PathBuf,
 };
 use serde_json::{json, Value};
 
@@ -180,7 +181,7 @@ fn normalized(path: &Path) -> PathBuf {
 /// The notes folder a run reads.
 struct Notes {
     all: Vec<NoteMeta>,
-    folder: PathBuf,
+    folder: Utf8PathBuf,
     view: ReadView,
 }
 
@@ -196,12 +197,13 @@ impl Notes {
         };
         let folder = std::path::absolute(&requested)
             .map_err(|error| Failure::Failed(CommandError::io_reason(&error)))?;
-        let shown = flat(&folder.display().to_string());
-        if folder.to_str().is_none() {
-            return Err(Failure::Failed(format!(
-                "The path to the notes folder is not UTF-8 text: {shown}"
-            )));
-        }
+        let folder = Utf8PathBuf::from_path_buf(folder).map_err(|folder| {
+            Failure::Failed(format!(
+                "The path to the notes folder is not UTF-8 text: {}",
+                flat(&folder.display().to_string())
+            ))
+        })?;
+        let shown = flat(folder.as_str());
         if matches!(folder.try_exists(), Ok(false)) {
             return Err(Failure::Failed(format!(
                 "There is no notes folder at {shown}. Pass another with --notes."
@@ -213,24 +215,16 @@ impl Notes {
     }
 
     fn full_path(&self, path: &str) -> String {
-        path.split('/')
-            .fold(self.folder.clone(), |folder, part| folder.join(part))
-            .display()
-            .to_string()
+        host_path(&self.folder, path).into_string()
     }
 
     /// `path` as the index names it, when it is in the notes folder. Only the
     /// file system knows where `..` leads after a link, so a path is read as
     /// text only when nothing is there.
     fn relative(&self, path: &Path) -> Option<String> {
-        let inside = |target: &Path, root: &Path| {
-            let parts = target.strip_prefix(root).ok()?.components();
-            let parts: Option<Vec<_>> = parts.map(|part| part.as_os_str().to_str()).collect();
-            Some(parts?.join("/"))
-        };
         match (path.canonicalize(), self.folder.canonicalize()) {
-            (Ok(path), Ok(folder)) => inside(&path, &folder),
-            _ => inside(&normalized(path), &normalized(&self.folder)),
+            (Ok(path), Ok(folder)) => relative_path(&folder, &path),
+            _ => relative_path(&normalized(self.folder.as_std_path()), &normalized(path)),
         }
     }
 
@@ -263,7 +257,7 @@ impl Notes {
             ))
         };
         let here = std::env::current_dir().map(|dir| dir.join(name)).ok();
-        for path in here.into_iter().chain([self.folder.join(name)]) {
+        for path in here.into_iter().chain([self.folder.join(name).into()]) {
             let Some(relative) = self.relative(&path) else {
                 continue;
             };
@@ -305,7 +299,7 @@ impl Notes {
     /// A folder as the index names it, or `None` for the notes folder itself.
     fn folder_named(&self, name: &str) -> Answered<Option<String>> {
         let folders = self.view.list_folders()?;
-        let relative = self.relative(&self.folder.join(name));
+        let relative = self.relative(self.folder.join(name).as_std_path());
         if relative.as_deref() == Some("") {
             return Ok(None);
         }
@@ -323,7 +317,7 @@ impl Notes {
                 Failure::Failed(format!(
                     "There is no folder \"{}\" in {}",
                     flat(name),
-                    flat(&self.folder.display().to_string())
+                    flat(self.folder.as_str())
                 ))
             })
     }
@@ -405,10 +399,7 @@ fn since(view: &ReadView, value: &str) -> Answered<i64> {
 /// What to try after a search that found nothing.
 fn next_step(args: &SearchArgs, text: &str, notes: &Notes) -> String {
     if notes.all.is_empty() {
-        return format!(
-            "There are no notes in {}.",
-            flat(&notes.folder.display().to_string())
-        );
+        return format!("There are no notes in {}.", flat(notes.folder.as_str()));
     }
     let written_filter = [
         ("tag:", "--tag"),
@@ -711,7 +702,7 @@ fn graph(args: &GraphArgs, notes: &Notes, json: bool) -> Answered<Answer> {
         return Ok(Answer {
             message: Some(format!(
                 "There are no notes in {}.",
-                flat(&notes.folder.display().to_string())
+                flat(notes.folder.as_str())
             )),
             results: if json { json_text(&[]) } else { String::new() },
         });

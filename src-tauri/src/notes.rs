@@ -61,7 +61,7 @@ pub async fn read_note<R: Runtime>(
     run_blocking(move || {
         let state = app.state::<AppState>();
         let library = state.library();
-        if expected_notes_dir.is_some_and(|dir| library.directory().to_string_lossy() != dir) {
+        if expected_notes_dir.is_some_and(|dir| library.directory().as_str() != dir) {
             return Err("The notes folder changed.".into());
         }
         library.read_note(path)
@@ -232,7 +232,7 @@ pub async fn read_connections<R: Runtime>(
 #[derive(serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedNote {
-    pub host_path: Option<String>,
+    pub host_path: String,
     #[serde(flatten)]
     pub receipt: MutationReceipt,
 }
@@ -246,13 +246,8 @@ pub async fn create_note<R: Runtime>(
         let state = app.state::<AppState>();
         let (result, changed) = state.library.mutate(|library| {
             let receipt = library.create_note(&options)?;
-            let host_path = receipt
-                .path
-                .split('/')
-                .fold(library.directory().to_owned(), |host, part| host.join(part))
-                .into_os_string()
-                .into_string()
-                .ok();
+            let host_path =
+                notras_core::host_path(library.directory(), &receipt.path).into_string();
             let paths = vec![receipt.path.clone()];
             Ok((CreatedNote { host_path, receipt }, paths))
         })?;
@@ -458,7 +453,7 @@ pub async fn get_notes_dir<R: Runtime>(app: AppHandle<R>) -> Result<String, Comm
     run_blocking(move || {
         let state = app.state::<AppState>();
         let library = state.library();
-        Ok(library.directory().to_string_lossy().to_string())
+        Ok(library.directory().to_string())
     })
     .await
 }
@@ -496,7 +491,7 @@ pub struct NotesDirChange {
 
 fn classify_library_paths(library: &Library, paths: Vec<String>) -> NotesDirChange {
     NotesDirChange {
-        directory: library.directory().to_string_lossy().into_owned(),
+        directory: library.directory().to_string(),
         files: library.classify_opens(paths),
     }
 }
@@ -529,7 +524,7 @@ fn switch_notes_dir<R: Runtime>(
         let cache = crate::index_cache(app)
             .map_err(|error| CommandError::with_source("The cache folder is unavailable", error))?;
         let library = Library::open(Path::new(path), &cache)?;
-        let notes_dir = library.directory().to_owned();
+        let notes_dir = library.directory().as_std_path().to_owned();
         // Watched before it is scanned, so a write that lands during the scan
         // reaches the owner, which holds it until the replacement is installed.
         let preparation = state.library.begin_replacement();
