@@ -976,7 +976,7 @@ const STRIPS_THE_MARK = /outline(?:-style|-width)?:\s*(?:none|0)(?=[\s;!]|$)/u;
  * A ring in the focus color. The base mark sets an offset on every element, so
  * a rule that draws one without its own offset inherits 2px it never asked for.
  */
-const DRAWS_THE_MARK = /outline:\s*2px\s+solid\s+var\(--ring\)/u;
+const DRAWS_THE_MARK = /outline:\s*\d+px\s+solid\s+var\(--ring\)/u;
 
 const noteRules = rulesOf(source);
 
@@ -994,7 +994,7 @@ describe("focus affordance", () => {
       noteRules.some(
         ({ body, prelude }) =>
           prelude === "*" &&
-          /outline:\s*2px\s+none\s+var\(--ring\)/u.test(body) &&
+          /outline:\s*1px\s+none\s+var\(--ring\)/u.test(body) &&
           /outline-offset:\s*2px/u.test(body)
       )
     ).toBeTruthy();

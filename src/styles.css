@@ -96,7 +96,7 @@
      the mark at once instead of fading and growing it in. */
   * {
     @apply border-border;
-    outline: 2px none var(--ring);
+    outline: 1px none var(--ring);
     outline-offset: 2px;
   }
   *:focus-visible {
