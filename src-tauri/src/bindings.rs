@@ -1049,7 +1049,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
