@@ -51,7 +51,7 @@ Indexing failure cannot undo a committed file operation or hide its warning. Ind
 
 The core answers how notes connect with one graph, and every surface that shows connections reads it. A link is written by a person, and a mention is a note's title, filename or path found in another note's text, so the two stay separate connections. The index saves links as written and the text that mentions are found in. It cannot save a connection, since renaming another note would make it stale.
 
-The `notras` command must work beside a running app and where every write is blocked. It builds its own index in memory on each run. It cannot write a file, create the notes folder, or open the app's index.
+The `notras` command must work beside a running app and where every write is blocked. It builds its own index in memory on each run. It cannot write a file, create the notes folder, or open the app's index. `notras open` starts the app with a note's path and reads nothing back from it.
 
 Poisoned mutexes cannot expose potentially interrupted state. Blocking-task panics must retain their original payload when propagated; non-panic task failures belong to the command error boundary.
 

@@ -210,6 +210,7 @@ jobs:
           cd target/release/bundle
           dpkg-deb -x deb/*.deb "$out/deb"
           [ "$("$out/deb/usr/bin/notras" --version)" = "notras ${TAG#v}" ]
+          grep '^MimeType=.*text/markdown' "$out"/deb/usr/share/applications/*.desktop
           rpm -qlp rpm/*.rpm | grep -x /usr/bin/notras
           appimage=$(realpath appimage/*.AppImage)
           cd "$out"

@@ -88,7 +88,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(Vec::new()),
                 quit: QuitHandshake::default(),
             })
             .build(tauri::test::mock_context(tauri::test::noop_assets()))

@@ -233,7 +233,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -302,7 +301,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -358,7 +356,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -388,7 +385,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -416,7 +412,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -457,7 +452,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -607,7 +601,6 @@ mod tests {
             .manage(AppState {
                 library: crate::library::LibraryOwner::new(library, |_| {}),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -661,7 +654,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -714,7 +706,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -763,7 +754,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -858,7 +848,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -911,7 +900,6 @@ mod tests {
             .manage(AppState {
                 library: crate::library::LibraryOwner::new(library, |_| {}),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -976,7 +964,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -1101,7 +1088,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .manage(windows::PendingSearchResults::default())
@@ -1208,7 +1194,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -1251,7 +1236,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -1339,7 +1323,6 @@ mod tests {
                 move |status| status.emit(&status_app).unwrap(),
             ),
             watcher: Mutex::new(None),
-            pending_open: Mutex::new(vec![]),
             quit: QuitHandshake::default(),
         });
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -1380,7 +1363,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -1441,7 +1423,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
@@ -1526,7 +1507,6 @@ mod tests {
             .manage(AppState {
                 library: crate::library::LibraryOwner::new(library, |_| {}),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
