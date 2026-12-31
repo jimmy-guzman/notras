@@ -417,6 +417,25 @@ describe("palette search states", () => {
     expect(host.textContent).not.toContain("create");
   });
 
+  it.each(["zzz -coffee", "zzz OR yyy", '"zzz yyy"'])(
+    "should show %s as empty without offering creation",
+    (query) => {
+      const { host } = mount(query);
+
+      expect(host.textContent).toContain("nothing found");
+      expect(screen.queryByRole("option", { name: /create/u })).toBeNull();
+    }
+  );
+
+  it.each(["coffee or tea", "well-known", "--all", "client -> server"])(
+    "should offer to create %s",
+    (query) => {
+      mount(query);
+
+      expect(screen.getByRole("option")).toHaveTextContent(`create "${query}"`);
+    }
+  );
+
   it("should show the read failure reason without offering creation", async () => {
     const { host } = mount("folder:work", new Error("index unavailable"));
     await waitFor(() => {

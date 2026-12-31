@@ -26,8 +26,11 @@ const FILTER_PREFIXES = [
   ["#", "tag"],
 ] as const satisfies readonly (readonly [string, SearchFilter["kind"]])[];
 
-const WHITESPACE = /\s/u;
-const NEEDS_QUOTES = /[\s"\\]/u;
+// The core also ends a word at U+0085, which `\s` leaves out.
+const WHITESPACE = /[\s\u{85}]/u;
+const NEEDS_QUOTES = /[\s\u{85}"\\]/u;
+const PHRASE_OR_LEFT_OUT = /^-?"|^-(?!-).*[\p{L}\p{N}_]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}_]/u;
 
 /** Only a filter's value holds escapes. A phrase ends at its next quote, as the core reads it. */
 function readValue(input: string, start: number, escapes: boolean) {
@@ -113,6 +116,22 @@ export function parseSearch(input: string): NoteSearch {
     incomplete,
     query,
   };
+}
+
+/**
+ * Whether the core searches `text` as more than its words: a phrase, a
+ * left-out word, or an `OR` beside a word. Alone, `OR` is a word the core
+ * looks for. A quote counts before it holds a word, so a phrase being typed
+ * already counts.
+ */
+export function hasSearchSyntax(text: string): boolean {
+  const words = text.split(WHITESPACE);
+
+  return (
+    words.some((word) => PHRASE_OR_LEFT_OUT.test(word)) ||
+    (words.includes("OR") &&
+      words.some((word) => word !== "OR" && LETTER_OR_DIGIT.test(word)))
+  );
 }
 
 /** Incomplete filters and the filter currently being typed offer suggestions. */

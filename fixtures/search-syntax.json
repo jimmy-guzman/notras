@@ -1,0 +1,23 @@
+[
+  { "text": "coffee OR tea", "syntax": true },
+  { "text": "coffee OR", "syntax": true },
+  { "text": "OR coffee", "syntax": true },
+  { "text": "zzz -coffee", "syntax": true },
+  { "text": "\"command line\"", "syntax": true },
+  { "text": "-\"command line\"", "syntax": true },
+  { "text": "\"command li", "syntax": true },
+  { "text": "zzz\u0085-coffee", "syntax": true },
+  { "text": "coffee\u0085OR\u0085tea", "syntax": true },
+  { "text": "coffee tea", "syntax": false },
+  { "text": "coffee or tea", "syntax": false },
+  { "text": "ORegon", "syntax": false },
+  { "text": "OR", "syntax": false },
+  { "text": "OR ??", "syntax": false },
+  { "text": "well-known", "syntax": false },
+  { "text": "--all", "syntax": false },
+  { "text": "zzz - coffee", "syntax": false },
+  { "text": "zzz -", "syntax": false },
+  { "text": "zzz -!", "syntax": false },
+  { "text": "client -> server", "syntax": false },
+  { "text": "tv 55\"", "syntax": false }
+]
