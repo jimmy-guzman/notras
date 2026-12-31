@@ -108,7 +108,7 @@ function SidebarMenuButton({
       type="button"
       style={{ "--depth": depth }}
       className={cn(
-        "group/menu-button hover:bg-foreground/4 data-active:bg-foreground/8 relative flex min-h-7 w-full items-center gap-2 py-1 ps-[calc(0.75rem+var(--depth)*1.375rem)] pe-3 text-left text-sm focus-visible:-outline-offset-2 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
+        "group/menu-button hover:bg-foreground/4 data-active:bg-foreground/8 relative flex min-h-7 w-full items-center gap-2 py-1 ps-[calc(0.75rem+var(--depth)*1.375rem)] pe-3 text-left text-sm focus-visible:-outline-offset-1 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
         className
       )}
       {...props}

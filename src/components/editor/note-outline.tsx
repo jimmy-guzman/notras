@@ -128,7 +128,7 @@ export function NoteOutline({ editor, host }: NoteOutlineProps) {
       <button
         aria-current={index === reading ? "location" : undefined}
         className={cn(
-          "block w-full truncate rounded-sm py-1 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-2",
+          "block w-full truncate rounded-sm py-1 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-1",
           INDENT[heading.level - top],
           index === reading
             ? "text-foreground"
