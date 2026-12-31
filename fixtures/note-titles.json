@@ -628,5 +628,26 @@
     "path": "note.md",
     "expected": "Title",
     "line": 0
+  },
+  {
+    "name": "code span over two lines of a quote",
+    "content": "> `a\n> b` c",
+    "path": "note.md",
+    "expected": "a",
+    "line": 0
+  },
+  {
+    "name": "code span with nothing on its first line",
+    "content": "`\na b\n` c",
+    "path": "note.md",
+    "expected": "a b",
+    "line": 1
+  },
+  {
+    "name": "code span whose second line opens on a backtick",
+    "content": "``\n` is the code mark\n``",
+    "path": "note.md",
+    "expected": "` is the code mark",
+    "line": 1
   }
 ]

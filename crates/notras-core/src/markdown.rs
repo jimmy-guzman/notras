@@ -435,10 +435,9 @@ fn inline_title(inlines: &[Spanned<Inline>], source: &str) -> String {
             Inline::Text { literal } if !source[span(inline)].contains('\n') => {
                 Cow::Owned(literal.replace('\n', " "))
             }
-            Inline::Code { literal } if source[span(inline)].contains('\n') => {
-                Cow::Owned(with_line_breaks(literal, &source[span(inline)]))
+            Inline::Code { lines: text, .. } | Inline::Text { literal: text } => {
+                Cow::Borrowed(text.as_str())
             }
-            Inline::Code { literal } | Inline::Text { literal } => Cow::Borrowed(literal.as_str()),
             Inline::WikiLink { embed: true, .. } => Cow::Borrowed(""),
             Inline::WikiLink {
                 embed: false,
@@ -618,28 +617,6 @@ impl ReadableText {
     }
 }
 
-/// `code` with the line breaks of its `source`, which the parser reads as spaces.
-fn with_line_breaks(code: &str, source: &str) -> String {
-    let mut text = String::new();
-    let mut rest = code;
-    for line in source.lines().take(source.matches('\n').count()) {
-        // The line can open with a quote or list marker that `code` leaves out.
-        let end = rest
-            .match_indices(' ')
-            .map(|(at, _)| at)
-            .chain([rest.len()])
-            .take_while(|&at| at <= line.len())
-            .filter(|&at| line.ends_with(&rest[..at]))
-            .max();
-        if let Some(end) = end {
-            text.push_str(&rest[..end]);
-            rest = rest.get(end + 1..).unwrap_or_default();
-        }
-        text.push('\n');
-    }
-    text + rest
-}
-
 /// Reads a body into the text rich mode shows.
 struct Reading<'a> {
     body: &'a str,
@@ -691,10 +668,9 @@ impl Reading<'_> {
                 | Inline::Image { .. }
                 | Inline::LineBreak
                 | Inline::SoftBreak => self.push("\n", at.start),
-                Inline::Code { literal } => {
-                    self.push_lines(&with_line_breaks(literal, &body[at.clone()]), at.start);
+                Inline::Code { lines: text, .. } | Inline::HtmlInline { literal: text, .. } => {
+                    self.push_lines(text, at.start);
                 }
-                Inline::HtmlInline { literal, .. } => self.push_lines(literal, at.start),
                 Inline::Text { literal } if body[at.clone()].contains('\n') => {
                     self.push_lines(literal, at.start);
                 }

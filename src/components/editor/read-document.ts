@@ -364,16 +364,15 @@ function blockContents(
             : { from: marker.end, opened: true, to: block.end }
         );
 
-        if (marker === null) {
-          return [{ content, type: "blockquote" }];
-        }
+        const quote = {
+          content: content.length === 0 ? [{ type: "paragraph" }] : content,
+          type: "blockquote",
+        };
 
         return [
-          {
-            attrs: { callout: marker.kind },
-            content: content.length === 0 ? [{ type: "paragraph" }] : content,
-            type: "blockquote",
-          },
+          marker === null
+            ? quote
+            : { ...quote, attrs: { callout: marker.kind } },
         ];
       }
 

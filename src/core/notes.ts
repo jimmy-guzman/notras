@@ -102,40 +102,10 @@ export function wikilinkParts(title: string) {
 
 const TITLE_SPACE = /\s+/gu;
 const FRONTMATTER_TITLE = /^title\s*:/u;
-const CODE_LINE_BREAK = /\r?\n/u;
 
 /** How many line breaks `text` holds, in line feeds alone as the native side hands a note over. */
 export function lineBreaks(text: string) {
   return text.split("\n").length - 1;
-}
-
-/** The code literal with the line breaks the Markdown reader turned into spaces. */
-function codeWithLineBreaks(literal: string, source: string) {
-  let rest = literal;
-  const lines = [];
-
-  for (const line of source.split(CODE_LINE_BREAK).slice(0, -1)) {
-    // Match the suffix: the source can start with ticks or a quote or list marker.
-    let end =
-      rest.length <= line.length
-        ? rest.length
-        : rest.lastIndexOf(" ", line.length);
-
-    while (end > 0 && !line.endsWith(rest.slice(0, end))) {
-      end = rest.lastIndexOf(" ", end - 1);
-    }
-
-    if (end < 0) {
-      lines.push("");
-    } else {
-      lines.push(rest.slice(0, end));
-      rest = rest.slice(end + 1);
-    }
-  }
-
-  lines.push(rest);
-
-  return lines.join("\n");
 }
 
 /**
@@ -165,11 +135,7 @@ function inlineTitle(inlines: Spanned<Inline>[], source: string): string {
         }
 
         case "code": {
-          const span = source.slice(inline.start, inline.end);
-
-          return span.includes("\n")
-            ? codeWithLineBreaks(inline.literal, span)
-            : inline.literal;
+          return inline.lines;
         }
 
         case "text": {

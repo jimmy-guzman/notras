@@ -1,6 +1,7 @@
 import { Editor, findChildren } from "@tiptap/core";
 import type { JSONContent } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
 import { describe, expect, it } from "vitest";
 
 import { attachmentLink } from "@/lib/utils/attachments";
@@ -1522,6 +1523,265 @@ describe("markdown round-trip", () => {
     expect(reopened.getJSON()).toStrictEqual(editor.getJSON());
   });
 
+  it.each([
+    ["a paragraph", "`a\nb` c\nd", "`a\nb` c\n\nd"],
+    ["a quote", "> `a\n> b` c\n> d", "> `a\n> b` c\n>\n> d"],
+    ["a list item", "- `a\n  b` c\n  d", "- `a\n  b` c\n\n  d"],
+    ["bold", "**`a\nb`** c\nd", "**`a\nb`** c\n\nd"],
+    ["a line that opens it", "`\na b` c\nd", "`\na b` c\n\nd"],
+    ["a line that closes it", "`a b\n` c\nd", "`a b\n` c\n\nd"],
+  ])(
+    "should keep the lines of a code span in %s when another line changes",
+    (_name, markdown, expected) => {
+      const editor = load(markdown);
+
+      editor.commands.setTextSelection(
+        Selection.atEnd(editor.state.doc).from - 1
+      );
+      editor.commands.splitBlock();
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each([
+    ["an underscore", "`a\nb` x_y `c`\nd", "`a\nb` x_y `c`\n\nd"],
+    ["brackets", "`a\nb` [x] `c`\nd", "`a\nb` [x] `c`\n\nd"],
+    ["a lone backtick", "a \\` b\nx_y `c` d\ne", "a \\` b\nx_y `c` d\n\ne"],
+    ["a backslash in code", "`a\n\\_b` x_y\nd", "`a\n\\_b` x_y\n\nd"],
+    ["a marker escape in code", "`a\n\\- b` x_y\nd", "`a\n\\- b` x_y\n\nd"],
+    ["a fence run in code", "`a\n``` b` x_y\nd", "`a\n``` b` x_y\n\nd"],
+    [
+      "a lone backtick on the code's own line",
+      "a \\` x_y `c` d\ne",
+      "a \\` x_y `c` d\n\ne",
+    ],
+    [
+      "a backtick in a wikilink",
+      "[[a`b]] x_y\nz_w `c` v_w\nd",
+      "[[a`b]] x_y\nz_w `c` v_w\n\nd",
+    ],
+    [
+      "a backtick in a tag",
+      '<b title="`">x</b> x_y\nz_w `c` v_w\nd',
+      '<b title="`">x</b> x_y\nz_w `c` v_w\n\nd',
+    ],
+    [
+      "a backtick in the paragraph above",
+      "> [[a`b]] x_y\n>\n> c `d` e_f\n> g",
+      "> [[a`b]] x_y\n>\n> c `d` e_f\n>\n> g",
+    ],
+    ["bold code", "**`a\\_b`** x_y\nd", "**`a\\_b`** x_y\n\nd"],
+    ["code in a list", "- `a\\_b` x_y\n  d", "- `a\\_b` x_y\n\n  d"],
+    ["code in a quote", "> `a\\_b` x_y\n> d", "> `a\\_b` x_y\n>\n> d"],
+    [
+      "code in a heading",
+      "> ## `a\\_b` x_y\n>\n> dd",
+      "> ## `a\\_b` x_y\n>\n> d\n>\n> d",
+    ],
+    [
+      "a fenced block",
+      "> ```\n> a\\_b\n> ```\n>\n> x_y\n> d",
+      "> ```\n> a\\_b\n> ```\n>\n> x_y\n>\n> d",
+    ],
+    ["a tag", '<b title="\\_">k</b> x_y\nd', '<b title="\\_">k</b> x_y\n\nd'],
+    ["a wikilink", "[[a\\_b]] x_y\nd", "[[a\\_b]] x_y\n\nd"],
+    [
+      "an HTML block",
+      "> <div>\\_</div>\n>\n> x_y\n> d",
+      "> <div>\\_</div>\n>\n> x_y\n>\n> d",
+    ],
+    [
+      "a link definition",
+      "> [r]: <a\\_b>\n>\n> x_y\n> d",
+      "> [r]: <a\\_b>\n>\n> x_y\n>\n> d",
+    ],
+  ])(
+    "should add no backslash to prose beside what is written as typed: %s",
+    (_name, markdown, expected) => {
+      const editor = load(markdown);
+
+      editor.commands.setTextSelection(
+        Selection.atEnd(editor.state.doc).from - 1
+      );
+      editor.commands.splitBlock();
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each([
+    ["one code span over two lines", "`a\nb` c", "## `a b` c"],
+    ["two code spans that a line break parts", "`a`\\\n`b` c", "## `a` `b` c"],
+  ])(
+    "should write %s on one line in a heading",
+    (_name, markdown, expected) => {
+      const editor = load(markdown);
+
+      editor.commands.toggleHeading({ level: 2 });
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each([
+    ["a paragraph", "x", 2, "x`a\nb`"],
+    [
+      "a cell",
+      "| head  |\n| ----- |\n| x |",
+      15,
+      "| head   |\n| ------ |\n| x`a b` |",
+    ],
+  ])(
+    "should paste a copied code span over two lines whole into %s",
+    (_name, markdown, at, expected) => {
+      const copied = load("`a\nb` z");
+      const editor = load(markdown);
+
+      const { dom } = copied.view.serializeForClipboard(
+        copied.state.doc.slice(1, 4)
+      );
+
+      editor.commands.setTextSelection(at);
+      editor.view.pasteHTML(dom.innerHTML);
+
+      const saved = serializeMarkdown(editor);
+
+      copied.destroy();
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each(["`c`\\| x_y", "`a\\_b` x_y"])(
+    "should add no backslash to a cell that holds %s",
+    (cell) => {
+      expect(roundtrip(`| a |\n| - |\n| ${cell} |`)).toContain(`| ${cell} |`);
+    }
+  );
+
+  it("should hold a code span pasted into a heading on one line", () => {
+    const copied = load("`a\nb` z");
+    const editor = load("## x");
+
+    const { dom } = copied.view.serializeForClipboard(
+      copied.state.doc.slice(1, 4)
+    );
+
+    editor.commands.setTextSelection(2);
+    editor.view.pasteHTML(dom.innerHTML);
+
+    const held = editor.state.doc.firstChild?.textContent;
+
+    editor.commands.toggleHeading({ level: 2 });
+
+    const saved = serializeMarkdown(editor);
+
+    copied.destroy();
+    editor.destroy();
+
+    expect(held).toBe("xa b");
+    expect(saved.trimEnd()).toBe("x`a b`");
+  });
+
+  it("should keep the other line breaks in code when one would open a block", () => {
+    const editor = load("`a\nb` c `d\ne\nf`");
+
+    editor.commands.insertContentAt(9, "- ");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe("`a\nb` c `d - e\nf`");
+  });
+
+  it("should keep an empty quote in a list when an item below it leaves", () => {
+    const editor = load("- a\n\n  >\n- b");
+
+    editor.commands.setTextSelection(Selection.atEnd(editor.state.doc).from);
+    editor.commands.liftListItem("listItem");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe("- a\n  >\n\nb");
+  });
+
+  it("should paste two code spans that a line break parts as two", () => {
+    const editor = load("x");
+
+    editor.commands.setTextSelection(2);
+    editor.view.pasteHTML("<p><code>a</code><br><code>b</code></p>");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe("x`a`  \n`b`");
+  });
+
+  it.each([
+    ["a line break at both ends", "\na\n", "`  a  `"],
+    ["a space and a line break", " a\n", "`  a  `"],
+    ["a no-break space between line breaks", "\n\u00A0\n", "`  \u00A0  `"],
+    ["only a line break", "\n", "`\n`"],
+  ])("should keep the ends of code that holds %s", (_name, text, expected) => {
+    const editor = load("");
+
+    editor.commands.setContent({
+      content: [
+        {
+          content: [{ marks: [{ type: "code" }], text, type: "text" }],
+          type: "paragraph",
+        },
+      ],
+      type: "doc",
+    });
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe(expected);
+  });
+
+  it.each([
+    ["a list", "a\n\\- b", "`a - b`"],
+    ["a heading", "a\n\\# b", "`a # b`"],
+    ["a quote", "a\n\\> b", "`a > b`"],
+    ["a divider", "a\n\\---\nb", "`a ---\nb`"],
+    ["a list below a lone marker", "a\n\\+\nb\n\\- c", "`a\n+\nb - c`"],
+  ])(
+    "should write a space for a line break in code that would open %s",
+    (_name, markdown, expected) => {
+      const editor = load(markdown);
+
+      editor.commands.selectAll();
+      editor.commands.toggleCode();
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
   it("should write a code span over a numbered line without a backslash", ({
     onTestFinished,
   }) => {
@@ -1540,7 +1800,7 @@ describe("markdown round-trip", () => {
       reopened.destroy();
     });
 
-    expect(saved).toBe("`a 2. b c`");
+    expect(saved).toBe("`a\n2. b\nc`");
     expect(serializeMarkdown(reopened)).toBe(saved);
   });
 

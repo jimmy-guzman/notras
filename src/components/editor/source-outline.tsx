@@ -13,6 +13,8 @@ import { titleSource } from "@/core/notes";
 import { DEEPEST_LEVEL } from "./heading-navigation";
 
 interface SourceHeading {
+  /** The heading's end as a character offset into the source. */
+  end: number;
   level: number;
   /** The heading line's start as a character offset into the source. */
   offset: number;
@@ -53,6 +55,7 @@ function headingsIn(blocks: Spanned<Block>[], body: string): SourceHeading[] {
       ? []
       : [
           {
+            end: block.end,
             level: block.level,
             offset: body.lastIndexOf("\n", block.start - 1) + 1,
             text,
@@ -68,11 +71,15 @@ function sourceHeadings(source: string): SourceHeading[] {
   const title = titleSource(source)?.from;
 
   return headingsIn(readMarkdown(body), body).flatMap((heading) => {
+    const end = start + heading.end;
     const offset = start + heading.offset;
 
-    return heading.level === 1 && offset === title
+    return heading.level === 1 &&
+      title !== undefined &&
+      title >= offset &&
+      title < end
       ? []
-      : [{ ...heading, offset }];
+      : [{ ...heading, end, offset }];
   });
 }
 

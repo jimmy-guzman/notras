@@ -283,6 +283,7 @@ describe("markdown paste", () => {
     ["a list", "- x\n- y", "cx<br>y"],
     ["two paragraphs", "**x**\n\ny", "c**x**<br>y"],
     ["plain lines", "x\ny", "cx<br>y"],
+    ["code over two lines", "**see** `x\ny`", "c**see** `x y`"],
   ])(
     "should paste text for %s into a cell as its lines",
     async (_name, text, cell) => {
