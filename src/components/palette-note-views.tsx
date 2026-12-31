@@ -10,11 +10,12 @@ import {
 } from "lucide-react";
 
 import { NoteLabel } from "@/components/notes/note-label";
-import { Button } from "@/components/ui/button";
 import {
   CommandDetail,
+  CommandEmpty,
   CommandGroup,
   CommandItem,
+  CommandLoading,
 } from "@/components/ui/command";
 import { toast } from "@/components/ui/toast";
 import { contextFrom } from "@/core/links";
@@ -24,6 +25,8 @@ import { searchFolders } from "@/core/search";
 import { noteQueries } from "@/data/queries";
 import { changeNoteMetadata } from "@/lib/tabs/store";
 import { reasonOf } from "@/lib/ui/failure";
+
+import { CommandFailure } from "./command-failure";
 
 const COUNT_CLASS = "w-8 shrink-0 text-right";
 
@@ -126,26 +129,16 @@ export function MoveView({
     const failure =
       [notes, known].find((read) => read.isLoadingError)?.error ?? null;
 
-    return (
-      <output className="block p-4 text-sm">
-        {failure === null ? (
-          "loading folders…"
-        ) : (
-          <>
-            <span className="block">could not load folders</span>
-            <span className="block">{reasonOf(failure)}</span>
-            <Button
-              onClick={() => {
-                void retry();
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              retry
-            </Button>
-          </>
-        )}
-      </output>
+    return failure === null ? (
+      <CommandLoading>loading folders…</CommandLoading>
+    ) : (
+      <CommandFailure
+        reason={reasonOf(failure)}
+        retry={() => {
+          void retry();
+        }}
+        title="could not load folders"
+      />
     );
   }
 
@@ -284,24 +277,17 @@ export function TagsView({
   return (
     <>
       {vocabulary.isPending ? (
-        <output className="text-muted-foreground block p-4 text-sm">
-          loading tag suggestions…
-        </output>
+        <CommandLoading>loading tag suggestions…</CommandLoading>
       ) : null}
       {vocabulary.isLoadingError ? (
-        <output className="block p-4 text-sm">
-          <span className="block">could not load tag suggestions</span>
-          <span className="block">{reasonOf(vocabulary.error)}</span>
-          <Button
-            onClick={() => {
-              void retry();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </output>
+        <CommandFailure
+          reason={reasonOf(vocabulary.error)}
+          retry={() => {
+            void retry();
+          }}
+          title="could not load tag suggestions"
+          variant="inline"
+        />
       ) : null}
       <CommandGroup heading={`tags for "${title}"`} variant="title">
         {choices.map((name) => (
@@ -400,35 +386,23 @@ export function LinksToView({ onOpen, path, query, title }: LinksToViewProps) {
 
   return (
     <>
-      {links.isPending ? (
-        <output className="text-muted-foreground block p-4 text-sm">
-          loading links…
-        </output>
-      ) : null}
+      {links.isPending ? <CommandLoading>loading links…</CommandLoading> : null}
       {/* Rows already loaded stay through a failed refresh, which the query
           cache reports on its own. */}
       {links.isLoadingError ? (
-        <output className="block p-4 text-sm">
-          <span className="block">could not load links</span>
-          <span className="block">{reasonOf(links.error)}</span>
-          <Button
-            onClick={() => {
-              void retry();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </output>
+        <CommandFailure
+          reason={reasonOf(links.error)}
+          retry={() => {
+            void retry();
+          }}
+          title="could not load links"
+        />
       ) : null}
-      {none ? (
-        <p className="text-muted-foreground p-4 text-sm">no notes link here</p>
-      ) : null}
+      {none ? <CommandEmpty>no notes link here</CommandEmpty> : null}
       {links.data !== undefined &&
       !none &&
       inbound.length + mentions.length === 0 ? (
-        <p className="text-muted-foreground p-4 text-sm">no links match</p>
+        <CommandEmpty>no matching links</CommandEmpty>
       ) : null}
       {inbound.length === 0 ? null : (
         <CommandGroup heading={`links to "${title}"`} variant="title">

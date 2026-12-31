@@ -1291,7 +1291,7 @@ describe("note browser", () => {
       await user.client.invalidateQueries({ queryKey: noteQueries.index });
     });
 
-    expect(await browser.findByText("nothing pinned")).toBeInTheDocument();
+    expect(await browser.findByText("no pinned notes yet")).toBeInTheDocument();
   });
 
   it("should open the browser on a mode from its shortcut", async () => {
@@ -1554,7 +1554,7 @@ describe("note browser", () => {
     await act(async () => {
       await user.client.invalidateQueries({ queryKey: noteQueries.index });
     });
-    await within(browser).findByText("nothing pinned");
+    await within(browser).findByText("no pinned notes yet");
 
     await waitFor(() => {
       expect(browser.contains(document.activeElement)).toBeTruthy();

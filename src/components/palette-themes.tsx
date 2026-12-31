@@ -18,14 +18,16 @@ export function PaletteThemes({
   onPick: (theme: Theme) => void;
   query: string;
 }) {
+  const matching = themes.filter(({ label, name }) =>
+    [label, name].some((text) => text.includes(query.trim().toLowerCase()))
+  );
+
   return (
     <>
       <CommandEmpty>no matching themes</CommandEmpty>
-      <CommandGroup heading="theme">
-        {themes.flatMap(({ label, name }) =>
-          [label, name].some((text) =>
-            text.includes(query.trim().toLowerCase())
-          ) ? (
+      {matching.length === 0 ? null : (
+        <CommandGroup heading="theme">
+          {matching.map(({ label, name }) => (
             <CommandItem
               aria-checked={name === current}
               data-checked={name === current}
@@ -38,11 +40,9 @@ export function PaletteThemes({
               <PaletteIcon />
               {label}
             </CommandItem>
-          ) : (
-            []
-          )
-        )}
-      </CommandGroup>
+          ))}
+        </CommandGroup>
+      )}
     </>
   );
 }

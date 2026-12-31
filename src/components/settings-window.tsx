@@ -650,7 +650,7 @@ function ShortcutRows({
       {shown.length === 0 ? (
         <Empty>
           <EmptyHeader>
-            <EmptyTitle>no shortcut matches</EmptyTitle>
+            <EmptyTitle>no matching shortcuts</EmptyTitle>
           </EmptyHeader>
         </Empty>
       ) : (

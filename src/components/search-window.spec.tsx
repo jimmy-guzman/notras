@@ -183,7 +183,10 @@ describe("floating note search", () => {
     const user = userEvent.setup();
     await user.keyboard("itinerary");
     await screen.findByText("could not search notes");
-    await user.click(screen.getByRole("button", { name: "retry" }));
+    act(() => {
+      screen.getByRole("button", { name: "retry" }).focus();
+    });
+    await user.keyboard("{Enter}");
 
     const request = {
       search: { filters: [], incomplete: false, query: "itinerary" },
@@ -194,6 +197,9 @@ describe("floating note search", () => {
     });
 
     expect(await screen.findByText("nothing found")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "search notes" })
+    ).toHaveFocus();
   });
 
   it("should wait for the new library before making its results selectable", async () => {
@@ -503,6 +509,11 @@ describe("floating note search", () => {
       return unhandled;
     });
     const retry = await screen.findByRole("button", { name: "retry" });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "could not load notes folder"
+    );
+
     const user = userEvent.setup();
     await user.tab();
 
@@ -513,6 +524,44 @@ describe("floating note search", () => {
     expect(
       await screen.findByRole("combobox", { name: "search notes" })
     ).toHaveFocus();
+  });
+
+  it("should dismiss with escape while a retried folder load is running", async () => {
+    const second = Promise.withResolvers<string>();
+    let dismissed = false;
+    let requests = 0;
+    mount((command): IpcReply => {
+      if (command === "get_notes_dir") {
+        requests += 1;
+
+        if (requests === 1) {
+          throw Object.assign(new Error("The folder is unavailable"), {
+            kind: "failed",
+          });
+        }
+
+        return second.promise;
+      }
+
+      if (command === "dismiss_search") {
+        dismissed = true;
+
+        return null;
+      }
+
+      return unhandled;
+    });
+    await screen.findByRole("button", { name: "retry" });
+
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+    await user.keyboard("{Escape}");
+
+    expect(dismissed).toBeTruthy();
   });
 
   it("should show progress while a search takes longer than the loading delay", async () => {

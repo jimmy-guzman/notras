@@ -912,6 +912,35 @@ describe("recent commands", () => {
     ).toStrictEqual(["rosé pine"]);
   });
 
+  it("should drop the theme heading when no theme matches", async () => {
+    const palette = mount("actions", []);
+
+    await palette.user.click(screen.getByRole("option", { name: "theme…" }));
+    await palette.user.type(
+      screen.getByPlaceholderText("find a theme…"),
+      "zzz"
+    );
+
+    expect(screen.getByText("no matching themes")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "theme" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("should drop the filter heading when no filter matches", async () => {
+    const palette = mount("find", []);
+
+    await palette.user.click(
+      screen.getByRole("button", { name: "add filter" })
+    );
+    await palette.user.type(palette.input, "zzz");
+
+    expect(screen.getByText("no matching filters")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "search by" })
+    ).not.toBeInTheDocument();
+  });
+
   it("should move the cursor to the saved theme when it arrives after the list opens", async () => {
     const read = Promise.withResolvers<string>();
     mockIPC(async (command) => {
@@ -1820,7 +1849,7 @@ describe("command palette", () => {
     );
 
     expect(
-      await screen.findByText("could not search notes")
+      await screen.findByText("could not load recent notes")
     ).toBeInTheDocument();
     expect(screen.getByText("index unavailable")).toBeInTheDocument();
     expect(
@@ -2290,6 +2319,54 @@ describe("links to this note", () => {
     );
   });
 
+  it("should say when no link matches the search", async () => {
+    openNote("atlas.md");
+    const tab = getTabState().activeId;
+    registerTabSnapshot(
+      tab,
+      createStore<TabSnapshot>(() => ({
+        pinned: false,
+        reason: undefined,
+        sourceMode: false,
+        status: "saved",
+        tags: [],
+        title: "Atlas",
+      }))
+    );
+    onTestFinished(() => {
+      closeTab(tab);
+    });
+
+    const palette = mount("actions", []);
+    palette.client.setQueryData(noteQueries.related("atlas.md").queryKey, {
+      inbound: [
+        {
+          lines: [{ at: 4, context: "see Atlas", line: 1 }],
+          note: {
+            createdAt: new Date(0),
+            folder: "",
+            path: "bee.md",
+            pinned: false,
+            snippet: null,
+            tags: [],
+            title: "Bee",
+            updatedAt: new Date(0),
+          },
+        },
+      ],
+      mentions: [],
+      outbound: [],
+    });
+
+    await palette.user.click(
+      screen.getByRole("option", { name: "show links to this note…" })
+    );
+    await palette.user.keyboard("zzz");
+
+    expect(await screen.findByText("no matching links")).toBeInTheDocument();
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
   it("should say no notes link here for a note the index does not hold", async () => {
     openNote("atlas.md");
     const tab = getTabState().activeId;
@@ -2385,14 +2462,20 @@ describe("links to this note", () => {
       screen.getByRole("option", { name: "show links to this note…" })
     );
 
-    expect(await screen.findByText("could not load links")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "could not load links"
+    );
     expect(screen.getByText("the disk is busy")).toBeInTheDocument();
 
-    await palette.user.click(screen.getByRole("button", { name: "retry" }));
+    act(() => {
+      screen.getByRole("button", { name: "retry" }).focus();
+    });
+    await palette.user.keyboard("{Enter}");
 
     expect(
       await screen.findByRole("option", { name: /Bee/u })
     ).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toHaveFocus();
     expect(screen.queryByText("could not load links")).not.toBeInTheDocument();
   });
 

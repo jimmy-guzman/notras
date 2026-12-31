@@ -132,13 +132,11 @@ describe("home", () => {
     rememberNote("/notes", "a.md");
     const user = mountHome([note("a.md", "A")], "ready", 1);
 
-    const title = await screen.findByText("could not load recent notes");
-    const failure = title.closest("[data-slot=empty]");
+    const failure = await screen.findByRole("alert");
 
-    if (failure === null || !(failure instanceof HTMLElement)) {
-      throw new Error("the failure did not render as an empty state");
-    }
-
+    expect(
+      within(failure).getByText("could not load recent notes")
+    ).toBeInTheDocument();
     expect(within(failure).getByText("the disk is busy")).toBeInTheDocument();
 
     await user.click(within(failure).getByRole("button", { name: "retry" }));

@@ -83,6 +83,20 @@ describe(Mark, () => {
     expect(lines).toHaveAttribute("stroke-width", tier("stroke"));
   });
 
+  it("should cross the eyes out where the icon has them when crossed", () => {
+    const { container } = render(<Mark expression="crossed" size={32} />);
+
+    expect(container.querySelector("circle")).toBeNull();
+
+    const [eyes, lines] = container.querySelectorAll("path[stroke]");
+
+    expect(eyes).toHaveAttribute(
+      "d",
+      "M35 25L49 39M49 25L35 39M87 25L101 39M101 25L87 39"
+    );
+    expect(lines).toHaveAttribute("stroke-width", tier("stroke"));
+  });
+
   it("should blink only when asked", () => {
     const still = render(<Mark size={32} />);
 

@@ -7,6 +7,8 @@ import { cn } from "cn";
 import { useDeferredValue, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { EmptyHint } from "@/components/empty-hint";
+import { Kbd } from "@/components/ui/kbd";
 import { parseNote } from "@/core/frontmatter";
 import { titleSource } from "@/core/notes";
 
@@ -214,9 +216,9 @@ export function SourceOutline({ editor, host }: SourceOutlineProps) {
   return createPortal(
     <nav aria-label="outline">
       {headings.length === 0 ? (
-        <p className="text-muted-foreground px-2 py-1 text-sm">
-          no headings in this note
-        </p>
+        <EmptyHint title="no headings">
+          Start a line with <Kbd>##</Kbd> and it shows here.
+        </EmptyHint>
       ) : (
         <ul className="ps-2">
           {headings.map((heading, index) => (

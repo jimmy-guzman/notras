@@ -107,12 +107,37 @@ function CommandList({
 
 function CommandEmpty({
   className,
+  variant = "line",
   ...props
-}: React.ComponentProps<typeof CommandPrimitive.Empty>) {
+}: React.ComponentProps<typeof CommandPrimitive.Empty> & {
+  /** A `line` is one muted sentence where the rows would start; a `notice` centers a larger empty state. */
+  variant?: "line" | "notice";
+}) {
   return (
     <CommandPrimitive.Empty
       data-slot="command-empty"
-      className={cn("py-6 text-center text-sm", className)}
+      data-variant={variant}
+      className={cn(
+        "data-[variant=line]:text-muted-foreground text-sm data-[variant=line]:px-3 data-[variant=line]:py-4 data-[variant=notice]:py-6 data-[variant=notice]:text-center",
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
+/** Held back for a moment, so a read that lands quickly never flashes the line. */
+function CommandLoading({
+  className,
+  ...props
+}: React.ComponentProps<"output">) {
+  return (
+    <output
+      data-slot="command-loading"
+      className={cn(
+        "text-muted-foreground animate-in fade-in fill-mode-backwards block px-3 py-4 text-sm delay-300",
+        className
+      )}
       {...props}
     />
   );
@@ -197,5 +222,6 @@ export {
   CommandInput,
   CommandItem,
   CommandList,
+  CommandLoading,
   CommandShortcut,
 };

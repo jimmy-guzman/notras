@@ -168,7 +168,7 @@ export function CodeSession({ active, tab }: CodeSessionProps) {
         <div className="animate-in fade-in fill-mode-backwards flex flex-1 flex-col delay-300">
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>reading this file</EmptyTitle>
+              <EmptyTitle>loading this file…</EmptyTitle>
             </EmptyHeader>
           </Empty>
         </div>

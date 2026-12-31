@@ -2,16 +2,10 @@ import { useHotkeys } from "@tanstack/react-hotkeys";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 
 import { Chord, ShortcutChord } from "@/components/chord";
+import { FailureNotice } from "@/components/failure-notice";
 import { Mark } from "@/components/mark";
 import { NoteLabel } from "@/components/notes/note-label";
 import { Button } from "@/components/ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
 import { indexStatusQuery } from "@/data/index-status";
 import { noteQueries, notesDirQuery } from "@/data/queries";
 import { recentNotes, useVisits } from "@/lib/recent-notes";
@@ -47,7 +41,7 @@ function RecentNotes({ notesDir }: { notesDir: string }) {
 
   if (library.isPending) {
     return status.data?.state === "scanning" ? (
-      <output className="text-muted-foreground block px-2 text-xs">
+      <output className="text-muted-foreground block px-2 text-sm">
         indexing notes…
       </output>
     ) : null;
@@ -55,23 +49,16 @@ function RecentNotes({ notesDir }: { notesDir: string }) {
 
   if (library.isLoadingError) {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>could not load recent notes</EmptyTitle>
-          <EmptyDescription>{reasonOf(library.error)}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button
-            onClick={() => {
-              void library.refetch();
-            }}
-            size="sm"
-            variant="outline"
-          >
-            retry
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <div className="px-2">
+        <FailureNotice
+          reason={reasonOf(library.error)}
+          retry={() => {
+            void library.refetch();
+          }}
+          title="could not load recent notes"
+          variant="inline"
+        />
+      </div>
     );
   }
 

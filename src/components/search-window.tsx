@@ -6,8 +6,12 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import { Command, CommandInput, CommandList } from "@/components/ui/command";
+import {
+  Command,
+  CommandInput,
+  CommandList,
+  CommandLoading,
+} from "@/components/ui/command";
 import { toast } from "@/components/ui/toast";
 import type { NoteMeta } from "@/core/notes";
 import { applyIndexStatus } from "@/data/index-status";
@@ -18,6 +22,7 @@ import { createQueryClient } from "@/lib/query-client";
 import { reasonOf } from "@/lib/ui/failure";
 import { commands, events } from "@/server/adapters/bindings";
 
+import { CommandFailure } from "./command-failure";
 import { PaletteSearch } from "./palette-search";
 
 async function dismissSearch() {
@@ -291,28 +296,16 @@ export function SearchWindow() {
       shouldFilter={false}
     >
       {failure ? (
-        <div className="p-4">
-          <p>{failure.title}</p>
-          <p>{reasonOf(failure.error)}</p>
-          <Button
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.stopPropagation();
-              }
-            }}
-            onClick={() => {
-              void failure.retry();
-            }}
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </div>
+        <CommandFailure
+          reason={reasonOf(failure.error)}
+          retry={() => {
+            void failure.retry();
+          }}
+          title={failure.title}
+        />
       ) : null}
       {directory.isPending && failure === undefined ? (
-        <output className="text-muted-foreground block p-4 text-sm">
-          loading notes folder…
-        </output>
+        <CommandLoading>loading notes folder…</CommandLoading>
       ) : null}
       {directory.isSuccess ? (
         <SearchPicker

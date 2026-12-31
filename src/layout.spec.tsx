@@ -142,12 +142,12 @@ describe("layout", () => {
 
     await screen.findByText("could not load the workspace");
     screen.getByText("classify failed");
-    await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(screen.getByRole("button", { name: "retry" }));
     await screen.findByText("could not load the workspace");
 
     expect(classifications).toBe(2);
 
-    await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(screen.getByRole("button", { name: "retry" }));
     await screen.findByRole("tab", { name: "Chosen" });
 
     expect(getTabState().tabs.map((tab) => tab.path)).toStrictEqual([
