@@ -435,6 +435,9 @@ fn inline_title(inlines: &[Spanned<Inline>], source: &str) -> String {
             Inline::Text { literal } if !source[span(inline)].contains('\n') => {
                 Cow::Owned(literal.replace('\n', " "))
             }
+            Inline::Code { literal } if source[span(inline)].contains('\n') => {
+                Cow::Owned(with_line_breaks(literal, &source[span(inline)]))
+            }
             Inline::Code { literal } | Inline::Text { literal } => Cow::Borrowed(literal.as_str()),
             Inline::WikiLink { embed: true, .. } => Cow::Borrowed(""),
             Inline::WikiLink {
