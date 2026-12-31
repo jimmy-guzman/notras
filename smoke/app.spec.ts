@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   appendFile,
   chmod,
@@ -852,6 +852,42 @@ describe("native smoke", () => {
 
       throw error;
     } finally {
+      await cleanupWdioSession(session);
+    }
+  });
+
+  it("should refuse a second launch that names a file whose name is not Unicode", async () => {
+    const { artifacts, binary, note } = inject("smoke");
+    const session = await launchApp(binary, artifacts);
+    const output: string[] = [];
+    let refused: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+
+      // Node passes arguments as text, so a shell writes the byte.
+      refused = spawn(
+        "sh",
+        ["-c", String.raw`exec "$0" "$(printf 'bad\377.md')"`, binary],
+        { cwd: path.dirname(note) }
+      );
+      refused.stdout?.on("data", (chunk) => {
+        output.push(String(chunk));
+      });
+
+      // A launch handed to the running app ends before it logs anything.
+      await expect
+        .poll(() => output.join(""), { timeout: 15_000 })
+        .toContain("The path is not valid Unicode");
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Second launch with a name that is not Unicode: ${String(error)}\n${output.join("")}`
+      );
+
+      throw error;
+    } finally {
+      refused?.kill();
       await cleanupWdioSession(session);
     }
   });

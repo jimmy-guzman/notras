@@ -1,8 +1,5 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
-
-use notras_core::{path_text, CommandError};
 
 use crate::library::{LibraryGuard, LibraryOwner};
 use crate::watcher::NotesWatcher;
@@ -21,27 +18,19 @@ pub struct AppState {
 /// Managed apart from `AppState`, since a second launch can hand one over
 /// before the library is open.
 #[derive(Default)]
-pub struct PendingOpens(Mutex<Vec<PathBuf>>);
+pub struct PendingOpens(Mutex<Vec<String>>);
 
 /// Access panics if a prior operation poisoned the queue.
 impl PendingOpens {
-    pub fn add(&self, paths: Vec<PathBuf>) {
+    pub fn add(&self, paths: Vec<String>) {
         self.lock().extend(paths);
     }
 
-    /// The queued paths as the text the window holds. Refused when one is not
-    /// valid Unicode: those are dropped and the rest stay for the next take.
-    pub fn take(&self) -> Result<Vec<String>, CommandError> {
-        let mut queued = self.lock();
-        let taken: Result<Vec<_>, _> = queued
-            .iter()
-            .map(|path| path_text(path).map(str::to_owned))
-            .collect();
-        queued.retain(|path| taken.is_err() && path.to_str().is_some());
-        taken
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.lock())
     }
 
-    fn lock(&self) -> MutexGuard<'_, Vec<PathBuf>> {
+    fn lock(&self) -> MutexGuard<'_, Vec<String>> {
         self.0.lock().expect("pending opens were poisoned")
     }
 }
@@ -323,23 +312,5 @@ mod tests {
         }))
         .is_err());
         assert!(catch_unwind(AssertUnwindSafe(|| opens.take())).is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn should_refuse_a_path_that_is_not_unicode_and_keep_the_rest() {
-        use std::os::unix::ffi::OsStrExt as _;
-
-        let opens = PendingOpens::default();
-        opens.add(vec![
-            "/notes/tea.md".into(),
-            std::ffi::OsStr::from_bytes(b"/notes/bad\xff.md").into(),
-        ]);
-
-        let refusal = opens.take().unwrap_err();
-
-        assert_eq!(refusal.message, "The path is not valid Unicode");
-        assert_eq!(opens.take().unwrap(), ["/notes/tea.md"]);
-        assert_eq!(opens.take().unwrap(), Vec::<String>::new());
     }
 }

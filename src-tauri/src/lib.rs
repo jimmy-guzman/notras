@@ -34,7 +34,7 @@ use crate::library::LibraryOwner;
 use crate::settings::Settings;
 use crate::state::{AppState, Ending, PendingOpens, QuitHandshake};
 use crate::windows::Theme;
-use notras_core::Library;
+use notras_core::{path_text, Library};
 use tauri_specta::Event;
 
 /// `--background` from each theme in `src/themes/`, restated because the window
@@ -201,13 +201,21 @@ pub(crate) fn show_main<R: Runtime>(app: &AppHandle<R>) {
 
 /// The files a launch's `arguments` name, as full paths. A relative one is read
 /// from `folder`, where that launch ran, and left out when that is not known.
-fn paths_in(arguments: impl IntoIterator<Item = OsString>, folder: &Path) -> Vec<PathBuf> {
+/// Refused when a path is not valid Unicode, which the window cannot hold.
+fn paths_in(
+    arguments: impl IntoIterator<Item = OsString>,
+    folder: &Path,
+) -> Result<Vec<String>, String> {
     arguments
         .into_iter()
         .skip(1)
         .filter(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
         .map(|argument| folder.join(argument))
         .filter(|path| path.is_absolute())
+        .map(|path| match path_text(&path) {
+            Ok(text) => Ok(text.to_owned()),
+            Err(refusal) => Err(format!("{}: {}", refusal.message, path.display())),
+        })
         .collect()
 }
 
@@ -217,13 +225,15 @@ fn queue_launch<R: Runtime>(
     app: &AppHandle<R>,
     arguments: impl IntoIterator<Item = OsString>,
     folder: std::io::Result<PathBuf>,
-) {
+) -> Result<(), String> {
     let folder = folder.unwrap_or_else(|error| {
         log::error!("could not read the launch folder: {error}");
         PathBuf::new()
     });
     app.state::<PendingOpens>()
-        .add(paths_in(arguments, &folder));
+        .add(paths_in(arguments, &folder)?);
+
+    Ok(())
 }
 
 /// The arguments an AppImage has to start over with, so that each file they
@@ -284,7 +294,7 @@ fn without_arguments(mut env: Env) -> Env {
 }
 
 /// Show the main window, and queue `paths` for it to open once each.
-fn open_in_main<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
+fn open_in_main<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) {
     show_main(app);
     if paths.is_empty() {
         return;
@@ -519,7 +529,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     writing_tools::suppress_affordance_check();
 
-    queue_launch(app.handle(), std::env::args_os(), std::env::current_dir());
+    queue_launch(app.handle(), std::env::args_os(), std::env::current_dir())?;
 
     let settings = Settings::load(app.path().app_data_dir()?.join("settings.json"))?;
     let theme = settings.theme()?;
@@ -678,6 +688,12 @@ pub fn run() {
         eprintln!("could not restart with full paths: {error}");
     }
 
+    let refused = paths_in(
+        std::env::args_os(),
+        &std::env::current_dir().unwrap_or_default(),
+    )
+    .is_err();
+
     // Tauri keeps an `Env` the app manages over its own.
     let mut builder = tauri::Builder::default()
         .manage(PendingOpens::default())
@@ -685,23 +701,25 @@ pub fn run() {
 
     // Ahead of every other plugin, so a second launch ends before it sets
     // anything up. `tauri dev` shares the installed app's identifier and would
-    // hand itself to that app.
+    // hand itself to that app. A refused launch hands nothing over, since the
+    // plugin replaces what is not valid Unicode before the running app sees
+    // it. It goes on to fail in `init`, which shows why.
     #[cfg(desktop)]
     {
-        if !tauri::is_dev() {
+        if !tauri::is_dev() && !refused {
             builder = builder.plugin(tauri_plugin_single_instance::init(
                 |app, arguments, folder| {
                     // The plugin sends an empty folder for one it cannot read.
                     if folder.is_empty() {
                         log::error!("could not read the folder of a second launch");
                     }
-                    open_in_main(
-                        app,
-                        paths_in(
-                            arguments.into_iter().map(OsString::from),
-                            Path::new(&folder),
-                        ),
-                    );
+                    match paths_in(
+                        arguments.into_iter().map(OsString::from),
+                        Path::new(&folder),
+                    ) {
+                        Ok(paths) => open_in_main(app, paths),
+                        Err(refusal) => log::error!("could not open a second launch: {refusal}"),
+                    }
                 },
             ));
         }
@@ -827,6 +845,7 @@ pub fn run() {
                 app,
                 urls.into_iter()
                     .filter_map(|url| url.to_file_path().ok())
+                    .map(|path| path.to_string_lossy().to_string())
                     .collect(),
             ),
             RunEvent::Exit => app.state::<AppState>().library.shutdown(),
@@ -850,12 +869,12 @@ mod tests {
         let arguments = ["notras-app", "cup.md", "--flag", "-x", full].map(OsString::from);
 
         assert_eq!(
-            paths_in(arguments, folder),
-            [folder.join("cup.md"), PathBuf::from(full)]
+            paths_in(arguments, folder).unwrap(),
+            [folder.join("cup.md").to_str().unwrap(), full]
         );
         assert_eq!(
-            paths_in(["notras-app".into()], folder),
-            Vec::<PathBuf>::new()
+            paths_in(["notras-app".into()], folder).unwrap(),
+            Vec::<String>::new()
         );
     }
 
@@ -871,8 +890,9 @@ mod tests {
             paths_in(
                 ["notras-app", "cup.md", full].map(OsString::from),
                 Path::new("")
-            ),
-            [PathBuf::from(full)]
+            )
+            .unwrap(),
+            [full]
         );
     }
 
@@ -901,7 +921,7 @@ mod tests {
 
         open_in_main(app.handle(), vec![]);
         assert!(signals.try_recv().is_err());
-        open_in_main(app.handle(), vec![note]);
+        open_in_main(app.handle(), vec![note.to_string_lossy().into_owned()]);
 
         signals.recv_timeout(Duration::from_secs(5)).unwrap();
         let take = || {
@@ -926,10 +946,7 @@ mod tests {
 
         open_in_main(app.handle(), vec!["/notes/tea.md".into()]);
 
-        assert_eq!(
-            app.state::<PendingOpens>().take().unwrap(),
-            ["/notes/tea.md"]
-        );
+        assert_eq!(app.state::<PendingOpens>().take(), ["/notes/tea.md"]);
     }
 
     #[test]
@@ -945,61 +962,48 @@ mod tests {
             app.handle(),
             ["notras-app", "tea.md"].map(OsString::from),
             Ok(folder.path().to_owned()),
-        );
-        assert_eq!(app.state::<PendingOpens>().take().unwrap(), [note.as_str()]);
+        )
+        .unwrap();
+        assert_eq!(app.state::<PendingOpens>().take(), [note.as_str()]);
 
         queue_launch(
             app.handle(),
             ["notras-app", "cup.md", &note].map(OsString::from),
             Err(std::io::ErrorKind::NotFound.into()),
-        );
-        assert_eq!(app.state::<PendingOpens>().take().unwrap(), [note]);
+        )
+        .unwrap();
+        assert_eq!(app.state::<PendingOpens>().take(), [note]);
     }
 
     #[cfg(unix)]
     #[test]
-    fn should_refuse_a_launch_file_whose_name_is_not_unicode_and_open_the_rest() {
-        use notras_core::{OpenKind, PendingOpen};
+    fn should_refuse_a_launch_that_names_a_path_that_is_not_unicode() {
         use std::os::unix::ffi::OsStrExt as _;
-        use tauri::Listener;
 
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::write(directory.path().join("one.md"), "# One").unwrap();
+        let bad = std::ffi::OsStr::from_bytes(b"bad\xff.md");
         let app = tauri::test::mock_builder()
-            .manage(AppState {
-                library: LibraryOwner::new(
-                    Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
-                    |_| {},
-                ),
-                watcher: Mutex::new(None),
-                quit: QuitHandshake::default(),
-            })
             .manage(PendingOpens::default())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        let (sender, signals) = std::sync::mpsc::channel();
-        app.listen("open-file", move |_| sender.send(()).unwrap());
-        let take =
-            || tauri::async_runtime::block_on(notes::pending_open_files(app.handle().clone()));
 
-        queue_launch(
+        let refusal = queue_launch(
             app.handle(),
-            [
-                "notras-app".into(),
-                std::ffi::OsStr::from_bytes(b"bad\xff.md").into(),
-                "one.md".into(),
-            ],
-            Ok(directory.path().to_owned()),
+            ["notras-app".into(), "/notes/tea.md".into(), bad.into()],
+            Ok("/work".into()),
         );
 
-        assert_eq!(take().unwrap_err().message, "The path is not valid Unicode");
-        signals.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(
-            take().unwrap(),
-            vec![PendingOpen {
-                kind: OpenKind::Note,
-                path: "one.md".into()
-            }]
+            refusal.unwrap_err(),
+            "The path is not valid Unicode: /work/bad\u{fffd}.md"
+        );
+        assert_eq!(app.state::<PendingOpens>().take(), Vec::<String>::new());
+        assert_eq!(
+            paths_in(
+                ["notras-app".into(), "tea.md".into()],
+                Path::new(std::ffi::OsStr::from_bytes(b"/wor\xffk"))
+            )
+            .unwrap_err(),
+            "The path is not valid Unicode: /wor\u{fffd}k/tea.md"
         );
     }
 

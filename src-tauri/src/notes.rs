@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
 use tauri_specta::Event;
 
@@ -600,12 +600,7 @@ pub async fn pending_open_files<R: Runtime>(
 ) -> Result<Vec<PendingOpen>, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let paths = app.state::<PendingOpens>().take().inspect_err(|_| {
-            // The files the refusal left queued need a second take.
-            if let Err(error) = app.emit("open-file", ()) {
-                log::error!("could not emit open-file: {error}");
-            }
-        })?;
+        let paths = app.state::<PendingOpens>().take();
         let library = state.library();
         Ok(library.classify_opens(paths))
     })
