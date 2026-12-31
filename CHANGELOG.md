@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.13.0](https://github.com/jimmy-guzman/notras/compare/v0.12.13...v0.13.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** 💥 the app's program is now notras-app. If notras opens at login, turn that off and on again in settings. On Linux, updating a .deb or .rpm install closes the app once without reopening it, so open it again from its icon
+* **ui:** 💥 graph view and ⌘⌥G are gone, and links to notes that do not exist no longer show in the app
+
+### Features
+
+* **cli:** ✨ open a note from the terminal & file manager ([#682](https://github.com/jimmy-guzman/notras/issues/682)) ([98a7641](https://github.com/jimmy-guzman/notras/commit/98a7641de47c9cce319088c8fc398ec7f2176b19))
+* **cli:** ✨ search your notes from the terminal ([534c230](https://github.com/jimmy-guzman/notras/commit/534c230630775913452655bd2201c792c58ddce1))
+* **tabs:** ✨ group the tab list by folder ([#664](https://github.com/jimmy-guzman/notras/issues/664)) ([0151f70](https://github.com/jimmy-guzman/notras/commit/0151f70d1780aeb6e2be3d472f1283fa73b64045))
+* **ui:** ✨ drop graph view ([8bd9963](https://github.com/jimmy-guzman/notras/commit/8bd99639d5edbfc6849866722f4a538a9013376d))
+* **ui:** ✨ open linked notes at the line ([#653](https://github.com/jimmy-guzman/notras/issues/653)) ([189cdd6](https://github.com/jimmy-guzman/notras/commit/189cdd61206fe4741c2582219516e9d3c89a1094))
+
+
+### Bug Fixes
+
+* **core:** 🐛 copy & reveal paths windows can open ([#664](https://github.com/jimmy-guzman/notras/issues/664)) ([0151f70](https://github.com/jimmy-guzman/notras/commit/0151f70d1780aeb6e2be3d472f1283fa73b64045))
+* **editor:** 🐛 keep blank lines typed with shift+enter ([#648](https://github.com/jimmy-guzman/notras/issues/648)) ([cd3c71d](https://github.com/jimmy-guzman/notras/commit/cd3c71d4e37b521df19b744202310f553fbb9914))
+* **editor:** 🐛 keep headings, lists, marks & cells on reopen ([#666](https://github.com/jimmy-guzman/notras/issues/666)) ([a7bd42e](https://github.com/jimmy-guzman/notras/commit/a7bd42e82a87cec77d2c188b49796873118c6037))
+* **editor:** 🐛 keep indented code fences & bump deps ([#643](https://github.com/jimmy-guzman/notras/issues/643)) ([94e0cff](https://github.com/jimmy-guzman/notras/commit/94e0cff8ffe6eb794c08a3249dae856bd85152bb))
+* **editor:** 🐛 keep inline code, list numbers & headings on save ([#663](https://github.com/jimmy-guzman/notras/issues/663)) ([42d3788](https://github.com/jimmy-guzman/notras/commit/42d378868e83f4df2b31ee23286f9d28483036c5))
+* **editor:** 🐛 keep the lines of inline code on save ([#677](https://github.com/jimmy-guzman/notras/issues/677)) ([b2fb40a](https://github.com/jimmy-guzman/notras/commit/b2fb40a33790bf6da4b259f4464224ae411428b3))
+* **editor:** 🐛 leave a note unsaved when it is only opened ([#680](https://github.com/jimmy-guzman/notras/issues/680)) ([f11b248](https://github.com/jimmy-guzman/notras/commit/f11b24871e2eb08b7228b99a5244baa6d67809e9))
+* **editor:** 🐛 read notes alike in the editor ([#669](https://github.com/jimmy-guzman/notras/issues/669)) ([622c47d](https://github.com/jimmy-guzman/notras/commit/622c47d2bcbd55229caee472f9fabfef37547d01))
+* **editor:** 🐛 run one action on ⌘E and ⌘⌥1 to ⌘⌥4 in a note ([#649](https://github.com/jimmy-guzman/notras/issues/649)) ([3c57c4f](https://github.com/jimmy-guzman/notras/commit/3c57c4fd722fc88bade7545ec28368b62978a0d5))
+* **notes:** 🐛 count a note's filename or path as a mention ([#683](https://github.com/jimmy-guzman/notras/issues/683)) ([ecae23b](https://github.com/jimmy-guzman/notras/commit/ecae23ba9e96f480b48f201a01d450be87ea57d1))
+* **notes:** 🐛 end a code span title at the first line ([#671](https://github.com/jimmy-guzman/notras/issues/671)) ([c62e2d7](https://github.com/jimmy-guzman/notras/commit/c62e2d77bfc61e9dd8cfac8045bc578249f5296b))
+* **ui:** 🐛 make loading, empty & failure states match ([#681](https://github.com/jimmy-guzman/notras/issues/681)) ([40ee3e0](https://github.com/jimmy-guzman/notras/commit/40ee3e0bda1b3b3f08ca010fb7d3e06fc35b4cbc))
+* **ui:** 🐛 make toasts take up less room ([#673](https://github.com/jimmy-guzman/notras/issues/673)) ([a70c57a](https://github.com/jimmy-guzman/notras/commit/a70c57a0eb67ba7621a9fae99afbe806fa6c8d8a))
+* **ui:** 🐛 stop offering to create a note from search syntax ([#678](https://github.com/jimmy-guzman/notras/issues/678)) ([aba7c76](https://github.com/jimmy-guzman/notras/commit/aba7c769c5ef021449e6e22b92a7d46cc0075f56))
+* **ui:** 🐛 thin the focus outline ([#672](https://github.com/jimmy-guzman/notras/issues/672)) ([94abc53](https://github.com/jimmy-guzman/notras/commit/94abc53922331f7404d645ae1c4e584d8d430b05))
+
+
+### Refactoring
+
+* **notes:** 🔄 give library paths one owner ([#679](https://github.com/jimmy-guzman/notras/issues/679)) ([a01d045](https://github.com/jimmy-guzman/notras/commit/a01d0453269da5b871c5aff840bdde10ee888888))
+
 ## [0.12.13](https://github.com/jimmy-guzman/notras/compare/v0.12.12...v0.12.13) (2026-12-14)
 
 
