@@ -15,7 +15,6 @@ mod windows;
 #[cfg(target_os = "macos")]
 mod writing_tools;
 
-#[cfg(target_os = "linux")]
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -202,14 +201,13 @@ pub(crate) fn show_main<R: Runtime>(app: &AppHandle<R>) {
 
 /// The files a launch's `arguments` name, as full paths. A relative one is read
 /// from `folder`, where that launch ran, and left out when that is not known.
-fn paths_in(arguments: impl IntoIterator<Item = String>, folder: &Path) -> Vec<String> {
+fn paths_in(arguments: impl IntoIterator<Item = OsString>, folder: &Path) -> Vec<PathBuf> {
     arguments
         .into_iter()
         .skip(1)
-        .filter(|argument| !argument.starts_with('-'))
+        .filter(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
         .map(|argument| folder.join(argument))
         .filter(|path| path.is_absolute())
-        .map(|path| path.to_string_lossy().into_owned())
         .collect()
 }
 
@@ -217,7 +215,7 @@ fn paths_in(arguments: impl IntoIterator<Item = String>, folder: &Path) -> Vec<S
 /// the folder it ran in cannot be read.
 fn queue_launch<R: Runtime>(
     app: &AppHandle<R>,
-    arguments: impl IntoIterator<Item = String>,
+    arguments: impl IntoIterator<Item = OsString>,
     folder: std::io::Result<PathBuf>,
 ) {
     let folder = folder.unwrap_or_else(|error| {
@@ -286,7 +284,7 @@ fn without_arguments(mut env: Env) -> Env {
 }
 
 /// Show the main window, and queue `paths` for it to open once each.
-fn open_in_main<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) {
+fn open_in_main<R: Runtime>(app: &AppHandle<R>, paths: Vec<PathBuf>) {
     show_main(app);
     if paths.is_empty() {
         return;
@@ -521,11 +519,7 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     writing_tools::suppress_affordance_check();
 
-    queue_launch(
-        app.handle(),
-        std::env::args_os().map(|argument| argument.to_string_lossy().into_owned()),
-        std::env::current_dir(),
-    );
+    queue_launch(app.handle(), std::env::args_os(), std::env::current_dir());
 
     let settings = Settings::load(app.path().app_data_dir()?.join("settings.json"))?;
     let theme = settings.theme()?;
@@ -701,7 +695,13 @@ pub fn run() {
                     if folder.is_empty() {
                         log::error!("could not read the folder of a second launch");
                     }
-                    open_in_main(app, paths_in(arguments, Path::new(&folder)));
+                    open_in_main(
+                        app,
+                        paths_in(
+                            arguments.into_iter().map(OsString::from),
+                            Path::new(&folder),
+                        ),
+                    );
                 },
             ));
         }
@@ -827,7 +827,6 @@ pub fn run() {
                 app,
                 urls.into_iter()
                     .filter_map(|url| url.to_file_path().ok())
-                    .map(|path| path.to_string_lossy().to_string())
                     .collect(),
             ),
             RunEvent::Exit => app.state::<AppState>().library.shutdown(),
@@ -848,15 +847,15 @@ mod tests {
         } else {
             "/notes/tea.md"
         };
-        let arguments = ["notras-app", "cup.md", "--flag", "-x", full].map(String::from);
+        let arguments = ["notras-app", "cup.md", "--flag", "-x", full].map(OsString::from);
 
         assert_eq!(
             paths_in(arguments, folder),
-            vec![folder.join("cup.md").to_str().unwrap(), full]
+            [folder.join("cup.md"), PathBuf::from(full)]
         );
         assert_eq!(
-            paths_in(["notras-app".to_owned()], folder),
-            Vec::<String>::new()
+            paths_in(["notras-app".into()], folder),
+            Vec::<PathBuf>::new()
         );
     }
 
@@ -870,10 +869,10 @@ mod tests {
 
         assert_eq!(
             paths_in(
-                ["notras-app", "cup.md", full].map(String::from),
+                ["notras-app", "cup.md", full].map(OsString::from),
                 Path::new("")
             ),
-            [full]
+            [PathBuf::from(full)]
         );
     }
 
@@ -902,7 +901,7 @@ mod tests {
 
         open_in_main(app.handle(), vec![]);
         assert!(signals.try_recv().is_err());
-        open_in_main(app.handle(), vec![note.to_string_lossy().into_owned()]);
+        open_in_main(app.handle(), vec![note]);
 
         signals.recv_timeout(Duration::from_secs(5)).unwrap();
         let take = || {
@@ -927,7 +926,10 @@ mod tests {
 
         open_in_main(app.handle(), vec!["/notes/tea.md".into()]);
 
-        assert_eq!(app.state::<PendingOpens>().take(), ["/notes/tea.md"]);
+        assert_eq!(
+            app.state::<PendingOpens>().take().unwrap(),
+            ["/notes/tea.md"]
+        );
     }
 
     #[test]
@@ -941,17 +943,64 @@ mod tests {
 
         queue_launch(
             app.handle(),
-            ["notras-app", "tea.md"].map(String::from),
+            ["notras-app", "tea.md"].map(OsString::from),
             Ok(folder.path().to_owned()),
         );
-        assert_eq!(app.state::<PendingOpens>().take(), [note.as_str()]);
+        assert_eq!(app.state::<PendingOpens>().take().unwrap(), [note.as_str()]);
 
         queue_launch(
             app.handle(),
-            ["notras-app".to_owned(), "cup.md".to_owned(), note.clone()],
+            ["notras-app", "cup.md", &note].map(OsString::from),
             Err(std::io::ErrorKind::NotFound.into()),
         );
-        assert_eq!(app.state::<PendingOpens>().take(), [note]);
+        assert_eq!(app.state::<PendingOpens>().take().unwrap(), [note]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_refuse_a_launch_file_whose_name_is_not_unicode_and_open_the_rest() {
+        use notras_core::{OpenKind, PendingOpen};
+        use std::os::unix::ffi::OsStrExt as _;
+        use tauri::Listener;
+
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("one.md"), "# One").unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(AppState {
+                library: LibraryOwner::new(
+                    Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                quit: QuitHandshake::default(),
+            })
+            .manage(PendingOpens::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let (sender, signals) = std::sync::mpsc::channel();
+        app.listen("open-file", move |_| sender.send(()).unwrap());
+        let take =
+            || tauri::async_runtime::block_on(notes::pending_open_files(app.handle().clone()));
+
+        queue_launch(
+            app.handle(),
+            [
+                "notras-app".into(),
+                std::ffi::OsStr::from_bytes(b"bad\xff.md").into(),
+                "one.md".into(),
+            ],
+            Ok(directory.path().to_owned()),
+        );
+
+        assert_eq!(take().unwrap_err().message, "The path is not valid Unicode");
+        signals.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(
+            take().unwrap(),
+            vec![PendingOpen {
+                kind: OpenKind::Note,
+                path: "one.md".into()
+            }]
+        );
     }
 
     #[cfg(target_os = "linux")]
