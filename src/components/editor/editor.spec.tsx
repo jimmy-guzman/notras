@@ -4582,6 +4582,17 @@ describe("editor open", () => {
 
     expect(create.mock.calls.filter(([tag]) => tag === "h1")).toHaveLength(1);
   });
+
+  it.each(["- a list", "# a lone heading", "```\ncode\n```"])(
+    "should report no change when %j opens",
+    async (initialContent) => {
+      const onChange = vi.fn<OnChange>();
+
+      await mount({ initialContent, onChange });
+
+      expect(onChange).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("code block shape", () => {
