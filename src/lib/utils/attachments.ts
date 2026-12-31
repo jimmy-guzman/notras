@@ -9,24 +9,17 @@ export function decodeAttachmentPath(src: string) {
 }
 
 /**
- * A label ends at its first unescaped bracket. marked's matcher eats every
- * `\\X` as a pair while its unescaper undoes brackets alone, so the run of
- * backslashes before one has to be even for the escape to survive the match,
- * and escaping the backslashes themselves would double them on every save.
- *
- * An odd run therefore gains one, and its alt reads one backslash long: the
- * grammar cannot hold a lone backslash before a bracket, and an image that
- * renders beats a line that does not parse.
+ * A label is read as inline Markdown, so what opens inline syntax in it is
+ * escaped. An underscore inside a word opens nothing.
  */
 export function escapeMarkdownLabel(text: string) {
   return text.replaceAll(
-    /(?<run>\\*)(?<bracket>[[\]])/gu,
-    (_match, run: string, bracket: string) =>
-      `${run.length % 2 === 0 ? run : `${run}\\`}\\${bracket}`
+    /[\\`*[\]~<]|&(?=#?\w+;)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu,
+    "\\$&"
   );
 }
 
-/** A title ends at its quote, and unlike a label it does unescape `\\`. */
+/** A title ends at its quote. */
 export function escapeMarkdownTitle(text: string) {
   return text.replaceAll(/["\\]/gu, "\\$&");
 }

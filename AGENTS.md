@@ -116,6 +116,8 @@ pnpm coverage         # 2. unit tests (pnpm test watches, so it will not exit)
 pnpm build:web        # 3. web bundle build
 ```
 
+When `crates/notras-markdown` changes, run `pnpm markdown` before this list. The frontend checks load the reader it builds.
+
 When Rust sources or gate configuration change, also run these commands from the repository root in this order:
 
 ```txt

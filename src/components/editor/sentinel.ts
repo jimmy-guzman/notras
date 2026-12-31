@@ -10,8 +10,8 @@ import { splices } from "./source-change";
  * sits where the line starts.
  *
  * U+E000 (private use area): never produced by typing. The table renderer keeps
- * it out of a column's width, and marked drops it past a table's last pipe and
- * keeps it in a link's attributes.
+ * it out of a column's width, and the Markdown reader drops it past a table's
+ * last pipe and keeps it in a link's attributes.
  */
 export const SENTINEL = "";
 

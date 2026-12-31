@@ -315,17 +315,17 @@
     "line": 0
   },
   {
-    "name": "link holding only an embed",
+    "name": "brackets around only an embed",
     "content": "[![[x]]](u)\n\nz",
     "path": "note.md",
-    "expected": "z",
-    "line": 2
+    "expected": "[](u)",
+    "line": 0
   },
   {
-    "name": "link label with an embed",
+    "name": "brackets around an embed",
     "content": "[a ![[x]] b](u)",
     "path": "note.md",
-    "expected": "a b",
+    "expected": "[a b](u)",
     "line": 0
   },
   {
@@ -493,7 +493,7 @@
     "name": "entities",
     "content": "A &amp; B &#x1F600; &copy;",
     "path": "note.md",
-    "expected": "A & B 😀 ©",
+    "expected": "A & B 😀 &copy;",
     "line": 0
   },
   {

@@ -4589,7 +4589,7 @@ describe(NoteSession, () => {
     await user.click(screen.getByRole("button", { name: "use this, mine" }));
     const result = screen.getByRole("textbox", { name: "result for place 1" });
 
-    expect(result).toHaveValue("bodyTyped ");
+    expect(result).toHaveValue("bodyTyped");
     expect(result).toHaveFocus();
 
     await user.click(
@@ -5042,7 +5042,7 @@ describe(NoteSession, () => {
     );
 
     await waitFor(() => {
-      expect(stashedOurs).toBe("# Errands\n\nbodyTyped ");
+      expect(stashedOurs).toBe("# Errands\n\nbodyTyped");
     });
     await user.click(screen.getByRole("button", { name: "review" }));
     await user.type(

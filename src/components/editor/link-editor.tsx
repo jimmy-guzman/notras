@@ -1,7 +1,7 @@
+import { isWikilinkTitle } from "@notras/markdown";
 import { CheckIcon, UnlinkIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { isWikilinkTitle } from "@/core/notes";
 import { isImeKey } from "@/lib/ui/ime-keys";
 
 import { clampToViewport } from "./clamp-to-viewport";

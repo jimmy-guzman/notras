@@ -1,4 +1,4 @@
-import type { JSONContent, MarkdownToken } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
 import { InputRule, mergeAttributes } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
 import type { Attrs } from "@tiptap/pm/model";
@@ -10,7 +10,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 
-import { CALLOUT_MARKER, CALLOUTS } from "@/core/notes";
+import { CALLOUTS } from "@/core/notes";
 
 import { hasString } from "./attrs";
 import { nodeViewIcons } from "./node-view-icons";
@@ -52,56 +52,6 @@ function typeOf(written: string | undefined) {
   const type = written?.toLowerCase();
 
   return isCallout(type) ? type : null;
-}
-
-/**
- * The alert a quote's first block opens with. The source keeps an escaped
- * bracket as text, and the parsed block catches a marker a reference
- * definition turned into a link.
- */
-function calloutIn(
-  token: MarkdownToken | undefined,
-  block: JSONContent | undefined
-) {
-  const opening = block?.content?.[0];
-
-  return token?.type === "paragraph" &&
-    opening?.type === "text" &&
-    CALLOUT_MARKER.test(opening.text ?? "")
-    ? typeOf(CALLOUT_MARKER.exec(token.raw ?? "")?.groups?.type)
-    : null;
-}
-
-/**
- * A paragraph's inline content past its marker line, which ends at a soft
- * break inside the text, at a hard break, or with the paragraph.
- */
-function pastMarker(content: JSONContent[]) {
-  const [first, ...rest] = content;
-  const found = CALLOUT_MARKER.exec(first?.text ?? "");
-
-  if (found === null || first === undefined) {
-    throw new Error(
-      "The callout's first paragraph does not open on its marker"
-    );
-  }
-
-  const text = first.text?.slice(found[0].length) ?? "";
-
-  if (text !== "") {
-    return [{ ...first, text }, ...rest];
-  }
-
-  return rest[0]?.type === "hardBreak" ? rest.slice(1) : rest;
-}
-
-/** A callout's blocks with the marker line taken off its first paragraph. */
-function calloutBody(blocks: JSONContent[]) {
-  const [first, ...rest] = blocks;
-  const content = pastMarker(first?.content ?? []);
-  const body = content.length === 0 ? rest : [{ ...first, content }, ...rest];
-
-  return body.length === 0 ? [{ type: "paragraph" }] : body;
 }
 
 function isEmptyParagraph(node: JSONContent) {
@@ -228,17 +178,6 @@ export const NoteBlockquote = Blockquote.extend({
       { tag: "blockquote" },
       { ignore: true, tag: "blockquote > [data-callout-title]" },
     ];
-  },
-
-  parseMarkdown(token, helpers) {
-    const parse = helpers.parseBlockChildren ?? helpers.parseChildren;
-    const tokens = token.tokens ?? [];
-    const blocks = parse(tokens);
-    const callout = calloutIn(tokens[0], blocks[0]);
-
-    return callout === null
-      ? helpers.createNode("blockquote", undefined, blocks)
-      : helpers.createNode("blockquote", { callout }, calloutBody(blocks));
   },
 
   renderHTML({ HTMLAttributes, node }) {

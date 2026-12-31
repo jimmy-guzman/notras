@@ -4,7 +4,8 @@ You need:
 
 - Node, at the version `.nvmrc` pins
 - [pnpm](https://pnpm.io), at the version `packageManager` pins in `package.json`
-- a [Rust toolchain](https://www.rust-lang.org/tools/install)
+- a [Rust toolchain](https://www.rust-lang.org/tools/install), with the WebAssembly target from `rustup target add wasm32-unknown-unknown`
+- the `wasm-bindgen` command, from `cargo install wasm-bindgen-cli --locked --version 0.2.130`
 
 Then:
 
@@ -23,6 +24,7 @@ On first launch notras creates `~/notras` and builds the index. Change the folde
 | `pnpm build:web`      | build only the web shell                          |
 | `pnpm bindings`       | regenerate the Rust command and event client      |
 | `pnpm bindings:check` | fail if a temporary native binding export differs |
+| `pnpm markdown`       | build the Markdown reader the editor loads        |
 | `pnpm check`          | type-aware lint, type check and format check      |
 | `pnpm fix`            | lint and format, auto-fixing                      |
 | `pnpm test`           | run tests (Vitest, watches)                       |
@@ -32,10 +34,14 @@ On first launch notras creates `~/notras` and builds the index. Change the folde
 | `pnpm knip`           | unused code/deps, test-only exports               |
 | `pnpm icons`          | generate the icon family and README hero          |
 | `pnpm clean`          | remove build output                               |
-| `pnpm prepare`        | install the git hooks (lefthook)                  |
+| `pnpm prepare`        | install the git hooks, build the Markdown reader  |
 | `pnpm tauri`          | run the tauri cli directly                        |
 
 A test named `*.browser.spec.tsx` runs in headless Chromium instead of happy-dom, for behavior that needs real layout. Install the browser once with `pnpm exec playwright install --only-shell chromium`.
+
+The `notras-markdown` crate reads Markdown for the editor as WebAssembly. Its folder is also the `@notras/markdown` package, which the frontend imports by name. `pnpm install` builds it into `crates/notras-markdown/pkg/`, which git ignores, and the package's `exports` name the two files the tests and the web build load from there. Run `pnpm markdown` after changing the crate. The `wasm-bindgen` command has to match the `wasm-bindgen` version in `crates/notras-markdown/Cargo.toml`, which the workflows in `.github/workflows/` repeat.
+
+The index reads Markdown through the same crate. `src/components/editor/index-parity.spec.ts` writes the links the editor draws for a seeded set of notes to `fixtures/index-parity.jsonl`, and a test in `crates/notras-core/src/markdown.rs` holds the index to that file. When the editor's reading changes on purpose, rewrite the file with `pnpm exec vitest run --project unit src/components/editor/index-parity.spec.ts -u`, then run the engine tests.
 
 To regenerate the icon family and README hero, edit `assets/icon.svg`, then run `pnpm icons`. The command needs macOS for `iconutil`, ImageMagick from `brew install imagemagick`, and project dependencies installed with `pnpm install`.
 
@@ -43,7 +49,7 @@ Edit the sources rather than the generated files in `src-tauri/icons/`, the icon
 
 The README screenshots are generated too. `pnpm screenshots` builds the smoke binary, seeds it with the notes in `smoke/library/`, drives it through the smoke harness and captures the main window and the quick capture window into `assets/`, dark whatever the system scheme is. It needs macOS, and the terminal needs Screen Recording before the first run, since without it the window server reports no window titles and `screencapture` returns the wallpaper. The app comes to the front for the run and stays there after it. Edit the notes in `smoke/library/` or the states in `smoke/screenshots.spec.ts` rather than the PNGs.
 
-Rust commands run from the repository root. The workspace holds the `notras-core` engine and the Tauri shell in `src-tauri`. Install the extra tools once:
+Rust commands run from the repository root. The workspace holds the `notras-core` engine, the `notras-markdown` reader and the Tauri shell in `src-tauri`. Install the extra tools once:
 
 ```bash
 cargo install cargo-machete --locked --version 0.10.1
@@ -70,29 +76,27 @@ The smoke test covers the combined webview, IPC and file persistence path. It do
 
 The rich editor is created without a view, and a `@tiptap/react` patch lets `EditorContent` mount the view in its own element. Upstream builds the view in a detached element during render and rebuilds the whole document when it attaches. The patch also removes the node-view reset that rebuilds the document during teardown. `useEditor` retains delayed destruction so StrictMode replay can reattach the editor.
 
-A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline nodes. Upstream puts a mark on the text inside a node with content and drops it on a leaf, and its serializer closes every mark around a node. The patch carries ueberdosis/tiptap#8315 with four changes:
+The editor reads Markdown through the `notras-markdown` crate and saves it through Tiptap's serializer, so each Markdown patch below changes how a note is saved.
 
-- A `code` node such as inline HTML takes the mark itself, since its text cannot hold one.
+A `@tiptap/markdown` patch keeps bold, italic, strike and link marks on inline nodes when a note is saved. Upstream's serializer closes every mark around a node. The patch carries the serializer of ueberdosis/tiptap#8315 with three changes:
+
 - A mark that ends after a node also closes every mark opened inside it, so the next node can reopen them in order.
 - A space beside a marked inline node keeps the mark, since upstream drops a mark from a space unless it continues on both sides and reads a node as unmarked.
-- The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer writes a letter that blocks a delimiter as a character reference, then reads each paragraph back. Where marked still misreads one, it tries `_`, and it drops the emphasis from a text or an inline node that still fails.
+- The patch leaves out #8315's check that drops emphasis whose delimiter could not parse. The editor's file serializer writes a letter that blocks a delimiter as a character reference, then reads each paragraph back. Where the reader still misreads one, it tries `_`, and it drops the emphasis from a text or an inline node that still fails.
 
-The same patch has four changes of its own:
+The same patch has three changes of its own:
 
 - Marks that open together nest by how far each one runs, the longest outermost, and a mark that ends closes and reopens the ones inside it. A mark that starts on a space opens on the text after it. Upstream looks one node ahead, so it can open italic outside a strike that outlasts it, as in `*~~**aa** bb* cc~~`, which does not read back.
 - A code span ends wherever the marks around it change. Upstream keeps one span open across them and writes the next mark's syntax inside the backticks, so `` `a`[`b`](url) `` saved as `` `a[b](url)` ``. ueberdosis/tiptap#8662 fixes the same defect upstream. The patch does not carry it because it also drops the marks from a text of only spaces.
 - A code span keeps the spaces at its edges, since they are content. Upstream moves them out of every mark, which suits only emphasis, whose delimiters cannot touch a space.
-- A tokenizer with no `start` is probed with the running lexer. Upstream probes it with a new lexer, which takes over marked's shared tokenizer, so the running lexer loses the paragraph text it queues next.
 
 A `@tiptap/extension-code` patch pads a code span that has a space at both ends, since CommonMark strips one space from each side of such a span.
 
-A `@tiptap/extension-list` patch keeps an ordered list that starts at 0. Upstream reads the start with `|| 1` at three sites, which takes 0 as missing. The patch changes each site in the source and in the bundles that contain it. The note editor replaces the tokenizer and the list parser, so it reaches only the marker in `ListItem.renderMarkdown`.
+A `@tiptap/extension-list` patch saves an ordered list that starts at 0 with its number. Upstream reads the start with `|| 1` in `ListItem.renderMarkdown`, which takes 0 as missing. The patch changes it in the source and in the bundles that contain it.
 
-A `@tiptap/extension-table` patch keeps runs of spaces in a cell. Upstream collapses them after the cell is written, which takes the padding off a code span and then its edge spaces. The patch still turns a carriage return or a Unicode line separator into a space, since marked ends a table row there.
+A `@tiptap/extension-table` patch keeps runs of spaces in a cell. Upstream collapses them after the cell is written, which takes the padding off a code span and then its edge spaces. The patch still turns a carriage return into a space, since it ends a table row.
 
-The code span, numbering and tokenizer cases in `markdown-roundtrip.spec.ts` cover the markdown, code, list and table patches. Its mark combinations case saves marked text and images beside different neighbours. It checks that the text, code, links and emphasis come back.
-
-A `@tiptap/core` patch makes `getExtensionField` skip a field a child inherited unchanged. `extend` copies the parent's config into the child. Upstream then binds the inherited function with the parent's binding of the same function as `this.parent`, so a function that calls `this.parent` runs once more for each level that inherits it. The note editor's `CodeBlockSyntax.extend` would run `parseMarkdown` twice and drop a code block's trailing blank line on every save. The code block cases in `markdown-roundtrip.spec.ts` cover it.
+The code span and numbering cases in `markdown-roundtrip.spec.ts` cover the markdown, code, list and table patches. Its mark combinations case saves marked text and images beside different neighbours. It checks that the text, code, links and emphasis come back.
 
 When upgrading Tiptap, check whether upstream has fixed what each patch covers. If it has, remove that patch and verify its regressions pass. Otherwise, regenerate it with `pnpm patch` and `pnpm patch-commit`, updating the source and both ESM and CommonJS distributions. `pnpm patch-commit` keys the patch to the installed version in `pnpm-workspace.yaml`; key it by package name instead, so a version bump does not leave the patch unused and fail the install.
 

@@ -36,6 +36,7 @@ export default defineConfig({
           environment: "happy-dom",
           exclude: [...EXCLUDE, BROWSER_SPECS],
           name: "unit",
+          setupFiles: ["./vitest.unit.setup.ts"],
         },
       },
       {
@@ -51,6 +52,7 @@ export default defineConfig({
           },
           include: [BROWSER_SPECS],
           name: "browser",
+          setupFiles: ["./vitest.browser.setup.ts"],
         },
       },
     ],

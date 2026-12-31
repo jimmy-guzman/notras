@@ -1,0 +1,12 @@
+{
+  "name": "@notras/markdown",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./pkg/reader.d.ts",
+      "default": "./pkg/reader.js"
+    },
+    "./reader.wasm": "./pkg/reader_bg.wasm"
+  }
+}

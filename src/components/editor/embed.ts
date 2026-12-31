@@ -1,3 +1,4 @@
+import { isWikilinkTitle } from "@notras/markdown";
 import { Node } from "@tiptap/core";
 import type { Extensions, NodeViewRenderer } from "@tiptap/core";
 import type { Attrs } from "@tiptap/pm/model";
@@ -6,8 +7,6 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { FileXIcon } from "lucide-react";
 import { createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-
-import { EMBED_TOKEN, isWikilinkTitle } from "@/core/notes";
 
 import { hasString } from "./attrs";
 import type { ImageSource } from "./image-resize";
@@ -245,21 +244,6 @@ export const Embed = Node.create({
 
   inline: true,
 
-  markdownTokenName: "embed",
-
-  markdownTokenizer: {
-    level: "inline",
-    name: "embed",
-    start: (src: string) => src.indexOf("![["),
-    tokenize: (src: string) => {
-      const match = EMBED_TOKEN.exec(src);
-
-      return match === null
-        ? undefined
-        : { raw: match[0], title: match.groups?.title, type: "embed" };
-    },
-  },
-
   name: "embed",
 
   parseHTML() {
@@ -277,12 +261,6 @@ export const Embed = Node.create({
       },
     ];
   },
-
-  // The markdown parser marks a leaf but hands a node with content its marks
-  // to that content, so the empty content keeps a surrounding mark off the
-  // embed, as the plugin above does for every edit.
-  parseMarkdown: (token, helpers) =>
-    helpers.createNode("embed", { title: titleOf(token) }, []),
 
   renderHTML({ node }) {
     const title = titleOf(node.attrs);

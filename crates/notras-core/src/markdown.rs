@@ -1,75 +1,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::LazyLock;
-
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
-use regex::Regex;
-use unicode_properties::general_category::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
 use crate::frontmatter;
+use notras_markdown::{Block, Inline, Spanned};
 
-/// GFM as the editor reads it, short of its bare autolinks, which `autolinks`
-/// finds in prose.
-const OPTIONS: Options = Options::ENABLE_TABLES
-    .union(Options::ENABLE_TASKLISTS)
-    .union(Options::ENABLE_STRIKETHROUGH);
-
-/// GitHub reads a quote as an alert when its first line holds only this.
-/// pulldown-cmark's own alerts read a marker over `---` as an alert, where
-/// marked reads a setext heading, so this follows `CALLOUT_MARKER` in
-/// `src/core/notes.ts` instead.
-static CALLOUT_MARKER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n|$)")
-        .expect("valid callout marker pattern")
-});
-
-/// Reads the callout markers a parse passes: a marker on the first line of a
-/// quote, opening its first paragraph as text.
-#[derive(Default)]
-struct CalloutMarkers {
-    quote_start: Option<usize>,
-    /// The label and end of an opening marker, held until the paragraph's
-    /// first inline event shows it is text: a reference definition can make
-    /// it a link, which the editor reads as a plain quote.
-    pending: Option<(String, usize)>,
-    label: Option<String>,
-    end: usize,
-}
-
-impl CalloutMarkers {
-    /// Moves past `event`, recording the marker it confirms.
-    fn pass(&mut self, event: &Event<'_>, range: &Range<usize>, source: &str) {
-        let quote_start = self.quote_start.take();
-        let pending = self.pending.take();
-        self.label = None;
-        match event {
-            Event::Start(Tag::BlockQuote(_)) => self.quote_start = Some(range.start),
-            Event::Start(Tag::Paragraph) => {
-                self.pending = quote_start
-                    .filter(|start| !source[*start..range.start].contains('\n'))
-                    .and_then(|_| CALLOUT_MARKER.captures(&source[range.clone()]))
-                    .map(|found| (found[1].to_lowercase(), range.start + found[0].len()));
-            }
-            Event::Text(_) => {
-                if let Some((label, end)) = pending {
-                    self.label = Some(label);
-                    self.end = end;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// The label of the marker the last event passed confirmed.
-    fn label(&self) -> Option<&str> {
-        self.label.as_deref()
-    }
-
-    /// Whether `range` lies inside the last marker confirmed.
-    fn covers(&self, range: &Range<usize>) -> bool {
-        range.end <= self.end
-    }
+/// The bytes of the note that `node` was read from.
+fn span<T>(node: &Spanned<T>) -> Range<usize> {
+    node.start as usize..node.end as usize
 }
 
 /// `strip_suffix`, ignoring ASCII case, so `.MD` strips the way `.md` does.
@@ -101,128 +39,12 @@ pub(crate) fn title_of(rel_path: &str) -> String {
 /// `line` is 1-based, `target` is the link before any `|alias`, `at` is the
 /// byte in `context` where the link's shown text starts, and `shown_at` the
 /// byte in the whole line as shown.
-pub(crate) struct Wikilink<'a> {
+pub(crate) struct Wikilink {
     pub(crate) at: usize,
     pub(crate) context: String,
     pub(crate) line: usize,
     pub(crate) shown_at: usize,
-    pub(crate) target: &'a str,
-}
-
-enum HtmlTag {
-    Open(String),
-    Close(String),
-}
-
-/// Elements that never take a closing tag, per the HTML standard.
-const VOID_ELEMENTS: [&str; 13] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
-    "wbr",
-];
-
-/// The element an inline HTML token opens or closes. A comment, a void element
-/// and a self-closing tag pair with nothing.
-fn html_tag(html: &str) -> Option<HtmlTag> {
-    let rest = html.strip_prefix('<')?;
-    let (closing, rest) = match rest.strip_prefix('/') {
-        Some(rest) => (true, rest),
-        None => (false, rest),
-    };
-    let name: String = rest
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect::<String>()
-        .to_ascii_lowercase();
-
-    if name.is_empty() {
-        return None;
-    }
-    if closing {
-        return Some(HtmlTag::Close(name));
-    }
-    if html.trim_end().ends_with("/>") || VOID_ELEMENTS.contains(&name.as_str()) {
-        return None;
-    }
-
-    Some(HtmlTag::Open(name))
-}
-
-/// The value an attribute carries and what follows it, per CommonMark's
-/// attribute grammar: double-quoted, single-quoted, or a bare run.
-fn attribute_value(html: &str) -> Option<(&str, &str)> {
-    for quote in ['"', '\''] {
-        if let Some(rest) = html.strip_prefix(quote) {
-            let end = rest.find(quote)?;
-            return Some((&rest[..end], &rest[end + 1..]));
-        }
-    }
-    let end = html
-        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '<' | '>' | '`'))
-        .unwrap_or(html.len());
-    (end > 0).then(|| (&html[..end], &html[end..]))
-}
-
-/// Kept in parity with `imageTagAttrs` in `src/components/editor/image-tag.ts`,
-/// which `fixtures/image-tags.json` checks on both sides: one complete `<img>`
-/// tag carrying only `src`, `alt`, `title` and a whole positive `width`. Rich
-/// mode draws that tag as an image rather than code, so the search body leaves
-/// it out the way it leaves out a markdown image.
-pub(crate) fn is_image_tag(html: &str) -> bool {
-    let Some(rest) = html.strip_prefix('<') else {
-        return false;
-    };
-    let tag_len = rest.chars().take_while(char::is_ascii_alphanumeric).count();
-    if !rest[..tag_len].eq_ignore_ascii_case("img") {
-        return false;
-    }
-    let mut rest = &rest[tag_len..];
-    let mut has_src = false;
-    loop {
-        let trimmed = rest.trim_start();
-        if let Some(after) = trimmed
-            .strip_prefix("/>")
-            .or_else(|| trimmed.strip_prefix('>'))
-        {
-            return has_src && after.is_empty();
-        }
-        if trimmed.len() == rest.len() {
-            return false;
-        }
-        let name_len = trimmed
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '.' | '-'))
-            .count();
-        if name_len == 0 {
-            return false;
-        }
-        let name = trimmed[..name_len].to_ascii_lowercase();
-        let after_name = &trimmed[name_len..];
-        let (value, after_value) = match after_name.trim_start().strip_prefix('=') {
-            Some(after_equals) => match attribute_value(after_equals.trim_start()) {
-                Some((value, after_value)) => (Some(value), after_value),
-                None => return false,
-            },
-            None => (None, after_name),
-        };
-        match name.as_str() {
-            "src" => has_src = true,
-            "alt" | "title" => {}
-            "width" => {
-                // Six digits at most, the ceiling `WIDTH` in image-tag.ts sets.
-                let whole = value.is_some_and(|value| {
-                    !value.starts_with('0')
-                        && !value.is_empty()
-                        && value.len() <= 6
-                        && value.bytes().all(|b| b.is_ascii_digit())
-                });
-                if !whole {
-                    return false;
-                }
-            }
-            _ => return false,
-        }
-        rest = after_value;
-    }
+    pub(crate) target: String,
 }
 
 /// Kept in parity with `isNotePath` in `src/core/links.ts`.
@@ -246,13 +68,25 @@ pub(crate) fn is_note_path(destination: &str) -> bool {
             || strip_suffix_ignore_case(name, ".markdown").is_some())
 }
 
-/// A byte mask over `len` bytes that holds inside any of `spans`.
-fn span_mask(len: usize, spans: impl IntoIterator<Item = Range<usize>>) -> Vec<bool> {
-    let mut mask = vec![false; len];
-    for span in spans {
-        mask[span].fill(true);
+/// A `[[target]]`, or an `![[target]]` embed when `embed` is set, whose bytes
+/// `span` holds, the embed's `!` included. `target` is the link before any
+/// alias.
+struct DrawnWikilink {
+    embed: bool,
+    span: Range<usize>,
+    target: String,
+}
+
+/// The link a wikilink's `title` names, before any alias, and the text its
+/// pill shows: the alias, or the link without one. An embed shows no alias,
+/// since an image embed's `|400` is its width. Kept in parity with
+/// `wikilinkParts` in `src/core/notes.ts`.
+fn wikilink_parts(title: &str, embed: bool) -> (&str, &str) {
+    match title.split_once('|') {
+        Some((link, alias)) if !embed && !alias.is_empty() => (link, alias),
+        Some((link, _)) => (link, link),
+        None => (title, title),
     }
-    mask
 }
 
 /// The part of the code span at `span` the editor draws: inside its backtick
@@ -271,569 +105,183 @@ fn code_content(body: &str, span: &Range<usize>) -> Range<usize> {
     span.start + ticks + pad..span.end - ticks - pad
 }
 
-/// A link the editor draws as `label`, the bytes of `span` between its opening
-/// `[` or `<` and its closing `]` or `>`. A bare URL is its own label.
-struct FoundLink {
-    label: Range<usize>,
+/// A stretch of source a context reads as `text`.
+struct Shown {
     span: Range<usize>,
+    text: String,
+}
+
+/// A link the editor draws, which starts at byte `at`.
+struct FoundLink {
+    at: usize,
     target: String,
 }
 
-/// A stretch of source a context reads as `text`.
-struct Shown<'a> {
-    span: Range<usize>,
-    text: Cow<'a, str>,
-}
-
+/// What a note shows, from the tree the editor reads it into.
 struct Scan<'a> {
-    link_spans: Vec<Range<usize>>,
+    body: &'a str,
+    /// Each link in order, the outer one alone where a link holds another.
     links: Vec<FoundLink>,
+    /// Whether each byte is prose: text outside code, HTML, an image, a link
+    /// and a callout's marker. An emphasis delimiter is prose, so emphasis
+    /// inside a word leaves the word whole.
     prose: Vec<bool>,
-    /// Each wikilink as its target, each entity as its character, and as
-    /// nothing each image, each link's brackets and destination, each emphasis
-    /// delimiter, each code span's backticks and each escaping backslash, since
-    /// the editor draws no text for them. In order.
-    shown: Vec<Shown<'a>>,
-    wikilinks: Vec<DrawnWikilink<'a>>,
+    /// Each wikilink as the text its pill shows, each text that holds an
+    /// escape or a character reference as its words, and as nothing each
+    /// image, each link's brackets and destination, each emphasis delimiter
+    /// and each code span's backticks, since the editor draws no text for
+    /// them. In order.
+    shown: Vec<Shown>,
+    wikilinks: Vec<DrawnWikilink>,
 }
 
-/// What the editor draws, byte by byte: true for prose, false for what its
-/// parser reads as code, HTML, a link destination, or an image, which it draws
-/// without its description. Wikilinks and embeds come from `masked_wikilinks`,
-/// and one counts where its first byte is prose.
-///
-/// CommonMark decides the blocks, so a fence, an indented block and a backtick
-/// span are opaque on both sides. Emphasis delimiters are prose, since the
-/// editor's tokenizer takes `[[**a**]]` whole. Text between a matching pair of
-/// inline tags is opaque too, because the editor parses that stretch as HTML
-/// rather than markdown, while an unmatched tag hides only itself.
-fn scan(body: &str) -> Scan<'_> {
-    let (drawn, masked) = masked_wikilinks(body);
-    let mut prose = vec![false; body.len()];
-    let mut opaque: Vec<Range<usize>> = Vec::new();
-    let mut open_tags: Vec<(String, usize)> = Vec::new();
-    let mut links: Vec<FoundLink> = Vec::new();
-    let mut images: Vec<Range<usize>> = Vec::new();
-    let mut cells: Vec<Range<usize>> = Vec::new();
-    let mut link_spans: Vec<Range<usize>> = drawn.iter().map(|link| link.span.clone()).collect();
-    // Each link and emphasis span still open, with the stretch its content
-    // covers so far. An autolink can open inside a link's label.
-    let mut unclosed: Vec<(Range<usize>, Option<Range<usize>>)> = Vec::new();
-    // Each emphasis span, code span and escape, with the stretch the editor
-    // draws as text.
-    let mut marks: Vec<(Range<usize>, Range<usize>)> = Vec::new();
-    let mut entities: Vec<(Range<usize>, String)> = Vec::new();
-    let mut text_end = 0;
+/// The stretch of `span` its `inlines` cover, between its delimiters.
+fn content_of(span: &Range<usize>, inlines: &[Spanned<Inline>]) -> Range<usize> {
+    match (inlines.first(), inlines.last()) {
+        (Some(first), Some(last)) => first.start as usize..last.end as usize,
+        _ => span.start + 1..span.start + 1,
+    }
+}
 
-    for (event, range) in Parser::new_ext(&masked, OPTIONS).into_offset_iter() {
-        // A span's content starts at the backslash of an escape that opens it,
-        // or its opening delimiter would overlap the escape's.
-        let escaped = matches!(event, Event::Text(_))
-            && range.start > 0
-            && body.as_bytes()[range.start - 1] == b'\\';
-        let drawn_range = range.start - usize::from(escaped)..range.end;
-        for (span, content) in &mut unclosed {
-            if span.start < drawn_range.start && drawn_range.end < span.end {
-                let seen = content.get_or_insert_with(|| drawn_range.clone());
-                seen.end = seen.end.max(drawn_range.end);
-            }
+impl Scan<'_> {
+    /// Draws no text for `span`.
+    fn hide(&mut self, span: Range<usize>) {
+        if !span.is_empty() {
+            self.shown.push(Shown {
+                span,
+                text: String::new(),
+            });
         }
-        match event {
-            Event::Text(text) => {
-                prose[range.clone()].fill(true);
-                if masked[range.clone()].starts_with('&') && *text != masked[range.clone()] {
-                    entities.push((range.clone(), text.into_string()));
-                }
-                // An escaped character arrives as its own text event with the
-                // backslash left out of its range. The backslash is prose to
-                // the editor's tokenizer, which counts them to decide whether
-                // the bracket after them is escaped.
-                if escaped {
-                    prose[range.start - 1] = true;
-                    // An escaped backslash ends the text before it, so the
-                    // backslash it leaves shown is no escape of its own.
-                    if range.start > text_end {
-                        marks.push((range.start - 1..range.end, range.clone()));
+    }
+
+    /// Reads the `inlines` that `span` holds between delimiters that draw no
+    /// text.
+    fn delimited(&mut self, span: &Range<usize>, inlines: &[Spanned<Inline>], in_link: bool) {
+        let content = content_of(span, inlines);
+
+        self.hide(span.start..content.start);
+        self.inlines(inlines, in_link);
+        self.hide(content.end..span.end);
+    }
+
+    fn inlines(&mut self, inlines: &[Spanned<Inline>], in_link: bool) {
+        let body = self.body;
+
+        for inline in inlines {
+            let at = span(inline);
+
+            match &inline.node {
+                Inline::Text { literal } => {
+                    self.prose[at.clone()].fill(!in_link);
+                    if *literal != body[at.clone()] {
+                        self.shown.push(Shown {
+                            span: at,
+                            text: literal.clone(),
+                        });
                     }
                 }
-                text_end = range.end;
-            }
-            Event::Code(_) => {
-                opaque.push(range.clone());
-                marks.push((range.clone(), code_content(body, &range)));
-            }
-            Event::Html(_) => opaque.push(range),
-            Event::InlineHtml(html) => {
-                opaque.push(range.clone());
-                if is_image_tag(&html) {
-                    images.push(range.clone());
+                Inline::LineBreak => match body[at.clone()].find('\n') {
+                    Some(line_end) => self.hide(at.start..at.start + line_end),
+                    // A table cell's `<br>` ends no line, and the words on
+                    // its two sides are apart.
+                    None => self.shown.push(Shown {
+                        span: at,
+                        text: " ".to_owned(),
+                    }),
+                },
+                Inline::SoftBreak => {}
+                Inline::Code { .. } => {
+                    let content = code_content(body, &at);
+
+                    self.prose[at.clone()].fill(false);
+                    self.hide(at.start..content.start);
+                    self.hide(content.end..at.end);
                 }
-                match html_tag(&html) {
-                    Some(HtmlTag::Open(name)) => open_tags.push((name, range.start)),
-                    Some(HtmlTag::Close(name)) => {
-                        if let Some(at) = open_tags.iter().rposition(|(open, _)| *open == name) {
-                            opaque.push(open_tags[at].1..range.end);
-                            open_tags.truncate(at);
-                        }
+                Inline::Emph { inlines: held }
+                | Inline::Strikethrough { inlines: held }
+                | Inline::Strong { inlines: held } => {
+                    self.prose[at.clone()].fill(!in_link);
+                    self.delimited(&at, held, in_link);
+                }
+                Inline::Link {
+                    inlines: label,
+                    url,
+                    ..
+                } => {
+                    self.prose[at.clone()].fill(false);
+                    // A link inside a link is part of the outer one's label,
+                    // and an empty label draws nothing to follow.
+                    if !in_link && !label.is_empty() {
+                        self.links.push(FoundLink {
+                            at: at.start,
+                            target: url.clone(),
+                        });
                     }
-                    None => {}
+                    self.delimited(&at, label, true);
                 }
-            }
-            Event::Start(tag) => match tag {
-                Tag::Emphasis | Tag::Strong | Tag::Strikethrough => {
-                    prose[range.clone()].fill(true);
-                    unclosed.push((range, None));
+                Inline::HtmlInline { image: true, .. } | Inline::Image { .. } => {
+                    self.prose[at.clone()].fill(false);
+                    self.hide(at);
                 }
-                Tag::Link { dest_url, .. } => {
-                    link_spans.push(range.clone());
-                    unclosed.push((range.clone(), None));
-                    links.push(FoundLink {
-                        label: range.start + 1..range.start + 1,
-                        span: range,
-                        target: dest_url.to_string(),
+                Inline::HtmlInline { image: false, .. } => self.prose[at].fill(false),
+                Inline::WikiLink { embed, title } => {
+                    let (target, shown) = wikilink_parts(title, *embed);
+
+                    self.prose[at.clone()].fill(false);
+                    self.shown.push(Shown {
+                        span: at.clone(),
+                        text: shown.to_owned(),
+                    });
+                    self.wikilinks.push(DrawnWikilink {
+                        embed: *embed,
+                        span: at,
+                        target: target.to_owned(),
                     });
                 }
-                Tag::Image { .. } => {
-                    opaque.push(range.clone());
-                    images.push(range.clone());
-                    link_spans.push(range);
-                }
-                Tag::Superscript | Tag::Subscript => {}
-                Tag::TableCell => {
-                    cells.push(range);
-                    open_tags.clear();
-                }
-                Tag::CodeBlock(_) | Tag::HtmlBlock => {
-                    opaque.push(range);
-                    open_tags.clear();
-                }
-                _ => open_tags.clear(),
-            },
-            Event::End(
-                end @ (TagEnd::Link | TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough),
-            ) => {
-                let (span, content) = unclosed.pop().expect("pulldown closes each tag it opens");
-                let content = content.unwrap_or(span.start + 1..span.start + 1);
-                if end == TagEnd::Link {
-                    links
-                        .iter_mut()
-                        .rfind(|link| link.span == span)
-                        .expect("a link ends after it starts")
-                        .label = content;
-                } else if !editor_keeps_open(&masked, &span) {
-                    marks.push((span, content));
-                }
             }
-            _ => {}
         }
     }
 
-    for range in &opaque {
-        prose[range.clone()].fill(false);
-    }
-
-    let bare = autolinks(body, &masked, &prose, &link_spans, &cells);
-    let swallowed = span_mask(body.len(), bare.iter().map(|(at, _, end)| *at..*end));
-    // A code span or image is opaque itself, so only what starts past an
-    // opaque range's first byte is inside it. Testing each span against every
-    // range took 2.4s for a note of 80k code spans.
-    let inside_opaque = span_mask(
-        body.len(),
-        opaque
-            .iter()
-            .filter(|outer| !outer.is_empty())
-            .map(|outer| outer.start + 1..outer.end),
-    );
-    // Whether the editor draws what `span` holds on its own: not inside code,
-    // HTML or an image, and not run into by a bare URL before it with no space,
-    // which the editor then draws as part of the URL.
-    let stands_alone = |span: &Range<usize>| !swallowed[span.start] && !inside_opaque[span.start];
-    links.retain(|link| stands_alone(&link.span));
-    marks.retain(|(span, _)| stands_alone(span));
-    images.retain(|image| stands_alone(image));
-    entities.retain(|(span, _)| stands_alone(span));
-    for (at, target, end) in bare {
-        links.push(FoundLink {
-            label: at..end,
-            span: at..end,
-            target,
-        });
-        link_spans.push(at..end);
-    }
-    links.sort_by_key(|link| link.span.start);
-
-    let wikilinks: Vec<_> = drawn
-        .into_iter()
-        .filter(|link| prose[link.span.start])
-        .collect();
-    let mut shown: Vec<_> = wikilinks
-        .iter()
-        .map(|link| Shown {
-            span: link.span.clone(),
-            text: link.shown.into(),
-        })
-        .chain(entities.into_iter().map(|(span, text)| Shown {
-            span,
-            text: text.into(),
-        }))
-        .chain(
-            links
-                .iter()
-                .map(|link| (link.span.clone(), link.label.clone()))
-                .chain(marks)
-                .flat_map(|(span, content)| [span.start..content.start, content.end..span.end])
-                .filter(|span| !span.is_empty())
-                .chain(images)
-                .map(|span| Shown {
-                    span,
-                    text: "".into(),
-                }),
-        )
-        .collect();
-    shown.sort_by_key(|piece| piece.span.start);
-
-    Scan {
-        link_spans,
-        links,
-        prose,
-        shown,
-        wikilinks,
-    }
-}
-
-/// `raw` less what GFM leaves out of the end of a bare URL: punctuation, an
-/// entity reference, and each `)` the URL opens no `(` for.
-fn trim_autolink(raw: &str) -> &str {
-    let mut unopened = raw
-        .matches(')')
-        .count()
-        .saturating_sub(raw.matches('(').count());
-    let mut url = raw;
-    while let Some(last) = url.chars().next_back() {
-        let rest = &url[..url.len() - last.len_utf8()];
-        url = match last {
-            ')' if unopened > 0 => {
-                unopened -= 1;
-                rest
-            }
-            ';' => {
-                let before_name = rest.trim_end_matches(|c: char| c.is_ascii_alphanumeric());
-                before_name
-                    .strip_suffix('&')
-                    .filter(|_| before_name.len() < rest.len())
-                    .unwrap_or(rest)
-            }
-            '?' | '!' | '.' | ',' | ':' | '*' | '_' | '\'' | '"' | '~' => rest,
-            _ => break,
-        };
-    }
-    url
-}
-
-fn bare_email(raw: &str) -> Option<&str> {
-    // The same byte class as `email_local_ends`, which `autolinks` reads to
-    // skip a run whose `@` already failed.
-    let local = raw
-        .bytes()
-        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'+' | b'-'))
-        .count();
-    if local == 0 || raw.as_bytes().get(local) != Some(&b'@') {
-        return None;
-    }
-    let domain_char = |c: &u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-');
-    let first = raw[local + 1..].bytes().take_while(domain_char).count();
-    if first == 0 {
-        return None;
-    }
-    let mut at = local + 1 + first;
-    let mut end = None;
-    while raw.as_bytes().get(at) == Some(&b'.') {
-        let length = raw[at + 1..].bytes().take_while(domain_char).count();
-        if length == 0 || !raw.as_bytes()[at + length].is_ascii_alphanumeric() {
-            break;
-        }
-        at += 1 + length;
-        end = Some(at);
-    }
-    end.map(|end| &raw[..end])
-}
-
-/// The `mailto:` or `xmpp:` address `raw` starts with, after `before`. The
-/// editor reads the prefix in lowercase only and never right after a letter or
-/// digit, and lets an `xmpp:` address carry a `/resource`.
-fn protocol_email(raw: &str, before: Option<char>) -> Option<&str> {
-    let protocol = ["mailto:", "xmpp:"]
-        .into_iter()
-        .find(|protocol| raw.starts_with(protocol))?;
-    if before.is_some_and(|c| c.is_ascii_alphanumeric()) {
-        return None;
-    }
-    let address = protocol.len() + bare_email(&raw[protocol.len()..])?.len();
-    let resource = raw[address..]
-        .strip_prefix('/')
-        .filter(|_| protocol == "xmpp:")
-        .map(|rest| {
-            rest.bytes()
-                .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'@' | b'.'))
-                .count()
-        })
-        .filter(|length| *length > 0)
-        .map_or(0, |length| length + 1);
-
-    Some(trim_autolink(&raw[..address + resource]))
-}
-
-/// The bare URL `raw` starts with, after `before`, and the target it links
-/// to. The editor starts no scheme right after an ASCII letter, which would
-/// read that letter as part of the scheme, and starts `www.` only where
-/// `before` is `None`, whitespace as JavaScript's `\s` reads it, `*`, `_`,
-/// `~` or `(`.
-fn bare_url(raw: &str, before: Option<char>) -> Option<(&str, String)> {
-    let prefix = ["https://", "http://", "ftp://", "www."]
-        .into_iter()
-        .find(|prefix| {
-            raw.get(..prefix.len()).is_some_and(|start| {
-                if *prefix == "www." {
-                    start == *prefix
-                } else {
-                    start.eq_ignore_ascii_case(prefix)
+    fn blocks(&mut self, blocks: &[Spanned<Block>]) {
+        for block in blocks {
+            match &block.node {
+                // The `&nbsp;` an empty paragraph is saved as.
+                Block::Paragraph { inlines } if inlines.is_empty() => self.hide(span(block)),
+                Block::Heading { inlines, .. } | Block::Paragraph { inlines } => {
+                    self.inlines(inlines, false);
                 }
-            })
-        })?;
-    let starts = if prefix == "www." {
-        before.is_none_or(|c| {
-            (c.is_whitespace() && c != '\u{85}') || matches!(c, '\u{feff}' | '*' | '_' | '~' | '(')
-        })
-    } else {
-        !before.is_some_and(|c| c.is_ascii_alphabetic())
-    };
-    if !starts {
-        return None;
+                Block::BlockQuote { blocks: quoted, .. } => self.blocks(quoted),
+                Block::List { items, .. } => {
+                    for item in items {
+                        self.blocks(&item.node.blocks);
+                    }
+                }
+                Block::Table { rows, .. } => {
+                    for cell in rows.iter().flat_map(|row| &row.node.cells) {
+                        self.inlines(&cell.node.inlines, false);
+                    }
+                }
+                Block::CodeBlock { .. }
+                | Block::HtmlBlock { .. }
+                | Block::LinkReferenceDefinition { .. }
+                | Block::ThematicBreak => {}
+            }
+        }
     }
-    if !raw
-        .as_bytes()
-        .get(prefix.len())
-        .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-')
-    {
-        return None;
-    }
-    let value = trim_autolink(raw);
-    let target = if prefix == "www." {
-        format!("http://{value}")
-    } else {
-        value.to_string()
+}
+
+/// What the editor draws of `body`.
+fn scan(body: &str) -> Scan<'_> {
+    let mut scan = Scan {
+        body,
+        links: Vec::new(),
+        prose: vec![false; body.len()],
+        shown: Vec::new(),
+        wikilinks: Vec::new(),
     };
 
-    Some((value, target))
-}
-
-/// Whether the editor leaves open an emphasis span that CommonMark closes at
-/// `range.end`. GFM in the editor's parser looks past a `~` run after a `*`
-/// run to decide whether it can close, so a `*` run with Unicode punctuation
-/// or a symbol other than `~` before it, and anything after the `~` run but
-/// punctuation, a symbol or whitespace as JavaScript's `\s` reads it, closes
-/// nothing there, as in `*a(b)*~~c~~`. A `_` run closes there in both
-/// parsers. A nested span ends inside the run, so the whole run is read on
-/// both sides.
-fn editor_keeps_open(text: &str, range: &Range<usize>) -> bool {
-    let span = &text[range.start..range.end];
-    let before = span.trim_end_matches('*').chars().next_back();
-    let after = text[range.end..].trim_start_matches('*');
-    let is_punctuation = |ch: char| {
-        matches!(
-            ch.general_category_group(),
-            GeneralCategoryGroup::Punctuation | GeneralCategoryGroup::Symbol
-        )
-    };
-
-    span.ends_with('*')
-        && after.starts_with('~')
-        && after
-            .trim_start_matches('~')
-            .chars()
-            .next()
-            .is_some_and(|ch| {
-                let js_whitespace = (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}';
-                !js_whitespace && !is_punctuation(ch)
-            })
-        && before.is_some_and(|ch| ch != '~' && is_punctuation(ch))
-}
-
-/// An emphasis span the editor draws too, and the content its delimiters hold.
-struct Emphasis {
-    content: Range<usize>,
-    span: Range<usize>,
-}
-
-impl Emphasis {
-    /// Where a destination starting at `at`, inside the span, has to end. An
-    /// email can start with `_`, so a delimiter ends apart from the text beside
-    /// it.
-    fn end_from(&self, at: usize) -> usize {
-        if at < self.content.start {
-            self.content.start
-        } else if at < self.content.end {
-            self.content.end
-        } else {
-            self.span.end
-        }
-    }
-}
-
-/// Where a bare URL starting at each byte of `text` has to end whatever the
-/// emphasis around it: at whitespace as JavaScript's `\s` reads it, `<`, or the
-/// end of its block. The editor's URL rule, `[^\s<]*`, runs on through code,
-/// escapes and emphasis that opens after the URL starts, while emphasis around
-/// the URL lexes its content on its own, so the spans come back beside the
-/// ends, an outer one before those inside it.
-fn link_bounds(text: &str) -> (Vec<usize>, Vec<Emphasis>) {
-    let mut in_block = vec![false; text.len()];
-    let mut emphasis = Vec::new();
-    for (event, span) in Parser::new_ext(text, OPTIONS).into_offset_iter() {
-        match event {
-            Event::Start(Tag::Paragraph | Tag::Heading { .. } | Tag::TableCell | Tag::Item) => {
-                in_block[span].fill(true);
-            }
-            Event::Start(tag @ (Tag::Emphasis | Tag::Strong | Tag::Strikethrough))
-                if !editor_keeps_open(text, &span) =>
-            {
-                let double = tag == Tag::Strong || text[span.clone()].starts_with("~~");
-                let delimiter = if double { 2 } else { 1 };
-                emphasis.push(Emphasis {
-                    content: span.start + delimiter..span.end - delimiter,
-                    span,
-                });
-            }
-            _ => {}
-        }
-    }
-
-    let mut ends = vec![text.len(); text.len()];
-    let mut stop = text.len();
-    for (at, ch) in text.char_indices().rev() {
-        let js_whitespace = (ch.is_whitespace() && ch != '\u{85}') || ch == '\u{feff}';
-        if !in_block[at] || js_whitespace || ch == '<' {
-            stop = at;
-        }
-        ends[at] = stop;
-    }
-
-    (ends, emphasis)
-}
-
-/// Each byte's offset of the end of the email local part it starts, the run
-/// of bytes `bare_email` accepts before an `@`.
-fn email_local_ends(body: &str) -> Vec<usize> {
-    let mut ends = vec![body.len(); body.len() + 1];
-    for (at, byte) in body.bytes().enumerate().rev() {
-        let local = byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-');
-        ends[at] = if local { ends[at + 1] } else { at };
-    }
-    ends
-}
-
-/// Each byte the editor reads as an escaped character: ASCII punctuation
-/// behind a backslash that is not escaped itself. A `|` in a table cell is not
-/// one, since the editor's table unescapes `\|` before it reads the cell.
-fn escaped_bytes(body: &str, cells: &[Range<usize>]) -> Vec<bool> {
-    let in_cell = span_mask(body.len(), cells.iter().cloned());
-    let mut escaped = vec![false; body.len()];
-    let mut behind_backslash = false;
-    for (at, byte) in body.bytes().enumerate() {
-        escaped[at] =
-            behind_backslash && byte.is_ascii_punctuation() && !(byte == b'|' && in_cell[at]);
-        behind_backslash = byte == b'\\' && !escaped[at];
-    }
-    escaped
-}
-
-/// The character before `at` within the editor's token at `at`: `None` where
-/// the editor starts a token there, which is wherever the byte before is not
-/// prose, belongs to a link, or is an escaped character.
-fn char_before_in_token(
-    body: &str,
-    at: usize,
-    prose: &[bool],
-    linked: &[bool],
-    escaped: &[bool],
-) -> Option<char> {
-    let ch = body[..at].chars().next_back()?;
-    let prev = at - ch.len_utf8();
-
-    (prose[prev] && !linked[prev] && !escaped[prev]).then_some(ch)
-}
-
-/// GFM bare destinations that start inside parser-approved prose, at a
-/// character no backslash escapes. Each ends no later than where `link_bounds`
-/// reads it in `parsed`, the text CommonMark parsed, or where the innermost
-/// emphasis open around it ends. Explicit links and wikilinks own their spans,
-/// so their labels never produce nested links. `cells` holds the table cells
-/// CommonMark found.
-///
-/// A long run with no space would cost a scan per byte, so each byte's end,
-/// email local part and escape are found once, and an `@` that fails as an
-/// email is not read again from the same run.
-fn autolinks(
-    body: &str,
-    parsed: &str,
-    prose: &[bool],
-    spans: &[Range<usize>],
-    cells: &[Range<usize>],
-) -> Vec<(usize, String, usize)> {
-    // Every bare URL holds `://` or `www.` and every email an `@`, so a body
-    // with none of them skips the parse `link_bounds` makes. On a 188 KB note
-    // with no address that parse cost about a quarter of the scan.
-    if !(body.contains("://") || body.contains("www.") || body.contains('@')) {
-        return Vec::new();
-    }
-    let linked = span_mask(body.len(), spans.iter().cloned());
-    let bytes = body.as_bytes();
-    let (ends, emphasis) = link_bounds(parsed);
-    let mut unopened = emphasis.into_iter().peekable();
-    let mut open: Vec<Emphasis> = Vec::new();
-    let local_ends = email_local_ends(body);
-    let escaped = escaped_bytes(body, cells);
-    let mut failed_email = None;
-    let mut found = Vec::new();
-    let mut until = 0;
-    for (at, _) in body.char_indices() {
-        // A bare link takes a delimiter inside it as its own text, so a span
-        // that opens there never opens in the editor.
-        while let Some(next) = unopened.next_if(|next| next.span.start <= at) {
-            if next.span.start >= until {
-                open.push(next);
-            }
-        }
-        if at < until || !prose[at] || linked[at] || escaped[at] {
-            continue;
-        }
-        let at_sign = local_ends[at];
-        let email = at_sign > at && bytes.get(at_sign) == Some(&b'@');
-        while open.pop_if(|inner| inner.span.end <= at).is_some() {}
-        let end = open
-            .last()
-            .map_or(ends[at], |inner| ends[at].min(inner.end_from(at)));
-        let raw = &body[at..end];
-        let before = char_before_in_token(body, at, prose, &linked, &escaped);
-        let destination = match bare_url(raw, before)
-            .or_else(|| protocol_email(raw, before).map(|value| (value, value.to_string())))
-        {
-            Some(link) => Some(link),
-            None if email && failed_email != Some((at_sign, end)) => {
-                let value = bare_email(raw);
-                if value.is_none() {
-                    failed_email = Some((at_sign, end));
-                }
-                value.map(|value| (value, format!("mailto:{value}")))
-            }
-            None => None,
-        };
-        if let Some((value, target)) = destination {
-            until = at + value.len();
-            found.push((at, target, until));
-        }
-    }
-    found
+    scan.blocks(&notras_markdown::read(body));
+    scan
 }
 
 /// The byte offset each line of `body` starts at, so a note with thousands of
@@ -853,7 +301,7 @@ const CONTEXT_AFTER: usize = 400;
 
 /// `body[range]` with each of `shown`, the pieces inside it in order, read as
 /// its text.
-fn read_as_shown(body: &str, range: Range<usize>, shown: &[Shown<'_>]) -> String {
+fn read_as_shown(body: &str, range: Range<usize>, shown: &[Shown]) -> String {
     let mut text = String::new();
     let mut cursor = range.start;
 
@@ -870,12 +318,12 @@ fn read_as_shown(body: &str, range: Range<usize>, shown: &[Shown<'_>]) -> String
 /// Where each piece starts once the whole body is read as shown, so a line with
 /// thousands of links is measured once rather than once per link.
 struct Columns<'a> {
-    pieces: &'a [Shown<'a>],
+    pieces: &'a [Shown],
     starts: Vec<usize>,
 }
 
 impl<'a> Columns<'a> {
-    fn new(pieces: &'a [Shown<'a>]) -> Self {
+    fn new(pieces: &'a [Shown]) -> Self {
         let mut read = 0;
         let mut cursor = 0;
         let starts = pieces
@@ -917,7 +365,7 @@ impl<'a> Columns<'a> {
 /// not counting what `before`, the pieces ending at or before `at`, hides. A
 /// long destination would otherwise fill the lead and push its label out. The
 /// window starts no earlier than `line_start`.
-fn lead_start(before: &[Shown<'_>], at: usize, line_start: usize) -> usize {
+fn lead_start(before: &[Shown], at: usize, line_start: usize) -> usize {
     let mut from = at.saturating_sub(CONTEXT_BEFORE);
     // Counting pieces rather than bytes still crosses one long destination
     // whole. Without a bound, a line of pieces with nothing shown between them
@@ -964,320 +412,80 @@ fn line_at(
     )
 }
 
-/// Every `[[target]]` in `body`, read the way the editor's tokenizer reads it:
-/// the target holds no bracket and no newline, a `[[` that opens nothing is
-/// text, and a bracket behind an odd run of backslashes is escaped. Yields each
-/// target with the byte offset of its `[[`.
-fn wikilink_targets(body: &str) -> Vec<(usize, &str)> {
-    let mut found = Vec::new();
-    let mut at = 0;
-
-    while let Some(offset) = body[at..].find("[[") {
-        let open = at + offset;
-        let inner = open + 2;
-        let escaped = body[..open]
-            .bytes()
-            .rev()
-            .take_while(|&byte| byte == b'\\')
-            .count()
-            % 2
-            == 1;
-        let target = body[inner..]
-            .find(['[', ']', '\n'])
-            .filter(|&end| body[inner + end..].starts_with("]]"))
-            .map(|end| &body[inner..inner + end])
-            .filter(|target| !target.is_empty());
-
-        match target {
-            Some(target) if !escaped => {
-                found.push((open, target));
-                at = inner + target.len() + 2;
-            }
-            _ => at = open + 1,
-        }
-    }
-
-    found
-}
-
-/// A `[[target]]`, or an `![[target]]` embed when `embed` is set, whose bytes
-/// `span` holds, the embed's `!` included. `target` is the link before any
-/// alias and `shown` the text the editor draws for it.
-struct DrawnWikilink<'a> {
-    embed: bool,
-    shown: &'a str,
-    span: Range<usize>,
-    target: &'a str,
-}
-
-/// `note#heading|alias` as the link before the alias and the text a pill
-/// shows: the alias, or the link without one. An embed shows no alias, since an
-/// image embed's `|400` is its width. Kept in parity with `wikilinkParts` in
-/// `src/core/notes.ts`.
-fn split_wikilink(raw: &str, embed: bool) -> (&str, &str) {
-    let (link, alias) = raw.split_once('|').unwrap_or((raw, ""));
-
-    (
-        link,
-        if embed || alias.is_empty() {
-            link
-        } else {
-            alias
-        },
-    )
-}
-
-/// Every wikilink and embed the editor's grammar reads, before CommonMark has
-/// a say. A `!` behind an odd run of backslashes is text, and the wikilink
-/// after it stays a wikilink.
-fn wikilink_candidates(body: &str) -> Vec<DrawnWikilink<'_>> {
-    wikilink_targets(body)
-        .into_iter()
-        .map(|(open, target)| {
-            let embed = body[..open].strip_suffix('!').is_some_and(|before| {
-                before
-                    .bytes()
-                    .rev()
-                    .take_while(|&byte| byte == b'\\')
-                    .count()
-                    % 2
-                    == 0
-            });
-
-            let (link, shown) = split_wikilink(target, embed);
-
-            DrawnWikilink {
-                embed,
-                shown,
-                span: open - usize::from(embed)..open + target.len() + 4,
-                target: link,
-            }
-        })
-        .collect()
-}
-
-/// Which of `candidates` the editor draws, given how CommonMark parses `text`.
-/// The editor's tokenizer tries a `[[` before anything else at its byte, so a
-/// link, image or code span that opens there or inside it loses to it. Code,
-/// HTML, an image, an autolink or a bare URL that opens before it hides it, and
-/// none is drawn in a link destination, in a definition, or across a table
-/// cell.
-fn editor_draws(text: &str, candidates: &[DrawnWikilink<'_>]) -> Vec<bool> {
-    let mut visible = vec![false; text.len()];
-    let mut opens = vec![false; text.len()];
-    let mut hidden = vec![false; text.len()];
-    let mut cells = Vec::new();
-    let mut explicit = Vec::new();
-
-    for (event, range) in Parser::new_ext(text, OPTIONS).into_offset_iter() {
-        let hides = match &event {
-            Event::Text(_) => {
-                visible[range.clone()].fill(true);
-                false
-            }
-            Event::Code(_) | Event::InlineHtml(_) => {
-                opens[range.start] = true;
-                true
-            }
-            Event::Html(_)
-            | Event::Start(
-                Tag::CodeBlock(_)
-                | Tag::HtmlBlock
-                | Tag::Link {
-                    link_type: LinkType::Autolink | LinkType::Email,
-                    ..
-                },
-            ) => true,
-            Event::Start(Tag::Image { .. }) => {
-                opens[range.start] = true;
-                explicit.push(range.clone());
-                true
-            }
-            Event::Start(Tag::Link { .. }) => {
-                opens[range.start] = true;
-                explicit.push(range.clone());
-                false
-            }
-            Event::Start(Tag::Emphasis | Tag::Strong | Tag::Strikethrough) => {
-                opens[range.start] = true;
-                false
-            }
-            Event::Start(Tag::TableCell) => {
-                cells.push(range.clone());
-                false
-            }
-            _ => false,
-        };
-        if hides {
-            hidden[range.start + 1..range.end].fill(true);
-        }
-    }
-    for (at, _, end) in autolinks(text, text, &visible, &explicit, &cells) {
-        hidden[at + 1..end].fill(true);
-    }
-
-    candidates
-        .iter()
-        .map(|link| {
-            let start = link.span.start;
-            let last = link.span.end - 1;
-            let reached = visible[start] || opens[link.span.clone()].contains(&true);
-            let split = cells
-                .iter()
-                .any(|cell| cell.contains(&start) != cell.contains(&last));
-
-            reached && !hidden[start] && !split
-        })
-        .collect()
-}
-
-/// The wikilinks and embeds the editor draws in `text`, and `text` with each
-/// of their bytes but spaces turned to `%`, so CommonMark reads them as plain
-/// text and opens no link, image or code span inside one. `%` is punctuation
-/// like the brackets it replaces, so emphasis beside a wikilink flanks the same
-/// way.
-/// Masking a wikilink can end a code span that hid a later one, so the
-/// decisions repeat until they settle.
-fn masked_wikilinks(text: &str) -> (Vec<DrawnWikilink<'_>>, String) {
-    let candidates = wikilink_candidates(text);
-    if candidates.is_empty() {
-        return (candidates, text.to_owned());
-    }
-    let mut kept = vec![false; candidates.len()];
-    let mut dropped = vec![false; candidates.len()];
-    let mut masked = text.to_owned();
-
-    // A mask can build what hides its own wikilink, a definition's label for
-    // one, and the wikilink reads as drawn again once unmasked. A wikilink
-    // dropped once stays dropped, so every note settles. Only a settled round
-    // keeps no wikilink inside a link, where their spans would overlap.
-    loop {
-        let next: Vec<_> = editor_draws(&masked, &candidates)
-            .into_iter()
-            .zip(&dropped)
-            .map(|(draws, gone)| draws && !gone)
-            .collect();
-        if next == kept {
-            break;
-        }
-        for ((gone, was), now) in dropped.iter_mut().zip(&kept).zip(&next) {
-            *gone |= *was && !*now;
-        }
-        kept = next;
-        let mut bytes = text.as_bytes().to_vec();
-        for (link, _) in candidates.iter().zip(&kept).filter(|(_, kept)| **kept) {
-            // A space stays: it is what keeps `[a]([[b c]])` from being a link.
-            bytes[link.span.clone()]
-                .iter_mut()
-                .filter(|byte| !byte.is_ascii_whitespace())
-                .for_each(|byte| *byte = b'%');
-        }
-        masked = String::from_utf8(bytes).expect("a span starts and ends on an ASCII bracket");
-    }
-
-    let drawn = candidates
-        .into_iter()
-        .zip(kept)
-        .filter_map(|(link, kept)| kept.then_some(link))
-        .collect();
-
-    (drawn, masked)
-}
-
 pub(crate) struct BodyTitle {
     pub text: String,
     pub line: usize,
 }
 
-/// `text[range]` with each wikilink inside it read as the text its pill shows,
-/// and each embed as nothing.
-fn titled(text: &str, range: Range<usize>, wikilinks: &[DrawnWikilink<'_>]) -> String {
-    let mut titled = String::new();
-    let mut at = range.start;
-
-    for link in wikilinks
+/// The text a title takes from `inlines`, a line for each line of the source.
+/// It reads through a pair of tags, and takes a wikilink's label and nothing
+/// for an embed.
+fn inline_title(inlines: &[Spanned<Inline>], source: &str) -> String {
+    inlines
         .iter()
-        .filter(|link| range.contains(&link.span.start))
-    {
-        titled.push_str(&text[at..link.span.start]);
-        if !link.embed {
-            titled.push_str(link.shown);
-        }
-        at = link.span.end;
-    }
-    titled.push_str(&text[at..range.end]);
-
-    titled
+        .map(|inline| match &inline.node {
+            Inline::HtmlInline { inlines: held, .. } if held.is_empty() => {
+                Cow::Owned("\n".repeat(source[span(inline)].matches('\n').count()))
+            }
+            Inline::Image { .. } => {
+                Cow::Owned("\n".repeat(source[span(inline)].matches('\n').count()))
+            }
+            Inline::LineBreak | Inline::SoftBreak => Cow::Borrowed("\n"),
+            Inline::Code { literal } | Inline::Text { literal } => Cow::Borrowed(literal.as_str()),
+            Inline::WikiLink { embed: true, .. } => Cow::Borrowed(""),
+            Inline::WikiLink {
+                embed: false,
+                title,
+            } => Cow::Borrowed(wikilink_parts(title, false).1),
+            Inline::Emph { inlines: held }
+            | Inline::HtmlInline { inlines: held, .. }
+            | Inline::Link { inlines: held, .. }
+            | Inline::Strikethrough { inlines: held }
+            | Inline::Strong { inlines: held } => Cow::Owned(inline_title(held, source)),
+        })
+        .collect()
 }
 
-/// The first readable source line of `text`.
-fn readable_line(text: &str) -> Option<BodyTitle> {
-    let (wikilinks, masked) = masked_wikilinks(text);
-    let mut excluded = 0;
-    let mut title = String::new();
-    let mut title_line = None;
-    let mut markers = CalloutMarkers::default();
-    for (event, range) in Parser::new_ext(&masked, OPTIONS).into_offset_iter() {
-        markers.pass(&event, &range, &masked);
-        if markers.covers(&range) {
-            continue;
-        }
-        if excluded > 0 {
-            match event {
-                Event::Start(_) => excluded += 1,
-                Event::End(_) => excluded -= 1,
-                _ => {}
-            }
-            continue;
-        }
-        let part = match event {
-            Event::Start(
-                Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::Table(_) | Tag::Image { .. },
-            ) => {
-                excluded = 1;
-                continue;
-            }
-            Event::Text(part) => {
-                if wikilinks
-                    .iter()
-                    .any(|link| range.contains(&link.span.start))
-                {
-                    titled(text, range.clone(), &wikilinks).into()
-                } else {
-                    part
-                }
-            }
-            Event::Code(part) => part,
-            Event::SoftBreak
-            | Event::HardBreak
-            | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item) => {
-                if title_line.is_some() {
-                    break;
-                }
-                continue;
-            }
-            _ => continue,
-        };
-        let line = text[..range.start]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
-            .count();
-        if title_line.is_some_and(|previous| previous != line) {
-            break;
-        }
-        if part.chars().any(|ch| !frontmatter::is_space(ch)) {
-            title_line = Some(line);
-        }
-        title.push_str(&part);
-    }
-    title_line.map(|line| BodyTitle {
-        text: title
+/// The first readable line of `inlines`, whose block starts at byte `start` of
+/// `source`.
+fn line_title(inlines: &[Spanned<Inline>], start: usize, source: &str) -> Option<BodyTitle> {
+    let text = inline_title(inlines, source);
+    let (at, line) = text
+        .split('\n')
+        .enumerate()
+        .find(|(_, line)| !line.chars().all(frontmatter::is_space))?;
+
+    Some(BodyTitle {
+        text: line
             .split(frontmatter::is_space)
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" "),
-        line,
+        line: source[..start].matches('\n').count() + at,
     })
+}
+
+/// The title in `blocks`. Code, HTML and tables hold no title.
+fn block_title(blocks: &[Spanned<Block>], source: &str) -> Option<BodyTitle> {
+    blocks.iter().find_map(|block| match &block.node {
+        Block::Heading { inlines, .. } | Block::Paragraph { inlines } => {
+            line_title(inlines, span(block).start, source)
+        }
+        Block::List { items, .. } => items
+            .iter()
+            .find_map(|item| block_title(&item.node.blocks, source)),
+        Block::BlockQuote { blocks: quoted, .. } => block_title(quoted, source),
+        Block::CodeBlock { .. }
+        | Block::HtmlBlock { .. }
+        | Block::LinkReferenceDefinition { .. }
+        | Block::Table { .. }
+        | Block::ThematicBreak => None,
+    })
+}
+
+/// The first readable source line of `text`.
+fn readable_line(text: &str) -> Option<BodyTitle> {
+    block_title(&notras_markdown::read(text), text)
 }
 
 /// Enough for a title and the block after it in nearly every note.
@@ -1337,9 +545,9 @@ fn ends_title_paragraph(window: &str, line: usize) -> bool {
 
 /// The first readable source line, matching `bodyTitle` in TypeScript.
 ///
-/// Reading wikilinks parses the text more than once, so like `bodyTitle` this
-/// reads a window from the start that doubles until it holds the answer: the
-/// title, with a line after it that ends its paragraph.
+/// A title sits near the top of a note, so like `bodyTitle` this reads a
+/// window from the start that doubles until it holds the answer: the title,
+/// with a line after it that ends its paragraph.
 pub(crate) fn body_title(body: &str) -> Option<BodyTitle> {
     std::iter::successors(Some(TITLE_WINDOW), |end| end.checked_mul(2))
         .take_while(|end| *end < body.len())
@@ -1425,104 +633,143 @@ fn with_line_breaks(code: &str, source: &str) -> String {
     text + rest
 }
 
+/// Reads a body into the text rich mode shows.
+struct Reading<'a> {
+    body: &'a str,
+    skip_line: Option<usize>,
+    /// The byte each line of the body starts at.
+    starts: Vec<usize>,
+    text: ReadableText,
+}
+
+impl Reading<'_> {
+    /// The line of the body, from 1, that holds byte `at`.
+    fn line_of(&self, at: usize) -> usize {
+        self.starts.partition_point(|&start| start <= at)
+    }
+
+    /// Adds `part`, read from byte `at` of the body.
+    fn push(&mut self, part: &str, at: usize) {
+        let line = self.line_of(at);
+
+        self.text.push(part, line);
+    }
+
+    fn inlines(&mut self, inlines: &[Spanned<Inline>]) {
+        let body = self.body;
+
+        for inline in inlines {
+            let at = span(inline);
+            let skipped = self.skip_line == Some(self.line_of(at.start) - 1);
+
+            match &inline.node {
+                Inline::Emph { inlines: held }
+                | Inline::Link { inlines: held, .. }
+                | Inline::Strikethrough { inlines: held }
+                | Inline::Strong { inlines: held } => self.inlines(held),
+                // Find reads an image as a line break, so it splits words here too.
+                Inline::HtmlInline { image: true, .. }
+                | Inline::Image { .. }
+                | Inline::LineBreak
+                | Inline::SoftBreak => self.push("\n", at.start),
+                Inline::Code { literal } if !skipped => {
+                    self.push(&with_line_breaks(literal, &body[at.clone()]), at.start);
+                }
+                Inline::HtmlInline { literal, .. } | Inline::Text { literal } if !skipped => {
+                    self.push(literal, at.start);
+                }
+                Inline::WikiLink { .. } if !skipped => self.push(&body[at.clone()], at.start),
+                Inline::Code { .. }
+                | Inline::HtmlInline { .. }
+                | Inline::Text { .. }
+                | Inline::WikiLink { .. } => {}
+            }
+        }
+    }
+
+    fn blocks(&mut self, blocks: &[Spanned<Block>]) {
+        let body = self.body;
+
+        for block in blocks {
+            let at = span(block).start;
+
+            match &block.node {
+                Block::Heading { inlines, .. } | Block::Paragraph { inlines } => {
+                    self.inlines(inlines);
+                }
+                Block::BlockQuote {
+                    blocks: quoted,
+                    callout,
+                } => {
+                    // Rich mode draws a callout's marker as its type's label.
+                    if let Some(marker) = callout {
+                        self.push(&marker.node.kind, span(marker).start);
+                        self.push("\n", span(marker).start);
+                    }
+                    self.blocks(quoted);
+                }
+                Block::CodeBlock {
+                    fenced, literal, ..
+                } => {
+                    // A fence sits on the line above its code.
+                    let code = if *fenced {
+                        body[at..].find('\n').map_or(at, |end| at + end + 1)
+                    } else {
+                        at
+                    };
+
+                    self.push(literal, code);
+                }
+                Block::HtmlBlock { image, literal } => {
+                    if !image {
+                        self.push(literal, at);
+                    }
+                }
+                Block::List { items, .. } => {
+                    for item in items {
+                        self.blocks(&item.node.blocks);
+                        self.push("\n", span(item).start);
+                    }
+                }
+                Block::Table { rows, .. } => {
+                    for row in rows {
+                        for cell in &row.node.cells {
+                            self.inlines(&cell.node.inlines);
+                            self.push("\n", span(cell).start);
+                        }
+                        self.push("\n", span(row).start);
+                    }
+                }
+                Block::LinkReferenceDefinition { .. } | Block::ThematicBreak => continue,
+            }
+            self.push("\n", at);
+        }
+    }
+}
+
 /// The body text rich mode shows, less reference definitions and the text on
 /// `skip_line`. Link destinations and images show as no text in the editor,
 /// so a hit on them could never be found in the note. A definition shows as
 /// code, but it holds a link's destination, so it is left out the way an inline
 /// link's destination is. `link:` finds the destinations links use.
 fn readable_text(body: &str, skip_line: Option<usize>) -> ReadableText {
-    let starts = line_starts(body);
-    let line_of = |at: usize| starts.partition_point(|&start| start <= at);
-    let on_skip_line = |at: usize| skip_line == Some(line_of(at) - 1);
-    let mut text = ReadableText {
-        lines: Vec::new(),
-        text: String::new(),
+    let mut reading = Reading {
+        body,
+        skip_line,
+        starts: line_starts(body),
+        text: ReadableText {
+            lines: Vec::new(),
+            text: String::new(),
+        },
     };
-    let mut images = 0_usize;
-    // An HTML block arrives one line per event, and whether rich mode draws it
-    // as an image is a question about the whole block.
-    let mut html_block: Option<String> = None;
-    let mut markers = CalloutMarkers::default();
-    for (event, range) in Parser::new_ext(body, OPTIONS).into_offset_iter() {
-        // Rich mode draws a callout's marker as its type's label.
-        markers.pass(&event, &range, body);
-        if let Some(label) = markers.label() {
-            text.push(label, line_of(range.start));
-            text.push("\n", line_of(range.start));
-        }
-        if markers.covers(&range) {
-            continue;
-        }
-        // A tight list item has no paragraph to end before the block nested in it.
-        if matches!(
-            event,
-            Event::Start(
-                Tag::BlockQuote(_)
-                    | Tag::CodeBlock(_)
-                    | Tag::Heading { .. }
-                    | Tag::HtmlBlock
-                    | Tag::List(_)
-                    | Tag::Table(_)
-            )
-        ) && !text.text.is_empty()
-            && !text.text.ends_with('\n')
-        {
-            text.push("\n", line_of(range.start));
-        }
-        match event {
-            Event::InlineHtml(_) | Event::Text(_) | Event::Code(_) if on_skip_line(range.start) => {
-            }
-            Event::Start(Tag::Image { .. }) => images += 1,
-            // Find reads an image as a line break, so it splits words here too.
-            Event::End(TagEnd::Image) => {
-                images -= 1;
-                text.push("\n", line_of(range.start));
-            }
-            Event::Start(Tag::HtmlBlock) => html_block = Some(String::new()),
-            Event::End(TagEnd::HtmlBlock) => {
-                let block = html_block.take().unwrap_or_default();
-                if !is_image_tag(block.trim_end()) {
-                    text.push(&block, line_of(range.start));
-                }
-                text.push("\n", line_of(range.start));
-            }
-            Event::Html(part) => {
-                if let Some(block) = html_block.as_mut() {
-                    block.push_str(&part);
-                }
-            }
-            Event::InlineHtml(part) if images == 0 => {
-                if is_image_tag(&part) {
-                    text.push("\n", line_of(range.start));
-                } else {
-                    text.push(&part, line_of(range.start));
-                }
-            }
-            Event::Text(part) if images == 0 => text.push(&part, line_of(range.start)),
-            Event::Code(part) if images == 0 => {
-                let line = line_of(range.start);
-                text.push(&with_line_breaks(&part, &body[range]), line);
-            }
-            Event::End(
-                TagEnd::Emphasis
-                | TagEnd::Strong
-                | TagEnd::Strikethrough
-                | TagEnd::Link
-                | TagEnd::Superscript
-                | TagEnd::Subscript,
-            ) => {}
-            Event::SoftBreak | Event::HardBreak | Event::End(_) => {
-                text.push("\n", line_of(range.start));
-            }
-            _ => {}
-        }
-    }
-    text.trimmed()
+
+    reading.blocks(&notras_markdown::read(body));
+    reading.text.trimmed()
 }
 
-/// Kept in parity with the editor's tokenizer: `should_find_the_wikilinks_the_editor_renders`
+/// Kept in parity with the editor's reader: `should_find_the_wikilinks_the_editor_renders`
 /// below and `src/components/editor/wikilink.spec.ts` assert one table of cases.
-pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink<'_>> {
+pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink> {
     let starts = line_starts(body);
     let Scan {
         shown, wikilinks, ..
@@ -1530,7 +777,7 @@ pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink<'_>> {
     let columns = Columns::new(&shown);
 
     wikilinks
-        .iter()
+        .into_iter()
         .filter(|link| !link.target.is_empty())
         .map(|link| {
             let open = link.span.start + usize::from(link.embed);
@@ -1568,13 +815,13 @@ pub(crate) fn destinations(body: &str) -> Vec<MarkdownLink> {
     links
         .into_iter()
         .map(|link| {
-            let (line, context, at) = line_at(body, &starts, &columns, link.span.start);
+            let (line, context, at) = line_at(body, &starts, &columns, link.at);
 
             MarkdownLink {
                 at,
                 context,
                 line,
-                shown_at: columns.between(starts[line - 1], link.span.start),
+                shown_at: columns.between(starts[line - 1], link.at),
                 target: link.target,
             }
         })
@@ -1644,15 +891,7 @@ impl ShownLine {
 /// Each line of `body` that shows prose, which is where a title can be
 /// mentioned. A title inside `[[...]]` or a markdown link is a link already.
 pub(crate) fn shown_lines(body: &str) -> Vec<ShownLine> {
-    let Scan {
-        link_spans,
-        mut prose,
-        shown,
-        ..
-    } = scan(body);
-    for span in link_spans {
-        prose[span].fill(false);
-    }
+    let Scan { prose, shown, .. } = scan(body);
     let title = body_title(body).map(|title| title.line);
     let starts = line_starts(body);
     let mut pieces = shown.iter().peekable();
@@ -1773,6 +1012,8 @@ impl<'a> TitleSearch<'a> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
     use proptest::prelude::*;
 
@@ -1841,6 +1082,108 @@ mod tests {
         }
     }
 
+    proptest! {
+        #[test]
+        fn should_read_a_note_of_any_shape(
+            pieces in prop::collection::vec(
+                prop::sample::select(vec![
+                    "a", "b c", " ", "  ", "\n", "\n\n", "\r\n", "\t", "*", "**", "_", "~~", "`",
+                    "[", "]", "(", ")", "!", "|", "\\", "<", ">", "&amp;", "&#x80;", "&copy;",
+                    "&nbsp;", "# ", "- ", "1. ", "> ", "- [ ] ", "http://x.co", "www.a.b", "a@b.co",
+                    "[[", "]]", "![[", "<b>", "</b>", "<br>", "<img src=\"x\">", "```\n", "    ",
+                    "é", "😀", "|-|", "[!NOTE]", "---", "===", "[x]: y", "<!--", "-->", "\u{a0}",
+                ]),
+                0..60,
+            ),
+        ) {
+            let body = pieces.concat();
+            let search = TitleSearch::new(&["a", "b c", "x.co"]);
+
+            for line in shown_lines(&body) {
+                search.find(&line.text, &line.prose);
+            }
+            wikilinks(&body);
+            destinations(&body);
+            let text = search_text(&body);
+            if !text.is_empty() {
+                prop_assert_eq!(search_text_lines(&body).len(), text.split('\n').count());
+            }
+        }
+    }
+
+    /// Whether the index read `read`, each a target, its line as shown and
+    /// the byte its link starts at there, where the editor draws `drawn`, each
+    /// a target and what its line shows before it and from it on.
+    fn reads_as_drawn(read: &[(String, String, usize)], drawn: &Value, lines: bool) -> bool {
+        let drawn = drawn.as_array().unwrap();
+
+        read.len() == drawn.len()
+            && read.iter().zip(drawn).all(|((target, context, at), link)| {
+                let (lead, rest) = context.split_at(*at);
+
+                target == link[0].as_str().unwrap()
+                    && (!lines
+                        || lead.ends_with(link[1].as_str().unwrap())
+                            && rest.starts_with(link[2].as_str().unwrap()))
+            })
+    }
+
+    /// `src/components/editor/index-parity.spec.ts` writes what the editor
+    /// draws for the same corpus, so the two sides are held to one file.
+    #[test]
+    fn should_read_the_links_of_a_fuzzed_note_as_the_editor_draws_them() {
+        let corpus = include_str!("../../../fixtures/index-parity.jsonl");
+        let mut differences = Vec::new();
+
+        for line in corpus.lines() {
+            let case: Value = serde_json::from_str(line).unwrap();
+            let markdown = case["markdown"].as_str().unwrap();
+            let lines = case["lines"].as_bool().unwrap();
+            let wikilinks: Vec<_> = wikilinks(markdown)
+                .into_iter()
+                .map(|link| (link.target, link.context, link.at))
+                .collect();
+            let mut links: Vec<_> = destinations(markdown)
+                .into_iter()
+                .map(|link| (link.target, link.context, link.at))
+                .collect();
+
+            // The editor draws two links to one place in a row as one link.
+            links.dedup_by(|next, kept| next.0 == kept.0);
+            for (kind, read) in [("wikilinks", &wikilinks), ("links", &links)] {
+                if !reads_as_drawn(read, &case[kind], lines) {
+                    differences.push(format!(
+                        "{kind} of {markdown:?}: read {read:?}, drawn {}",
+                        case[kind]
+                    ));
+                }
+            }
+        }
+
+        assert!(
+            differences.is_empty(),
+            "{} readings differ:\n{}",
+            differences.len(),
+            differences.join("\n")
+        );
+    }
+
+    #[test]
+    fn should_show_no_text_for_what_writes_a_line_break() {
+        for body in ["[[Atlas]] b\\\nc", "[[Atlas]] b  \nc"] {
+            assert_eq!(wikilinks(body)[0].context, "Atlas b", "{body:?}");
+        }
+    }
+
+    #[test]
+    fn should_show_a_line_break_in_a_table_cell_as_a_space() {
+        let body = "| a |\n| - |\n| b<br>[[Atlas]] |";
+        let found = wikilinks(body);
+
+        assert_eq!((found[0].context.as_str(), found[0].at), ("| b Atlas |", 4));
+        assert_eq!(search_text(body), "a\n\nb\n[[Atlas]]");
+    }
+
     #[test]
     fn should_mention_a_title_only_where_the_note_shows_it() {
         for (body, title, shows) in [
@@ -1853,6 +1196,8 @@ mod tests {
             ("snake\\_case", "snake", false),
             ("Atlas![x](y.png)s", "Atlas", true),
             ("`Atlas` <b title=\"Atlas\">", "Atlas", false),
+            ("> [!NOTE]\n> body", "note", false),
+            ("> \\[!NOTE]\n> body", "note", true),
         ] {
             assert_eq!(
                 !bare_mentions(body, title, false).is_empty(),
@@ -1872,7 +1217,7 @@ mod tests {
 
     #[test]
     fn should_resolve_the_shared_readable_title_cases() {
-        let cases: serde_json::Value =
+        let cases: Value =
             serde_json::from_str(include_str!("../../../fixtures/note-titles.json")).unwrap();
         for case in cases.as_array().unwrap() {
             let content = crate::note_file::in_line_feeds(case["content"].as_str().unwrap());
@@ -1906,20 +1251,6 @@ mod tests {
         assert!(!text.contains("wordnext"), "{text:?}");
         for hidden in ["hidden", "diagram", "definition"] {
             assert!(!text.contains(hidden), "{hidden} in {text:?}");
-        }
-    }
-
-    #[test]
-    fn should_recognize_the_image_tags_the_editor_draws() {
-        let cases: serde_json::Value =
-            serde_json::from_str(include_str!("../../../fixtures/image-tags.json")).unwrap();
-        for case in cases.as_array().unwrap() {
-            assert_eq!(
-                is_image_tag(case["html"].as_str().unwrap()),
-                case["image"].as_bool().unwrap(),
-                "{}",
-                case["name"]
-            );
         }
     }
 
@@ -1967,6 +1298,20 @@ mod tests {
         ] {
             assert_eq!(readable_text(body, None).text, expected, "{body}");
         }
+    }
+
+    #[test]
+    fn should_show_nothing_for_the_paragraph_an_empty_one_is_saved_as() {
+        let body = "title\n\na\n\n&nbsp;\n\nb &nbsp;";
+
+        assert_eq!(search_text(body), "a\n\nb &nbsp;");
+        assert_eq!(
+            shown_lines(body)
+                .iter()
+                .map(|line| (line.line, line.text.as_str()))
+                .collect::<Vec<_>>(),
+            [(1, "title"), (3, "a"), (7, "b &nbsp;")]
+        );
     }
 
     #[test]
@@ -2048,7 +1393,7 @@ mod tests {
         );
 
         let forms = destinations(
-            "[see [[a]]](x), [**r**][ref], [](e.md), <https://y> and www.z.dev\n\n[ref]: r.md",
+            "[see `a`](x), [**r**][ref], [](e.md), <https://y> and www.z.dev\n\n[ref]: r.md",
         );
         assert_eq!(
             forms
@@ -2058,7 +1403,6 @@ mod tests {
             [
                 ("see a, r, , https://y and www.z.dev", 0),
                 ("see a, r, , https://y and www.z.dev", 7),
-                ("see a, r, , https://y and www.z.dev", 10),
                 ("see a, r, , https://y and www.z.dev", 12),
                 ("see a, r, , https://y and www.z.dev", 26),
             ]
@@ -2098,13 +1442,11 @@ mod tests {
     }
 
     #[test]
-    fn should_window_a_line_whose_entity_shows_longer_than_it_is_written() {
-        let lead = "x ".repeat(200);
-        let body = format!("{lead}&nGt; [[Atlas]]");
-        let links = wikilinks(&body);
+    fn should_read_a_character_reference_as_the_editor_shows_it() {
+        let links = wikilinks("&copy; &amp; &#65;&#x80; \\\\&lt; [[Atlas]]");
 
-        assert!(links[0].context.ends_with("≫⃒ Atlas"));
-        assert!(links[0].context.len() < lead.len());
+        assert_eq!(links[0].context, "&copy; & A\u{20ac} \\< Atlas");
+        assert_eq!(links[0].at, 17);
     }
 
     #[test]
@@ -2164,19 +1506,30 @@ mod tests {
         );
     }
 
-    /// The wikilink parity table. `src/components/editor/wikilink.spec.ts`
-    /// asserts the same cases in the same order against the editor's parser,
-    /// so what the index records and what the editor renders as a pill can be
-    /// diffed by eye.
     #[test]
-    fn should_keep_the_rest_of_a_note_whose_mask_hides_a_wikilink() {
-        // `(` leaves the destination invalid until the mask covers it, so this
-        // wikilink never settles as drawn.
-        let body = "*[a]([[b(c]])* [[d]]";
+    fn should_read_a_wikilink_over_two_lines_as_text() {
+        let found = wikilinks("[[a\nb]] and ![[c\nd]] [[e]]");
 
-        let found: Vec<&str> = wikilinks(body).iter().map(|link| link.target).collect();
+        assert_eq!(
+            found
+                .iter()
+                .map(|link| (link.target.as_str(), link.context.as_str()))
+                .collect::<Vec<_>>(),
+            [("e", "d]] e")]
+        );
+    }
 
-        assert_eq!(found, ["d"]);
+    #[test]
+    fn should_read_the_alias_a_table_cell_writes_behind_an_escaped_pipe() {
+        let found = wikilinks("|a|\n|-|\n|see [[b\\|c]] and [[d\\|e\\|f]]|");
+
+        assert_eq!(
+            found
+                .iter()
+                .map(|link| (link.target.as_str(), link.context.as_str(), link.at))
+                .collect::<Vec<_>>(),
+            [("b", "|see c and [[d|e|f]]|", 5)]
+        );
     }
 
     #[test]
@@ -2186,7 +1539,7 @@ mod tests {
         assert_eq!(
             found
                 .iter()
-                .map(|link| (link.target, link.context.as_str(), link.at))
+                .map(|link| (link.target.as_str(), link.context.as_str(), link.at))
                 .collect::<Vec<_>>(),
             [("a#h", "see b here", 4)]
         );
@@ -2196,6 +1549,10 @@ mod tests {
         );
     }
 
+    /// The wikilink parity table. `src/components/editor/wikilink.spec.ts`
+    /// asserts the same cases in the same order against the editor's reader,
+    /// so what the index records and what the editor renders as a pill can be
+    /// diffed by eye.
     #[test]
     fn should_find_the_wikilinks_the_editor_renders() {
         // Held one-per-line against rustfmt so this table stays diffable by eye
@@ -2212,7 +1569,7 @@ mod tests {
             ("[[a|alias]]", &["a"]),
             ("[[a#h]]", &["a#h"]),
             ("[[a#h|b]]", &["a#h"]),
-            ("[[a|b|c]]", &["a"]),
+            ("[[a|b|c]]", &[]),
             ("[[#h]]", &["#h"]),
             ("![[x.png|400]]", &["x.png"]),
             ("[[ spaced ]]", &[" spaced "]),
@@ -2224,7 +1581,12 @@ mod tests {
             ("[a]([[b]])", &[]),
             ("[a]([[b]]) [[c]]", &["c"]),
             ("[[**a**]]", &["**a**"]),
-            ("[[a\\]]", &["a\\"]),
+            ("[[a\\]]", &[]),
+            // A line separator is text inside its line, so a title can open on one.
+            (
+                "[[\u{2028}a]] [[b\u{2029}c]]",
+                &["\u{2028}a", "b\u{2029}c"],
+            ),
             // An embed links to its note, and an escaped `!` leaves a plain wikilink.
             ("![[a]]", &["a"]),
             ("\\![[a]]", &["a"]),
@@ -2241,26 +1603,28 @@ mod tests {
             ("http://x[[a]]", &[]),
             ("http://x**y**[[a]]", &[]),
             ("http://x`y`[[a]]", &[]),
-            ("www.x*y*[[a]]", &[]),
-            // A bare URL inside emphasis ends where the emphasis closes.
-            ("*http://x*[[a]]", &["a"]),
-            ("**http://x**[[a]]", &["a"]),
-            ("~~http://x~~[[a]]", &["a"]),
+            // `www.x` names no host, so it is no URL.
+            ("www.x*y*[[a]]", &["a"]),
+            // A bare URL runs to the next space, through the delimiter that would
+            // close emphasis.
+            ("*http://x*[[a]]", &[]),
+            ("**http://x**[[a]]", &[]),
+            ("~~http://x~~[[a]]", &[]),
+            // An underscore in the host leaves no URL, so the emphasis closes.
             ("_http://x_[[a]]", &["a"]),
-            ("a *b http://x*[[c]]", &["c"]),
-            ("x*http://y*[[a]]", &["a"]),
-            ("*http://x*~~[[a]]~~", &["a"]),
-            ("*http://x*_[[a]]_", &["a"]),
-            ("**http://x**__[[a]]__", &["a"]),
-            // The editor closes no emphasis at a `*` between punctuation and `~` then anything but whitespace, punctuation or a symbol.
+            ("a *b http://x*[[c]]", &[]),
+            ("x*http://y*[[a]]", &[]),
+            ("*http://x*~~[[a]]~~", &[]),
+            ("*http://x*_[[a]]_", &[]),
+            ("**http://x**__[[a]]__", &[]),
             ("*http://x(a)*~~c[[b]]~~", &[]),
-            ("*http://x(a)*~~[[b]]~~", &["b"]),
-            ("***http://x(a)***~~[[b]]~~", &["b"]),
-            ("_http://x(a)_~~[[b]]~~", &["b"]),
-            ("*http://xe\u{301}*~~[[b]]~~", &["b"]),
-            ("*http://x$*~~[[b]]~~", &["b"]),
+            ("*http://x(a)*~~[[b]]~~", &[]),
+            ("***http://x(a)***~~[[b]]~~", &[]),
+            ("_http://x(a)_~~[[b]]~~", &[]),
+            ("*http://xe\u{301}*~~[[b]]~~", &[]),
+            ("*http://x$*~~[[b]]~~", &[]),
             ("*http://x(a)*~~\u{85}[[b]]~~", &[]),
-            ("*http://x(a)*~~\u{feff}[[b]]~~", &["b"]),
+            ("*http://x(a)*~~\u{feff}[[b]]~~", &[]),
             // The editor's table unescapes `\|` before reading a cell, so the `|` it leaves starts no `www.` URL and the wikilink stands.
             ("|a|\n|-|\n|\\|www.github.com[[b]]|", &["b"]),
             // A bracket behind an odd run of backslashes is text.
@@ -2334,7 +1698,8 @@ mod tests {
         ];
 
         for (markdown, expected) in cases {
-            let found: Vec<&str> = wikilinks(markdown).iter().map(|link| link.target).collect();
+            let links = wikilinks(markdown);
+            let found: Vec<&str> = links.iter().map(|link| link.target.as_str()).collect();
             assert_eq!(&found, expected, "scanning {markdown:?}");
         }
     }
@@ -2360,6 +1725,7 @@ mod tests {
             ("[a](b\\(1\\).md)", &["b(1).md"]),
             ("[a][r]\n\n[r]: b.md", &["b.md"]),
             ("[b.md][]\n\n[b.md]: b.md", &["b.md"]),
+            // A URL, an anchor, an absolute path, or another kind of file is not a note.
             ("<http://x>", &[]),
             ("[a](http://x/b.md)", &[]),
             ("[a](file:///x/b.md)", &[]),
@@ -2369,16 +1735,19 @@ mod tests {
             ("[a](b.txt)", &[]),
             ("[a](b.md.txt)", &[]),
             ("[a](.md)", &[]),
+            // The extension is the last one, and case does not matter.
             ("[a](b.MD.md)", &["b.MD.md"]),
             ("[a](b.markdown)", &["b.markdown"]),
             ("[a](b.md?x=1)", &["b.md?x=1"]),
             ("[a](b.md#^block)", &["b.md#^block"]),
             ("[a](b.md#h?x)", &["b.md#h?x"]),
             ("[a](notes/../b.md)", &["notes/../b.md"]),
+            // Where the editor renders no link, the index records none.
             ("![i](b.md)", &[]),
             ("```\n[a](b.md)\n```", &[]),
             ("`[a](b.md)`", &[]),
             ("<span>[a](b.md)</span>", &[]),
+            // Inline containers.
             ("# [a](b.md)", &["b.md"]),
             ("- [a](b.md)", &["b.md"]),
             ("[**a**](b.md)", &["b.md"]),
@@ -2386,7 +1755,12 @@ mod tests {
             ("[a](b.md)[c](d.md)", &["b.md", "d.md"]),
             ("[a](b.md \"t\") x [[b]]", &["b.md"]),
             ("[[a]](b.md)", &[]),
+            // A wikilink in a label leaves the brackets around it as text.
+            ("[see [[a]]](b.md)", &[]),
             ("see http://x[a](b.md)", &[]),
+            // A link with nothing in its label draws nothing to follow.
+            ("[](b.md)", &[]),
+            ("[![c](d.png)](b.md)", &["b.md"]),
         ];
 
         for (markdown, expected) in cases {

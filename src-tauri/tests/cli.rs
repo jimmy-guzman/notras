@@ -883,8 +883,9 @@ fn should_read_the_folder_the_app_saved_whatever_else_settings_hold() {
 fn should_answer_where_every_write_is_blocked() {
     let library = Library::new();
     // More than SQLite sorts in its cache, so it reaches for a temporary file.
-    let links: String = (0..60)
-        .map(|number| format!("[[{number}{}]]\n", "long ".repeat(10_000)))
+    // A wikilink holds 1,000 bytes at most.
+    let links: String = (0..3_200)
+        .map(|number| format!("[[{number}{}]]\n", "long ".repeat(190)))
         .collect();
     library.write("big.md", &format!("# Big\n{links}"));
     for args in [&["search", "big"][..], &["links", "big"], &["graph"]] {

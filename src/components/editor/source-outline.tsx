@@ -1,21 +1,19 @@
+import { readMarkdown } from "@notras/markdown";
+import type { Block, Spanned } from "@notras/markdown";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import type { Token, Tokens } from "marked";
 import { useDeferredValue, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { parseNote } from "@/core/frontmatter";
-import { bodyTitle, lineBreaks } from "@/core/notes";
+import { titleSource } from "@/core/notes";
 
 import { DEEPEST_LEVEL } from "./heading-navigation";
-import { createNoteMarked } from "./marked-blocks";
 
 interface SourceHeading {
   level: number;
-  /** The source line the heading starts on. */
-  line: number;
   /** The heading line's start as a character offset into the source. */
   offset: number;
   text: string;
@@ -23,70 +21,58 @@ interface SourceHeading {
 
 const INDENT = ["ps-0", "ps-3", "ps-6"];
 
-const LINE_FEED = /\n/gu;
-
-const marked = createNoteMarked();
-
-function isHeading(token: Token): token is Tokens.Heading {
-  return token.type === "heading";
-}
-
-function isList(token: Token): token is Tokens.List {
-  return token.type === "list";
-}
-
-/** The h1 to h3 headings and the line each starts on, inside quotes and list items too, as the note view finds them. */
-function headingLines(tokens: Token[], firstLine: number) {
-  const found: { level: number; line: number; text: string }[] = [];
-  let line = firstLine;
-
-  for (const token of tokens) {
-    if (isHeading(token)) {
-      const text = token.text.trim();
-
-      if (token.depth <= DEEPEST_LEVEL && text !== "") {
-        found.push({ level: token.depth, line, text });
-      }
-    } else if (isList(token)) {
-      found.push(...headingLines(token.items, line));
-    } else if (token.type === "blockquote" || token.type === "list_item") {
-      found.push(...headingLines(token.tokens ?? [], line));
+/** The h1 to h3 headings of `body` as its source writes them, inside quotes and list items too, as the note view finds them. */
+function headingsIn(blocks: Spanned<Block>[], body: string): SourceHeading[] {
+  return blocks.flatMap((block) => {
+    if (block.type === "list") {
+      return headingsIn(
+        block.items.flatMap((item) => item.blocks),
+        body
+      );
     }
 
-    line += lineBreaks(token.raw);
-  }
+    if (block.type === "blockQuote") {
+      return headingsIn(block.blocks, body);
+    }
 
-  return found;
-}
+    const [first] = block.type === "heading" ? block.inlines : [];
+    const last = block.type === "heading" ? block.inlines.at(-1) : undefined;
 
-/** Where each line of `source` starts, as a UTF-16 offset like the editor's positions. */
-function lineOffsets(source: string) {
-  return [
-    0,
-    ...Array.from(source.matchAll(LINE_FEED), (found) => found.index + 1),
-  ];
+    if (
+      block.type !== "heading" ||
+      block.level > DEEPEST_LEVEL ||
+      first === undefined ||
+      last === undefined
+    ) {
+      return [];
+    }
+
+    const text = body.slice(first.start, last.end).trim();
+
+    return text === ""
+      ? []
+      : [
+          {
+            level: block.level,
+            offset: body.lastIndexOf("\n", block.start - 1) + 1,
+            text,
+          },
+        ];
+  });
 }
 
 /** The body's h1 to h3 headings, less the h1 the tab shows as the title. */
 function sourceHeadings(source: string): SourceHeading[] {
   const { body } = parseNote(source);
-  const start = lineBreaks(source) - lineBreaks(body);
-  const offsets = lineOffsets(source);
-  const title = bodyTitle(body);
-  const titleLine = title?.depth === 1 ? start + title.line : -1;
+  const start = source.length - body.length;
+  const title = titleSource(source)?.from;
 
-  return headingLines(marked.lexer(body), start).flatMap((heading) => {
-    if (heading.level === 1 && heading.line === titleLine) {
-      return [];
-    }
+  return headingsIn(readMarkdown(body), body).flatMap((heading) => {
+    const offset = start + heading.offset;
 
-    const offset = offsets[heading.line];
-
-    if (offset === undefined) {
-      throw new RangeError(`The source has no line ${heading.line}`);
-    }
-
-    return [{ ...heading, offset }];
+    return heading.level === 1 && offset === title
+      ? []
+      : [{ ...heading, offset }];
   });
 }
 
@@ -194,13 +180,13 @@ interface SourceOutlineProps {
 
 /** The markdown source's headings, drawn into the note panel. */
 export function SourceOutline({ editor, host }: SourceOutlineProps) {
-  // The text, not the headings, so a caret move never lexes the note.
+  // The text, not the headings, so a caret move never reads the note.
   const source = useEditorState({
     editor,
     selector: ({ editor: instance }) => instance.state.doc.textContent,
   });
 
-  // Lexing a 450 KB note takes about 34ms, so a keystroke commits first and
+  // Reading a 440 KB note takes about 38ms, so a keystroke commits first and
   // the headings follow in a render React can interrupt.
   const settled = useDeferredValue(source);
   const headings = sourceHeadings(settled);

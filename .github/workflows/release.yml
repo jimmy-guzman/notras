@@ -106,18 +106,26 @@ jobs:
         with:
           save-cache: false
 
+      # Ahead of Node, since installing the dependencies builds the Markdown
+      # reader.
+      - name: 🏗️ Setup Rust
+        uses: $/.github/actions/setup-rust
+        with:
+          shared-key: release
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown' || 'wasm32-unknown-unknown' }}
+
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: wasm-bindgen@0.2.130
+          fallback: none
+
       # The ubuntu leg keys the pnpm store on `runner.os`, the same key the
       # direct run writes on this push. CI owns it.
       - name: 🏗️ Setup Node
         uses: $/.github/actions/setup-node
         with:
           save-cache: false
-
-      - name: 🏗️ Setup Rust
-        uses: $/.github/actions/setup-rust
-        with:
-          shared-key: release
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: 🆔 Resolve Release
         id: release

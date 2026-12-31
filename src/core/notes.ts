@@ -1,6 +1,5 @@
-import { decodeHTML } from "entities";
-import { Marked } from "marked";
-import type { Token, Tokens } from "marked";
+import { readMarkdown } from "@notras/markdown";
+import type { Block, Inline, Spanned } from "@notras/markdown";
 
 import { parseNote } from "./frontmatter";
 
@@ -80,26 +79,11 @@ export function filenameFromTitle(title: string) {
   return slug === "" ? "untitled" : slug;
 }
 
-const WIKILINK_TITLE = String.raw`[^\n[\]]+`;
-const WHOLE_WIKILINK_TITLE = new RegExp(`^${WIKILINK_TITLE}$`, "u");
-
-/** `[[title]]` at the start of the text, its title in the `title` group. */
-export const WIKILINK_TOKEN = new RegExp(
-  String.raw`^\[\[(?<title>${WIKILINK_TITLE})\]\]`,
-  "u"
-);
-
-/** `![[title]]` at the start of the text, its title in the `title` group. */
-export const EMBED_TOKEN = new RegExp(
-  String.raw`^!\[\[(?<title>${WIKILINK_TITLE})\]\]`,
-  "u"
-);
-
 /**
  * A wikilink's `note#heading|alias` the way Obsidian writes it: the note it
  * names, the heading inside that note, the alias, the link before the alias,
  * and the label a pill shows, which is the alias or else the link. Kept in
- * parity with `split_wikilink` in `crates/notras-core/src/markdown.rs`.
+ * parity with `wikilink_parts` in `crates/notras-core/src/markdown.rs`.
  */
 export function wikilinkParts(title: string) {
   const bar = title.indexOf("|");
@@ -116,86 +100,58 @@ export function wikilinkParts(title: string) {
   };
 }
 
-/** Whether `title` reads back as a wikilink's or an embed's title once saved. */
-export function isWikilinkTitle(title: string) {
-  return WHOLE_WIKILINK_TITLE.test(title);
-}
-
 const TITLE_SPACE = /\s+/gu;
 const FRONTMATTER_TITLE = /^title\s*:/u;
-
-const titleMarkdown = new Marked({
-  extensions: [
-    {
-      level: "inline",
-      name: "codespan",
-      start: (source) => source.indexOf("[["),
-      tokenizer: (source) => {
-        const match = WIKILINK_TOKEN.exec(source);
-
-        return match === null
-          ? undefined
-          : {
-              raw: match[0],
-              text: wikilinkParts(match.groups?.title ?? "").label,
-              type: "codespan",
-            };
-      },
-    },
-    {
-      level: "inline",
-      name: "image",
-      start: (source) => source.indexOf("![["),
-      tokenizer: (source) => {
-        const match = EMBED_TOKEN.exec(source);
-
-        return match === null ? undefined : { raw: match[0], type: "image" };
-      },
-    },
-  ],
-  gfm: true,
-});
 
 /** How many line breaks `text` holds, in line feeds alone as the native side hands a note over. */
 export function lineBreaks(text: string) {
   return text.split("\n").length - 1;
 }
 
-function isList(token: Token): token is Tokens.List {
-  return token.type === "list";
-}
-
-function isHeading(token: Token): token is Tokens.Heading {
-  return token.type === "heading";
-}
-
-function hasText(token: Token): token is Token & { text: string } {
-  return "text" in token && typeof token.text === "string";
-}
-
-function inlineTitle(tokens: Token[]): string {
-  return tokens
-    .map((token) => {
-      switch (token.type) {
-        case "image":
-        case "html": {
-          return "\n".repeat(lineBreaks(token.raw));
+/**
+ * The text a title takes from each inline, a line for each line of the
+ * source. It reads through a pair of tags, and takes a wikilink's label and
+ * nothing for an embed.
+ */
+function inlineTitle(inlines: Spanned<Inline>[], source: string): string {
+  return inlines
+    .map((inline) => {
+      switch (inline.type) {
+        case "htmlInline": {
+          return inline.inlines.length === 0
+            ? "\n".repeat(lineBreaks(source.slice(inline.start, inline.end)))
+            : inlineTitle(inline.inlines, source);
         }
 
-        case "br": {
+        case "image": {
+          return "\n".repeat(
+            lineBreaks(source.slice(inline.start, inline.end))
+          );
+        }
+
+        case "lineBreak":
+        case "softBreak": {
           return "\n";
         }
 
-        case "codespan": {
-          return hasText(token) ? token.text : "";
+        case "code":
+        case "text": {
+          return inline.literal;
+        }
+
+        case "wikiLink": {
+          return inline.embed ? "" : wikilinkParts(inline.title).label;
+        }
+
+        case "emph":
+        case "link":
+        case "strikethrough":
+        case "strong": {
+          return inlineTitle(inline.inlines, source);
         }
 
         default: {
-          if ("tokens" in token && token.tokens !== undefined) {
-            return inlineTitle(token.tokens);
-          }
-
-          return hasText(token) ? decodeHTML(token.text) : "";
+          return inline satisfies never;
         }
       }
     })
@@ -216,72 +172,52 @@ export const CALLOUTS = [
   "caution",
 ] as const;
 
-/** GitHub reads a quote as an alert when its first line holds only this. */
-export const CALLOUT_MARKER = new RegExp(
-  String.raw`^\[!(?<type>${CALLOUTS.join("|")})\][ \t]*(?:\n|$)`,
-  "iu"
-);
-
-/**
- * Whether a quote opens on a callout marker. The source keeps an escaped
- * bracket as text, and the first inline token catches a marker a reference
- * definition turned into a link, as the editor reads it.
- */
-function opensCallout(token: Token) {
-  const [first] = token.type === "blockquote" ? (token.tokens ?? []) : [];
-
-  return (
-    first?.type === "paragraph" &&
-    first.tokens?.[0]?.type === "text" &&
-    CALLOUT_MARKER.test(first.raw)
-  );
-}
-
-/** The title in `tokens`; `skipLines` leaves out the first block's opening lines, such as a callout's marker. */
-function tokenTitle(
-  tokens: Token[],
-  firstLine: number,
-  skipLines = 0
-): TitleAt | undefined {
-  let line = firstLine;
-  let found: TitleAt | undefined;
-
-  for (const [index, token] of tokens.entries()) {
-    const skip = index === 0 ? skipLines : 0;
-
-    if (isList(token)) {
-      found = tokenTitle(token.items, line);
-    } else if (token.type === "blockquote" || token.type === "list_item") {
-      found = tokenTitle(token.tokens ?? [], line, opensCallout(token) ? 1 : 0);
-    } else if (
-      token.type === "heading" ||
-      token.type === "paragraph" ||
-      token.type === "text"
-    ) {
-      const lines = inlineTitle(token.tokens ?? []).split("\n");
-
-      const first = [...lines.entries()].find(
-        ([at, text]) => at >= skip && text.trim() !== ""
-      );
-
-      found =
-        first === undefined
-          ? undefined
-          : {
-              depth: isHeading(token) ? token.depth : undefined,
-              line: line + first[0],
-              title: first[1].trim().replaceAll(TITLE_SPACE, " "),
-            };
-    }
-
-    if (found !== undefined) {
-      break;
-    }
-
-    line += lineBreaks(token.raw);
+/** The blocks a list or a quote holds. */
+function nestedIn(block: Spanned<Block>) {
+  if (block.type === "list") {
+    return block.items.flatMap((item) => item.blocks);
   }
 
-  return found;
+  return block.type === "blockQuote" ? block.blocks : undefined;
+}
+
+/** The first readable line of a heading or a paragraph. */
+function lineTitle(block: Spanned<Block>, source: string): TitleAt | undefined {
+  if (block.type !== "heading" && block.type !== "paragraph") {
+    return undefined;
+  }
+
+  const lines = inlineTitle(block.inlines, source).split("\n");
+  const first = [...lines.entries()].find(([, text]) => text.trim() !== "");
+
+  return first === undefined
+    ? undefined
+    : {
+        depth: block.type === "heading" ? block.level : undefined,
+        line: lineBreaks(source.slice(0, block.start)) + first[0],
+        title: first[1].trim().replaceAll(TITLE_SPACE, " "),
+      };
+}
+
+/** The title in `blocks`. */
+function blockTitle(
+  blocks: Spanned<Block>[],
+  source: string
+): TitleAt | undefined {
+  for (const block of blocks) {
+    const nested = nestedIn(block);
+
+    const found =
+      nested === undefined
+        ? lineTitle(block, source)
+        : blockTitle(nested, source);
+
+    if (found !== undefined) {
+      return found;
+    }
+  }
+
+  return undefined;
 }
 
 /** Enough for a title and the block after it in nearly every note. */
@@ -308,7 +244,7 @@ const PARAGRAPH_BREAK =
  */
 function windowTitle(body: string, end: number) {
   const window = body.slice(0, end);
-  const found = tokenTitle(titleMarkdown.lexer(window), 0);
+  const found = blockTitle(readMarkdown(window), window);
   const whole = window.split("\n").slice(0, -1);
 
   return found !== undefined &&
@@ -321,8 +257,8 @@ function windowTitle(body: string, end: number) {
  * The first readable source line, excluding code, images, embeds, HTML and
  * tables.
  *
- * Lexing a 450 KB note takes 20ms and this runs on every keystroke, so the
- * lexer reads a window that doubles until it holds the answer.
+ * Reading a 440 KB note takes 38ms and this runs on every keystroke, so the
+ * parser reads a window that doubles until it holds the answer.
  */
 export function bodyTitle(body: string) {
   for (let end = TITLE_WINDOW; end < body.length; end *= 2) {
@@ -338,7 +274,7 @@ export function bodyTitle(body: string) {
     }
   }
 
-  return tokenTitle(titleMarkdown.lexer(body), 0);
+  return blockTitle(readMarkdown(body), body);
 }
 
 /** The content supplying a title and its complete source-line range. */

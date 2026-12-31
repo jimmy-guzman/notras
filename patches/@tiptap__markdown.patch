@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164458daa1a 100644
+index 07e48db7b776a4fb588331e3ec0021077e535fc5..6d4ee846c3cf65cdd262a9e9ec424450b692b8f9 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -213,10 +213,14 @@ function collectMarkSpanTexts(nodes) {
@@ -72,49 +72,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  				continuing = marks;
  				continue;
  			}
-@@ -592,8 +624,8 @@ var MarkdownManager = class {
- 		const createTokenizerHelpers = this.createTokenizerHelpers.bind(this);
- 		const createLexer = this.createLexer.bind(this);
- 		let startCb;
--		if (!start) startCb = (src) => {
--			const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()));
-+		if (!start) startCb = function(src) {
-+			const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()));
- 			if (result && result.raw) return src.indexOf(result.raw);
- 			return -1;
- 		};
-@@ -974,20 +1006,18 @@ var MarkdownManager = class {
- 	*/
- 	applyMarkToContent(markType, content, attrs) {
- 		return content.map((node) => {
--			if (node.type === "text") {
--				const existingMarks = node.marks || [];
--				const newMark = attrs ? {
--					type: markType,
--					attrs
--				} : { type: markType };
--				return {
--					...node,
--					marks: [...existingMarks, newMark]
--				};
--			}
-+			if (node.content && !this.codeTypes.has(node.type)) return {
-+				...node,
-+				content: this.applyMarkToContent(markType, node.content, attrs)
-+			};
-+			const existingMarks = node.marks || [];
-+			const newMark = attrs ? {
-+				type: markType,
-+				attrs
-+			} : { type: markType };
- 			return {
- 				...node,
--				content: node.content ? this.applyMarkToContent(markType, node.content, attrs) : void 0
-+				marks: [...existingMarks, newMark]
- 			};
- 		});
- 	}
-@@ -1246,7 +1276,7 @@ var MarkdownManager = class {
+@@ -1246,7 +1278,7 @@ var MarkdownManager = class {
  	*/
  	renderNodesWithMarkBoundaries(nodes, parentNode, separator = "", level = 0) {
  		const result = /* @__PURE__ */ new Map();
@@ -123,7 +81,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  		const activeMarks = /* @__PURE__ */ new Map();
  		const reopenWithHtmlOnNextOpen = /* @__PURE__ */ new Set();
  		const markOpeningModes = /* @__PURE__ */ new Map();
-@@ -1259,22 +1289,10 @@ var MarkdownManager = class {
+@@ -1259,22 +1291,10 @@ var MarkdownManager = class {
  				var _textContent$match$, _textContent$match, _result$get;
  				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode);
  				const currentMarks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
@@ -150,7 +108,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  				textContent = textContent.slice(leadingWhitespace.length);
  				marksToOpen.forEach(({ type, mark }) => {
  					var _markSpanTexts$i2;
-@@ -1284,52 +1302,37 @@ var MarkdownManager = class {
+@@ -1284,52 +1304,37 @@ var MarkdownManager = class {
  					markOpeningModes.set(type, openingMode);
  					reopenWithHtmlOnNextOpen.delete(type);
  				});
@@ -211,7 +169,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
 +				const firstClosingIndex = activeMarkTypes.findIndex((markType) => {
 +					const currentMark = currentMarks.get(markType);
 +					return !currentMark || !(0, _tiptap_core.attrsEqual)(currentMark.attrs, activeMarks.get(markType).attrs);
-+				});
+ 				});
 +				const marksToClose = firstClosingIndex === -1 ? [] : activeMarkTypes.slice(firstClosingIndex).reverse();
 +				let beforeMarkdown = this.closeMarks(marksToClose, activeMarks, markOpeningModes, markSpanTexts[i - 1]);
 +				this.getMarksToOpenForSerialization(activeMarks, currentMarks, pieces.slice(i + 1)).reverse().forEach(({ type, mark }) => {
@@ -220,7 +178,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
 +					activeMarks.set(type, mark);
 +					markOpeningModes.set(type, openingMode);
 +					reopenWithHtmlOnNextOpen.delete(type);
- 				});
++				});
 +				const endingMarks = findMarksToCloseAtEnd(activeMarks, currentMarks, nextNode, this.markSetsEqual.bind(this));
 +				const openMarkTypes = Array.from(activeMarks.keys());
 +				const firstEndingIndex = openMarkTypes.findIndex((markType) => endingMarks.includes(markType));
@@ -228,7 +186,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1394,6 +1397,14 @@ var MarkdownManager = class {
+@@ -1394,6 +1399,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -243,7 +201,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  	/**
  	* Get the closing markdown syntax for a mark type.
  	*/
-@@ -1460,21 +1471,25 @@ var MarkdownManager = class {
+@@ -1460,21 +1473,25 @@ var MarkdownManager = class {
  	* markdown and the last becomes the outermost. Two stable signals drive
  	* the order — neither one inspects any rendered markdown:
  	*
@@ -276,7 +234,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  		const byRankInnerFirst = (a, b) => {
  			var _this$extensionRanks$, _this$extensionRanks$2;
  			const rankA = (_this$extensionRanks$ = this.extensionRanks.get(a.type)) !== null && _this$extensionRanks$ !== void 0 ? _this$extensionRanks$ : Number.MAX_SAFE_INTEGER;
-@@ -1482,9 +1497,9 @@ var MarkdownManager = class {
+@@ -1482,9 +1499,9 @@ var MarkdownManager = class {
  			if (rankA !== rankB) return rankB - rankA;
  			return a.type.localeCompare(b.type);
  		};
@@ -290,7 +248,7 @@ index 07e48db7b776a4fb588331e3ec0021077e535fc5..2e16fc19d8f59f455c2206276084a164
  };
  // src/Extension.ts
 diff --git a/dist/index.js b/dist/index.js
-index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958b8e4b681 100644
+index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..0d9739bbc7b5494e7fd20a24fcfa787f483ec929 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -212,10 +212,14 @@ function collectMarkSpanTexts(nodes) {
@@ -363,49 +321,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  				continuing = marks;
  				continue;
  			}
-@@ -591,8 +623,8 @@ var MarkdownManager = class {
- 		const createTokenizerHelpers = this.createTokenizerHelpers.bind(this);
- 		const createLexer = this.createLexer.bind(this);
- 		let startCb;
--		if (!start) startCb = (src) => {
--			const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()));
-+		if (!start) startCb = function(src) {
-+			const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()));
- 			if (result && result.raw) return src.indexOf(result.raw);
- 			return -1;
- 		};
-@@ -973,20 +1005,18 @@ var MarkdownManager = class {
- 	*/
- 	applyMarkToContent(markType, content, attrs) {
- 		return content.map((node) => {
--			if (node.type === "text") {
--				const existingMarks = node.marks || [];
--				const newMark = attrs ? {
--					type: markType,
--					attrs
--				} : { type: markType };
--				return {
--					...node,
--					marks: [...existingMarks, newMark]
--				};
--			}
-+			if (node.content && !this.codeTypes.has(node.type)) return {
-+				...node,
-+				content: this.applyMarkToContent(markType, node.content, attrs)
-+			};
-+			const existingMarks = node.marks || [];
-+			const newMark = attrs ? {
-+				type: markType,
-+				attrs
-+			} : { type: markType };
- 			return {
- 				...node,
--				content: node.content ? this.applyMarkToContent(markType, node.content, attrs) : void 0
-+				marks: [...existingMarks, newMark]
- 			};
- 		});
- 	}
-@@ -1245,7 +1275,7 @@ var MarkdownManager = class {
+@@ -1245,7 +1277,7 @@ var MarkdownManager = class {
  	*/
  	renderNodesWithMarkBoundaries(nodes, parentNode, separator = "", level = 0) {
  		const result = /* @__PURE__ */ new Map();
@@ -414,7 +330,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  		const activeMarks = /* @__PURE__ */ new Map();
  		const reopenWithHtmlOnNextOpen = /* @__PURE__ */ new Set();
  		const markOpeningModes = /* @__PURE__ */ new Map();
-@@ -1258,22 +1288,10 @@ var MarkdownManager = class {
+@@ -1258,22 +1290,10 @@ var MarkdownManager = class {
  				var _textContent$match$, _textContent$match, _result$get;
  				let textContent = this.encodeTextForMarkdown(node.text || "", node, parentNode);
  				const currentMarks = new Map((node.marks || []).map((mark) => [mark.type, mark]));
@@ -441,7 +357,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  				textContent = textContent.slice(leadingWhitespace.length);
  				marksToOpen.forEach(({ type, mark }) => {
  					var _markSpanTexts$i2;
-@@ -1283,52 +1301,37 @@ var MarkdownManager = class {
+@@ -1283,52 +1303,37 @@ var MarkdownManager = class {
  					markOpeningModes.set(type, openingMode);
  					reopenWithHtmlOnNextOpen.delete(type);
  				});
@@ -502,7 +418,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
 +				const firstClosingIndex = activeMarkTypes.findIndex((markType) => {
 +					const currentMark = currentMarks.get(markType);
 +					return !currentMark || !attrsEqual(currentMark.attrs, activeMarks.get(markType).attrs);
-+				});
+ 				});
 +				const marksToClose = firstClosingIndex === -1 ? [] : activeMarkTypes.slice(firstClosingIndex).reverse();
 +				let beforeMarkdown = this.closeMarks(marksToClose, activeMarks, markOpeningModes, markSpanTexts[i - 1]);
 +				this.getMarksToOpenForSerialization(activeMarks, currentMarks, pieces.slice(i + 1)).reverse().forEach(({ type, mark }) => {
@@ -511,7 +427,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
 +					activeMarks.set(type, mark);
 +					markOpeningModes.set(type, openingMode);
 +					reopenWithHtmlOnNextOpen.delete(type);
- 				});
++				});
 +				const endingMarks = findMarksToCloseAtEnd(activeMarks, currentMarks, nextNode, this.markSetsEqual.bind(this));
 +				const openMarkTypes = Array.from(activeMarks.keys());
 +				const firstEndingIndex = openMarkTypes.findIndex((markType) => endingMarks.includes(markType));
@@ -519,7 +435,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  				result.set(index, beforeMarkdown + nodeContent + afterMarkdown);
  			}
  		});
-@@ -1393,6 +1396,14 @@ var MarkdownManager = class {
+@@ -1393,6 +1398,14 @@ var MarkdownManager = class {
  			throw new Error(`Failed to get mark opening for ${markType}: ${err}`);
  		}
  	}
@@ -534,7 +450,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  	/**
  	* Get the closing markdown syntax for a mark type.
  	*/
-@@ -1459,21 +1470,25 @@ var MarkdownManager = class {
+@@ -1459,21 +1472,25 @@ var MarkdownManager = class {
  	* markdown and the last becomes the outermost. Two stable signals drive
  	* the order — neither one inspects any rendered markdown:
  	*
@@ -567,7 +483,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  		const byRankInnerFirst = (a, b) => {
  			var _this$extensionRanks$, _this$extensionRanks$2;
  			const rankA = (_this$extensionRanks$ = this.extensionRanks.get(a.type)) !== null && _this$extensionRanks$ !== void 0 ? _this$extensionRanks$ : Number.MAX_SAFE_INTEGER;
-@@ -1481,9 +1496,9 @@ var MarkdownManager = class {
+@@ -1481,9 +1498,9 @@ var MarkdownManager = class {
  			if (rankA !== rankB) return rankB - rankA;
  			return a.type.localeCompare(b.type);
  		};
@@ -581,7 +497,7 @@ index 13477b35cc3c2230ea9d1d31ea98c05a8e2ea673..77071cab0a8141072ca19c2459c89958
  };
  // src/Extension.ts
 diff --git a/src/MarkdownManager.ts b/src/MarkdownManager.ts
-index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d711062f2a0 100644
+index 09b28dde480edf9a8309adcce7f665cfab324e05..326205f75554a36156cd35ab73951fd5ed65213f 100644
 --- a/src/MarkdownManager.ts
 +++ b/src/MarkdownManager.ts
 @@ -25,17 +25,16 @@ import type { Lexer, Token, TokenizerExtension, TokenizerThis, marked } from 'ma
@@ -603,52 +519,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
  import { htmlContainsUnrecognizedTag } from './utils/htmlTagDetection.js'
  
  export class MarkdownManager {
-@@ -268,12 +267,13 @@ export class MarkdownManager {
-     const createTokenizerHelpers = this.createTokenizerHelpers.bind(this)
-     const createLexer = this.createLexer.bind(this)
- 
--    let startCb: (src: string) => number
-+    let startCb: (this: TokenizerThis, src: string) => number
- 
-     if (!start) {
--      startCb = (src: string) => {
-+      startCb = function (src) {
-         // For other tokenizers, try to find a match and return its position
--        const result = tokenize(src, [], this.createTokenizerHelpers(this.createLexer()))
-+        // A new lexer takes over marked's shared tokenizer, so probe with the running one
-+        const result = tokenize(src, [], createTokenizerHelpers(this.lexer ?? createLexer()))
-         if (result && result.raw) {
-           const index = src.indexOf(result.raw)
-           return index
-@@ -891,20 +891,20 @@ export class MarkdownManager {
-    */
-   private applyMarkToContent(markType: string, content: JSONContent[], attrs?: any): JSONContent[] {
-     return content.map(node => {
--      if (node.type === 'text') {
--        // Add the mark to existing marks or create new marks array
--        const existingMarks = node.marks || []
--        const newMark = attrs ? { type: markType, attrs } : { type: markType }
-+      // A code node's text is literal and takes no marks, so the node carries them
-+      if (node.content && !this.codeTypes.has(node.type)) {
-         return {
-           ...node,
--          marks: [...existingMarks, newMark],
-+          content: this.applyMarkToContent(markType, node.content, attrs),
-         }
-       }
- 
--      // For non-text nodes, recursively apply to content
-+      // Leaf nodes carry the mark themselves
-+      const existingMarks = node.marks || []
-+      const newMark = attrs ? { type: markType, attrs } : { type: markType }
-       return {
-         ...node,
--        content: node.content ? this.applyMarkToContent(markType, node.content, attrs) : undefined,
-+        marks: [...existingMarks, newMark],
-       }
-     })
-   } /**
-@@ -1321,7 +1321,7 @@ export class MarkdownManager {
+@@ -1321,7 +1320,7 @@ export class MarkdownManager {
      level = 0,
    ): string {
      const result = new Map<number, string>()
@@ -657,7 +528,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
      const activeMarks: Map<string, any> = new Map()
      const reopenWithHtmlOnNextOpen = new Set<string>()
      const markOpeningModes = new Map<string, 'markdown' | 'html'>()
-@@ -1338,55 +1338,22 @@ export class MarkdownManager {
+@@ -1338,55 +1337,22 @@ export class MarkdownManager {
          let textContent = this.encodeTextForMarkdown(node.text || '', node, parentNode)
          const currentMarks = new Map((node.marks || []).map(mark => [mark.type, mark]))
  
@@ -726,7 +597,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
          textContent = textContent.slice(leadingWhitespace.length)
  
          marksToOpen.forEach(({ type, mark }) => {
-@@ -1404,114 +1371,98 @@ export class MarkdownManager {
+@@ -1404,114 +1370,98 @@ export class MarkdownManager {
            reopenWithHtmlOnNextOpen.delete(type)
          })
  
@@ -924,7 +795,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
  
          result.set(index, beforeMarkdown + nodeContent + afterMarkdown)
        }
-@@ -1547,6 +1498,30 @@ export class MarkdownManager {
+@@ -1547,6 +1497,30 @@ export class MarkdownManager {
      return markdown
    }
  
@@ -955,7 +826,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
    /**
     * Get the opening markdown syntax for a mark type.
     */
-@@ -1678,10 +1653,9 @@ export class MarkdownManager {
+@@ -1678,10 +1652,9 @@ export class MarkdownManager {
     * markdown and the last becomes the outermost. Two stable signals drive
     * the order — neither one inspects any rendered markdown:
     *
@@ -969,7 +840,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
     *      registration ranks (i.e. higher Tiptap extension priorities) end up
     *      outermost. ProseMirror assigns mark ranks in the same priority-aware
     *      order Tiptap uses when building the schema, so link (priority 1000)
-@@ -1691,7 +1665,7 @@ export class MarkdownManager {
+@@ -1691,7 +1664,7 @@ export class MarkdownManager {
    private getMarksToOpenForSerialization(
      activeMarks: Map<string, any>,
      currentMarks: Map<string, any>,
@@ -978,7 +849,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
    ) {
      const marksToOpen = findMarksToOpen(activeMarks, currentMarks)
  
-@@ -1699,13 +1673,18 @@ export class MarkdownManager {
+@@ -1699,13 +1672,18 @@ export class MarkdownManager {
        return marksToOpen
      }
  
@@ -1003,7 +874,7 @@ index 09b28dde480edf9a8309adcce7f665cfab324e05..b7201aec5ad05bcec0aff7f7afe07d71
  
      // Higher rank → earlier in the array → innermost mark. Marks without a
      // recorded rank fall back to MAX_SAFE_INTEGER so they sort innermost,
-@@ -1721,14 +1700,17 @@ export class MarkdownManager {
+@@ -1721,14 +1699,17 @@ export class MarkdownManager {
        return a.type.localeCompare(b.type)
      }
  

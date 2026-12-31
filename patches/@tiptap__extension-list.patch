@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 8ab86f51f373d9cbf194c7b5a5b3dd91c9a080cc..8763f78167f5f289c1bd39ac25dba707163c4107 100644
+index 8ab86f51f373d9cbf194c7b5a5b3dd91c9a080cc..833b085b70677404925aa46a43fe4503f238603f 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -513,7 +513,7 @@ const ListItem = _tiptap_core.Node.create({
@@ -11,26 +11,8 @@ index 8ab86f51f373d9cbf194c7b5a5b3dd91c9a080cc..8763f78167f5f289c1bd39ac25dba707
  				return getListMarker((_context$meta2 = context.meta) === null || _context$meta2 === void 0 || (_context$meta2 = _context$meta2.parentAttrs) === null || _context$meta2 === void 0 ? void 0 : _context$meta2.type, start - 1 + (context.index || 0), ". ");
  			}
  			return "- ";
-@@ -1149,7 +1149,7 @@ const OrderedList = _tiptap_core.Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -1182,7 +1182,7 @@ const OrderedList = _tiptap_core.Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
 diff --git a/dist/index.js b/dist/index.js
-index 149827ce53f0ed009c866f57b84299f443f9dd60..b2913e23048f502449938790c4912156974eb31b 100644
+index 149827ce53f0ed009c866f57b84299f443f9dd60..7009d6200c1a818285d8915d278f0b5204e5230a 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -502,7 +502,7 @@ const ListItem = Node.create({
@@ -42,24 +24,6 @@ index 149827ce53f0ed009c866f57b84299f443f9dd60..b2913e23048f502449938790c4912156
  				return getListMarker((_context$meta2 = context.meta) === null || _context$meta2 === void 0 || (_context$meta2 = _context$meta2.parentAttrs) === null || _context$meta2 === void 0 ? void 0 : _context$meta2.type, start - 1 + (context.index || 0), ". ");
  			}
  			return "- ";
-@@ -1138,7 +1138,7 @@ const OrderedList = Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -1171,7 +1171,7 @@ const OrderedList = Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
 diff --git a/dist/item/index.cjs b/dist/item/index.cjs
 index 7e2e27427d80368b688e723ca7516c354c21349f..417fce390f3b8d333ca34ca378b1fb0c62e14278 100644
 --- a/dist/item/index.cjs
@@ -87,7 +51,7 @@ index 9d2da09e8933237f10379c3982d91f14a328e415..7a64c6bd68554053f5cf6857636582b6
  			}
  			return "- ";
 diff --git a/dist/kit/index.cjs b/dist/kit/index.cjs
-index 71e4719392959d485ed6714210c155ecf1f2b53f..811ad26e13a0eec61ca2621875a224fc5e7b2432 100644
+index 71e4719392959d485ed6714210c155ecf1f2b53f..9a974ae5ef58f7ee9b7bc5078b0861bbd94a0948 100644
 --- a/dist/kit/index.cjs
 +++ b/dist/kit/index.cjs
 @@ -502,7 +502,7 @@ const ListItem = _tiptap_core.Node.create({
@@ -99,26 +63,8 @@ index 71e4719392959d485ed6714210c155ecf1f2b53f..811ad26e13a0eec61ca2621875a224fc
  				return getListMarker((_context$meta2 = context.meta) === null || _context$meta2 === void 0 || (_context$meta2 = _context$meta2.parentAttrs) === null || _context$meta2 === void 0 ? void 0 : _context$meta2.type, start - 1 + (context.index || 0), ". ");
  			}
  			return "- ";
-@@ -1096,7 +1096,7 @@ const OrderedList = _tiptap_core.Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -1129,7 +1129,7 @@ const OrderedList = _tiptap_core.Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
 diff --git a/dist/kit/index.js b/dist/kit/index.js
-index 02bbfc75d05b75081ded956c4a8f6b8aa41e0a7f..b067f34a93ab284a0a530a897a56fb5ae0718f66 100644
+index 02bbfc75d05b75081ded956c4a8f6b8aa41e0a7f..7a000201697e629404dcb5c84b6e924b82110c1d 100644
 --- a/dist/kit/index.js
 +++ b/dist/kit/index.js
 @@ -501,7 +501,7 @@ const ListItem = Node.create({
@@ -130,68 +76,6 @@ index 02bbfc75d05b75081ded956c4a8f6b8aa41e0a7f..b067f34a93ab284a0a530a897a56fb5a
  				return getListMarker((_context$meta2 = context.meta) === null || _context$meta2 === void 0 || (_context$meta2 = _context$meta2.parentAttrs) === null || _context$meta2 === void 0 ? void 0 : _context$meta2.type, start - 1 + (context.index || 0), ". ");
  			}
  			return "- ";
-@@ -1095,7 +1095,7 @@ const OrderedList = Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -1128,7 +1128,7 @@ const OrderedList = Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
-diff --git a/dist/ordered-list/index.cjs b/dist/ordered-list/index.cjs
-index 32cd9ea3268c0226947a288d5c9e3be28a6a53ea..46e89e23df01226fc22833ddce38519b34ba77fb 100644
---- a/dist/ordered-list/index.cjs
-+++ b/dist/ordered-list/index.cjs
-@@ -566,7 +566,7 @@ const OrderedList = _tiptap_core.Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -599,7 +599,7 @@ const OrderedList = _tiptap_core.Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
-diff --git a/dist/ordered-list/index.js b/dist/ordered-list/index.js
-index 40ca8b421635cc456374b71cd9476a4e876275c7..29ad42ea3292074d72cd32fd481785f8aa959e0f 100644
---- a/dist/ordered-list/index.js
-+++ b/dist/ordered-list/index.js
-@@ -565,7 +565,7 @@ const OrderedList = Node.create({
- 	markdownTokenName: "list",
- 	parseMarkdown: (token, helpers) => {
- 		if (token.type !== "list" || !token.ordered) return [];
--		const startValue = token.start || 1;
-+		const startValue = token.start ?? 1;
- 		const typeValue = token.typeMarker;
- 		const content = token.items ? parseListItems(token.items, helpers) : [];
- 		const attrs = {};
-@@ -598,7 +598,7 @@ const OrderedList = Node.create({
- 			return {
- 				type: "list",
- 				ordered: true,
--				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) || 1,
-+				start: ((_listItems$ = listItems[0]) === null || _listItems$ === void 0 ? void 0 : _listItems$.number) ?? 1,
- 				typeMarker: (_listItems$2 = listItems[0]) === null || _listItems$2 === void 0 ? void 0 : _listItems$2.type,
- 				items,
- 				raw: lines.slice(0, consumed).join("\n")
 diff --git a/src/item/list-item.ts b/src/item/list-item.ts
 index 6e32558814eb0d4e0cf6eac1a306f676acb97350..d6d93e9060d52a27199548f223b94a1daa921ac1 100644
 --- a/src/item/list-item.ts
@@ -205,25 +89,3 @@ index 6e32558814eb0d4e0cf6eac1a306f676acb97350..d6d93e9060d52a27199548f223b94a1d
          const type = context.meta?.parentAttrs?.type as string | undefined
          const index = start - 1 + (context.index || 0)
          return getListMarker(type, index, '. ')
-diff --git a/src/ordered-list/ordered-list.ts b/src/ordered-list/ordered-list.ts
-index 44412c26be4ad72f712a78504d2b9d6265e5aaa6..96564f5277baece6407a5c8b419a7ad21947de47 100644
---- a/src/ordered-list/ordered-list.ts
-+++ b/src/ordered-list/ordered-list.ts
-@@ -185,7 +185,7 @@ export const OrderedList = Node.create<OrderedListOptions>({
-       return []
-     }
- 
--    const startValue = token.start || 1
-+    const startValue = token.start ?? 1
-     const typeValue = token.typeMarker as string | undefined
-     const content = token.items ? parseListItems(token.items, helpers) : []
- 
-@@ -249,7 +249,7 @@ export const OrderedList = Node.create<OrderedListOptions>({
-         return undefined
-       }
- 
--      const startValue = listItems[0]?.number || 1
-+      const startValue = listItems[0]?.number ?? 1
-       const typeMarker = listItems[0]?.type
- 
-       return {
