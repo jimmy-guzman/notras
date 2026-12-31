@@ -1,7 +1,9 @@
+import syntaxCases from "@fixtures/search-syntax.json";
 import { describe, expect, it } from "vitest";
 
 import type { NoteMeta } from "./notes";
 import {
+  hasSearchSyntax,
   insertSearchFilter,
   parseSearch,
   searchFolders,
@@ -103,6 +105,12 @@ describe("palette search", () => {
     });
   });
 
+  it("should quote a filter value that holds a next-line character", () => {
+    expect(insertSearchFilter("", { kind: "folder", value: "a\u{85}b" })).toBe(
+      'folder:"a\u{85}b" '
+    );
+  });
+
   it("should list every folder and count the notes in its entire subtree", () => {
     expect(
       searchFolders(
@@ -158,6 +166,23 @@ describe("search text", () => {
       incomplete: false,
       query: text,
     });
+  });
+
+  it("should end a word at a next-line character", () => {
+    expect(parseSearch("zzz\u{85}-coffee").query).toBe("zzz -coffee");
+  });
+});
+
+describe("search syntax", () => {
+  it.each(syntaxCases)(
+    "should read $text as syntax: $syntax",
+    ({ syntax, text }) => {
+      expect(hasSearchSyntax(text)).toBe(syntax);
+    }
+  );
+
+  it("should read a quote as a phrase before it holds a word", () => {
+    expect(hasSearchSyntax('zzz "')).toBeTruthy();
   });
 });
 

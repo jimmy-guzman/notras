@@ -1142,6 +1142,26 @@ mod tests {
     }
 
     #[test]
+    fn should_search_only_text_without_syntax_as_its_bare_words() {
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../../../fixtures/search-syntax.json")).unwrap();
+        let read = |text: &str| {
+            text_match(text)
+                .map(|read| (read.asked.map(|asked| asked.to_lowercase()), read.left_out))
+        };
+        for case in cases {
+            let text = case["text"].as_str().unwrap();
+            // Lowercase, so an `OR` among the bare words is a word.
+            let bare = words(text).join(" ").to_lowercase();
+            assert_eq!(
+                read(text) != read(&bare),
+                case["syntax"].as_bool().unwrap(),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn should_leave_out_a_hyphenated_word_only_where_its_parts_meet() {
         let (_directory, core) = library();
         save(&core, "a.md", "# A\nsend an e-mail", 2);

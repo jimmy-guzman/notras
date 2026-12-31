@@ -22,6 +22,7 @@ import {
 import { filenameFromTitle } from "@/core/notes";
 import type { NoteMeta } from "@/core/notes";
 import {
+  hasSearchSyntax,
   insertSearchFilter,
   parseSearch,
   searchFolders,
@@ -391,6 +392,7 @@ function NoteResults({
     !(idle || pending || search.incomplete) &&
     result.isSuccess &&
     search.filters.length === 0 &&
+    !hasSearchSyntax(search.query) &&
     visible.length === 0;
 
   const status = (() => {
