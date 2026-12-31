@@ -490,6 +490,20 @@
     "line": 0
   },
   {
+    "name": "code span with a line break",
+    "content": "`a\nb` c\nd",
+    "path": "note.md",
+    "expected": "a",
+    "line": 0
+  },
+  {
+    "name": "code span across quoted lines",
+    "content": "> use `one two\r\n> three` here",
+    "path": "note.md",
+    "expected": "use one two",
+    "line": 0
+  },
+  {
     "name": "entities",
     "content": "A &amp; B &#x1F600; &copy;",
     "path": "note.md",
