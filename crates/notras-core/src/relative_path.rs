@@ -10,7 +10,7 @@ use cap_std::fs::{Dir, Metadata, OpenOptions};
 /// A canonical path keeps the prefix on a share and where the plain spelling
 /// cannot reach it, so a long file under a short root differs from that root by
 /// the prefix alone. Kept in parity with `unprefixed` in
-/// `src/components/tabs/tab-strip.tsx`.
+/// `src/lib/tabs/tab.ts`.
 fn unprefixed(path: &Path) -> PathBuf {
     let Some(text) = path.to_str() else {
         return path.to_owned();

@@ -41,6 +41,7 @@ import {
   refreshTabs,
   switchTabLibrary,
 } from "@/lib/tabs/store";
+import { libraryPath } from "@/lib/tabs/tab";
 import { reasonOf } from "@/lib/ui/failure";
 import { noteFind, openSearchResult } from "@/lib/ui/find";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
@@ -559,16 +560,18 @@ function MainWindow() {
 
         const changed = new Set(paths);
 
-        const changedHost = new Set(
-          paths.map((path) => `${directory}/${path}`)
-        );
+        refreshTabs((tab) => {
+          if (tab.kind === "note") {
+            return changed.has(tab.path);
+          }
 
-        refreshTabs(
-          (tab) =>
-            (tab.kind === "note" && changed.has(tab.path)) ||
-            ((tab.kind === "csv" || tab.kind === "code") &&
-              changedHost.has(tab.path))
-        );
+          const inside =
+            tab.kind === "csv" || tab.kind === "code"
+              ? libraryPath(tab.path, directory)
+              : undefined;
+
+          return inside !== undefined && changed.has(inside);
+        });
       });
     });
 

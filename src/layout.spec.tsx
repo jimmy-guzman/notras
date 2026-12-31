@@ -899,6 +899,8 @@ describe("layout", () => {
 
   it.each([
     {
+      directory: "/notes",
+      path: "/notes/data.csv",
       trigger: "the window regains focus",
       wake: async () => {
         act(() => {
@@ -907,118 +909,143 @@ describe("layout", () => {
       },
     },
     {
+      directory: "/notes",
+      path: "/notes/data.csv",
       trigger: "the watcher reports it",
       wake: async () => {
         await emit("notes-changed", { paths: ["data.csv"] });
       },
     },
-  ])("should re-read a csv tab when $trigger", async ({ wake }) => {
-    const path = "/notes/data.csv";
-    localStorage.setItem(
-      "tabs",
-      JSON.stringify({
-        activeId: "saved",
-        carets: {},
-        tabs: [{ id: "saved", kind: "csv", path }],
-      })
-    );
-    mockWindows("main");
-    // happy-dom lays nothing out, and the row window draws nothing into a
-    // viewport of no height, so the geometry is stubbed at the DOM boundary.
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
-
-    let onDisk = [["Lima", "first"]];
-    let revision = 0;
-
-    mockLayoutIpc(
-      (command) => {
-        if (command === "classify_open_paths") {
-          return [{ kind: "csv", path }];
-        }
-
-        if (command === "get_notes_dir") {
-          return "/notes";
-        }
-
-        if (command === "index_status") {
-          return { state: "ready" };
-        }
-
-        if (command === "list_images") {
-          return { paths: [], unreadable: [] };
-        }
-
-        if (command === "list_notes" || command === "list_tags") {
-          return [];
-        }
-
-        if (command === "read_csv_if_moved") {
-          revision += 1;
-
-          return {
-            header: ["city", "count"],
-            page: 256,
-            pages: [0],
-            probe: [],
-            revision: `r${revision}`,
-            rows: onDisk.length,
-          };
-        }
-
-        if (command === "read_csv_rows") {
-          return onDisk;
-        }
-
-        if (command === "take_pending_open") {
-          return [];
-        }
-
-        if (command.startsWith("plugin:")) {
-          return 0;
-        }
-
-        throw new Error(`unexpected command: ${command}`);
+    {
+      directory: "C:\\notes",
+      path: "C:\\notes\\work\\data.csv",
+      trigger: "the watcher reports it in a Windows notes folder",
+      wake: async () => {
+        await emit("notes-changed", { paths: ["work/data.csv"] });
       },
-      { shouldMockEvents: true }
-    );
-
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+    },
+    {
+      directory: "C:\\notes",
+      path: "\\\\?\\C:\\notes\\work\\data.csv",
+      trigger:
+        "the watcher reports a file Windows spells with its long-path prefix",
+      wake: async () => {
+        await emit("notes-changed", { paths: ["work/data.csv"] });
       },
-    });
+    },
+  ])(
+    "should re-read a csv tab when $trigger",
+    async ({ directory, path, wake }) => {
+      localStorage.setItem(
+        "tabs",
+        JSON.stringify({
+          activeId: "saved",
+          carets: {},
+          tabs: [{ id: "saved", kind: "csv", path }],
+        })
+      );
+      mockWindows("main");
+      // happy-dom lays nothing out, and the row window draws nothing into a
+      // viewport of no height, so the geometry is stubbed at the DOM boundary.
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        600
+      );
 
-    onTestFinished(() => {
-      for (const tab of getTabState().tabs) {
-        closeTab(tab.id);
-      }
+      let onDisk = [["Lima", "first"]];
+      let revision = 0;
 
-      client.clear();
-      clearMocks();
-      vi.restoreAllMocks();
-      localStorage.removeItem("tabs");
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <Layout />
-      </QueryClientProvider>
-    );
+      mockLayoutIpc(
+        (command) => {
+          if (command === "classify_open_paths") {
+            return [{ kind: "csv", path }];
+          }
 
-    expect(
-      await screen.findByRole("cell", { name: "first" })
-    ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "data.csv" })).toBeInTheDocument();
+          if (command === "get_notes_dir") {
+            return directory;
+          }
 
-    onDisk = [["Lima", "changed elsewhere"]];
-    await wake();
+          if (command === "index_status") {
+            return { state: "ready" };
+          }
 
-    expect(
-      await screen.findByRole("cell", { name: "changed elsewhere" })
-    ).toBeInTheDocument();
-  });
+          if (command === "list_images") {
+            return { paths: [], unreadable: [] };
+          }
+
+          if (command === "list_notes" || command === "list_tags") {
+            return [];
+          }
+
+          if (command === "read_csv_if_moved") {
+            revision += 1;
+
+            return {
+              header: ["city", "count"],
+              page: 256,
+              pages: [0],
+              probe: [],
+              revision: `r${revision}`,
+              rows: onDisk.length,
+            };
+          }
+
+          if (command === "read_csv_rows") {
+            return onDisk;
+          }
+
+          if (command === "take_pending_open") {
+            return [];
+          }
+
+          if (command.startsWith("plugin:")) {
+            return 0;
+          }
+
+          throw new Error(`unexpected command: ${command}`);
+        },
+        { shouldMockEvents: true }
+      );
+
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+        },
+      });
+
+      onTestFinished(() => {
+        for (const tab of getTabState().tabs) {
+          closeTab(tab.id);
+        }
+
+        client.clear();
+        clearMocks();
+        vi.restoreAllMocks();
+        localStorage.removeItem("tabs");
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <Layout />
+        </QueryClientProvider>
+      );
+
+      expect(
+        await screen.findByRole("cell", { name: "first" })
+      ).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "data.csv" })).toBeInTheDocument();
+
+      onDisk = [["Lima", "changed elsewhere"]];
+      await wake();
+
+      expect(
+        await screen.findByRole("cell", { name: "changed elsewhere" })
+      ).toBeInTheDocument();
+    }
+  );
 
   it.each([
     {
+      directory: "/notes",
+      path: "/notes/config.json",
       trigger: "the window regains focus",
       wake: async () => {
         act(() => {
@@ -1027,102 +1054,114 @@ describe("layout", () => {
       },
     },
     {
+      directory: "/notes",
+      path: "/notes/config.json",
       trigger: "the watcher reports it",
       wake: async () => {
         await emit("notes-changed", { paths: ["config.json"] });
       },
     },
-  ])("should re-read a code tab when $trigger", async ({ wake }) => {
-    const path = "/notes/config.json";
-    localStorage.setItem(
-      "tabs",
-      JSON.stringify({
-        activeId: "saved",
-        carets: {},
-        tabs: [{ id: "saved", kind: "code", path }],
-      })
-    );
-    mockWindows("main");
-    let onDisk = '{ "first": 1 }';
-    let revision = 0;
-
-    mockLayoutIpc(
-      (command) => {
-        if (command === "classify_open_paths") {
-          return [{ kind: "code", path }];
-        }
-
-        if (command === "get_notes_dir") {
-          return "/notes";
-        }
-
-        if (command === "index_status") {
-          return { state: "ready" };
-        }
-
-        if (command === "list_images") {
-          return { paths: [], unreadable: [] };
-        }
-
-        if (command === "list_notes" || command === "list_tags") {
-          return [];
-        }
-
-        if (command === "read_code_if_moved") {
-          revision += 1;
-
-          return { revision: `r${revision}`, text: onDisk };
-        }
-
-        if (command === "take_pending_open") {
-          return [];
-        }
-
-        if (command.startsWith("plugin:")) {
-          return 0;
-        }
-
-        throw new Error(`unexpected command: ${command}`);
+    {
+      directory: "C:\\notes",
+      path: "C:\\notes\\work\\config.json",
+      trigger: "the watcher reports it in a Windows notes folder",
+      wake: async () => {
+        await emit("notes-changed", { paths: ["work/config.json"] });
       },
-      { shouldMockEvents: true }
-    );
+    },
+  ])(
+    "should re-read a code tab when $trigger",
+    async ({ directory, path, wake }) => {
+      localStorage.setItem(
+        "tabs",
+        JSON.stringify({
+          activeId: "saved",
+          carets: {},
+          tabs: [{ id: "saved", kind: "code", path }],
+        })
+      );
+      mockWindows("main");
+      let onDisk = '{ "first": 1 }';
+      let revision = 0;
 
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
-      },
-    });
+      mockLayoutIpc(
+        (command) => {
+          if (command === "classify_open_paths") {
+            return [{ kind: "code", path }];
+          }
 
-    onTestFinished(() => {
-      for (const tab of getTabState().tabs) {
-        closeTab(tab.id);
-      }
+          if (command === "get_notes_dir") {
+            return directory;
+          }
 
-      client.clear();
-      clearMocks();
-      vi.restoreAllMocks();
-      localStorage.removeItem("tabs");
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <Layout />
-      </QueryClientProvider>
-    );
+          if (command === "index_status") {
+            return { state: "ready" };
+          }
 
-    expect(
-      await screen.findByText(shows('{ "first": 1 }'))
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("tab", { name: "config.json" })
-    ).toBeInTheDocument();
+          if (command === "list_images") {
+            return { paths: [], unreadable: [] };
+          }
 
-    onDisk = '{ "changed": "elsewhere" }';
-    await wake();
+          if (command === "list_notes" || command === "list_tags") {
+            return [];
+          }
 
-    expect(
-      await screen.findByText(shows('{ "changed": "elsewhere" }'))
-    ).toBeInTheDocument();
-  });
+          if (command === "read_code_if_moved") {
+            revision += 1;
+
+            return { revision: `r${revision}`, text: onDisk };
+          }
+
+          if (command === "take_pending_open") {
+            return [];
+          }
+
+          if (command.startsWith("plugin:")) {
+            return 0;
+          }
+
+          throw new Error(`unexpected command: ${command}`);
+        },
+        { shouldMockEvents: true }
+      );
+
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+        },
+      });
+
+      onTestFinished(() => {
+        for (const tab of getTabState().tabs) {
+          closeTab(tab.id);
+        }
+
+        client.clear();
+        clearMocks();
+        vi.restoreAllMocks();
+        localStorage.removeItem("tabs");
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <Layout />
+        </QueryClientProvider>
+      );
+
+      expect(
+        await screen.findByText(shows('{ "first": 1 }'))
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("tab", { name: "config.json" })
+      ).toBeInTheDocument();
+
+      onDisk = '{ "changed": "elsewhere" }';
+      await wake();
+
+      expect(
+        await screen.findByText(shows('{ "changed": "elsewhere" }'))
+      ).toBeInTheDocument();
+    }
+  );
 
   it("should mark the page fullscreen while the window is", async () => {
     mockWindows("main");

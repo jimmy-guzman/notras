@@ -79,11 +79,13 @@ import type { TabSnapshot } from "@/lib/tabs/store";
 import type { Tab, TabStep } from "@/lib/tabs/tab";
 import {
   fileKind,
+  libraryPath,
   stepTab,
   tabButtonId,
   tabFullPath,
   tabPanelId,
   tabRun,
+  unprefixed,
 } from "@/lib/tabs/tab";
 import { BAR_GLYPH } from "@/lib/ui/bar";
 import { setTabListOpen, useTabListOpen } from "@/lib/ui/tab-list";
@@ -353,41 +355,19 @@ function hostFolder(path: string) {
 }
 
 /**
- * A canonical Windows path read as its plain spelling. Rust keeps the `\\?\`
- * prefix on a share and where the plain spelling cannot reach the file, so a
- * heading reads it plain, and a long file under a short notes dir differs from
- * it by the prefix alone. Kept in parity with `unprefixed` in
- * `crates/notras-core/src/relative_path.rs`.
- */
-function unprefixed(path: string) {
-  return path.replace(/^\\\\\?\\UNC\\/u, "\\\\").replace(/^\\\\\?\\/u, "");
-}
-
-/**
  * The folder a tab's file sits in, as the library spells it inside the notes
- * dir, `""` at its root or for a draft, and absolute outside it. A csv or code
- * path is canonical, as the notes dir is, so a prefix check on their plain
- * spellings places it.
+ * dir, `""` at its root or for a draft, and absolute outside it.
  */
 function tabFolder(tab: Tab, notesDir: string) {
   if (fileKind(tab.kind) === "note") {
     return noteFolder(tab.path);
   }
 
-  const host = unprefixed(tab.path);
-  const plainRoot = unprefixed(notesDir);
-  const separator = plainRoot.startsWith("/") ? "/" : "\\";
+  const inside = libraryPath(tab.path, notesDir);
 
-  const root = plainRoot.endsWith(separator)
-    ? plainRoot.slice(0, -1)
-    : plainRoot;
-
-  const inside =
-    host.startsWith(root) && host.charAt(root.length) === separator;
-
-  return inside
-    ? noteFolder(host.slice(root.length + 1).replaceAll(separator, "/"))
-    : hostFolder(host);
+  return inside === undefined
+    ? hostFolder(unprefixed(tab.path))
+    : noteFolder(inside);
 }
 
 interface TabListItemProps {
