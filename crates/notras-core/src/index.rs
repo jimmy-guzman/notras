@@ -8,7 +8,8 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::{
     frontmatter,
     markdown::{
-        around, destinations, is_note_path, resolve_title, shown_lines, wikilinks, TitleSearch,
+        around, destinations, is_note_path, resolve_title, shown_lines, wikilinks, Phrase,
+        PhraseSearch,
     },
     note_file::{in_line_feeds, timestamp_millis},
     relative_path::RelativePath,
@@ -66,7 +67,7 @@ pub fn open(index_dir: &Path) -> Result<Connection, IndexError> {
 
 /// Bump when a row's derivation changes. The mtime skip would otherwise leave
 /// every unedited note on the old derivation until someone ran "reindex".
-pub(crate) const SCHEMA_VERSION: i64 = 31;
+pub(crate) const SCHEMA_VERSION: i64 = 32;
 
 /// The derived, disposable search index. Files are the source of truth; this
 /// database can be deleted at any time and rebuilt from the notes directory.
@@ -110,13 +111,15 @@ pub fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
          CREATE TABLE IF NOT EXISTS folder (
            path TEXT PRIMARY KEY
          );
-         -- Each line as the editor shows it, where a title can be mentioned.
-         -- `prose` is the JSON byte ranges of `text` outside code and links.
+         -- Each line as the editor shows it, where a note can be mentioned.
+         -- `prose` and `code` are the JSON byte ranges of `text` that are
+         -- prose and inline code, both outside links.
          CREATE TABLE IF NOT EXISTS note_line (
            path TEXT NOT NULL,
            line INTEGER NOT NULL,
            names_note INTEGER NOT NULL,
            prose TEXT NOT NULL,
+           code TEXT NOT NULL,
            text TEXT NOT NULL,
            PRIMARY KEY (path, line)
          );
@@ -212,50 +215,50 @@ pub fn remove_folder(conn: &Connection, rel_path: &str) -> rusqlite::Result<bool
     Ok(conn.execute("DELETE FROM folder WHERE path = ?1", [rel_path])? == 1)
 }
 
-/// A title written without brackets in a note's prose.
+/// A phrase written outside a link in a note's text.
 #[derive(Debug)]
 pub struct Mention<'a> {
-    /// The byte in `context` where the title starts.
+    /// The byte in `context` where the phrase starts.
     pub at: usize,
     pub context: String,
     pub line: usize,
     pub path: String,
-    /// The byte in the whole line as shown where the title starts.
+    pub phrase: Phrase<'a>,
+    /// The byte in the whole line as shown where the phrase starts.
     pub shown_at: usize,
-    pub title: &'a str,
 }
 
-/// Every place the notes name one of `titles` in prose, by path and line.
+/// Every place the notes name a phrase of `search`, by path and line.
 ///
 /// Found on read rather than kept as rows: a row would depend on another
-/// note's title and go stale the moment that note was created or retitled,
-/// which the mtime skip never revisits.
+/// note's title or filename and go stale the moment that note was created,
+/// retitled or moved, which the mtime skip never revisits.
 // ponytail: reads every line for any search; a word index can narrow it if a
 // library grows past what one pass reads in time.
 pub fn scan_mentions<'a>(
     conn: &Connection,
-    titles: &[&'a str],
+    search: &PhraseSearch<'a>,
     include_naming_line: bool,
 ) -> Result<Vec<Mention<'a>>, IndexError> {
-    let search = TitleSearch::new(titles);
     let mut statement = conn.prepare(
-        "SELECT line, path, prose, text FROM note_line
+        "SELECT code, line, path, prose, text FROM note_line
          WHERE ?1 OR NOT names_note ORDER BY path, line",
     )?;
     let mut rows = statement.query([include_naming_line])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
-        let text: String = row.get(3)?;
-        let prose: Vec<Range<usize>> = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        for (title, shown_at) in search.find(&text, &prose) {
+        let code: Vec<Range<usize>> = serde_json::from_str(&row.get::<_, String>(0)?)?;
+        let prose: Vec<Range<usize>> = serde_json::from_str(&row.get::<_, String>(3)?)?;
+        let text: String = row.get(4)?;
+        for (phrase, shown_at) in search.find(&text, &prose, &code) {
             let (context, at) = around(&text, shown_at);
             found.push(Mention {
                 at,
                 context: context.to_owned(),
-                line: row.get(0)?,
-                path: row.get(1)?,
+                line: row.get(1)?,
+                path: row.get(2)?,
+                phrase,
                 shown_at,
-                title,
             });
         }
     }
@@ -385,7 +388,8 @@ pub(crate) fn index_note(
 
     tx.execute("DELETE FROM note_line WHERE path = ?1", [rel_path])?;
     let mut insert_line = tx.prepare(
-        "INSERT INTO note_line (path, line, names_note, prose, text) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO note_line (path, line, names_note, prose, code, text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     for shown in shown_lines(parsed.body) {
         insert_line.execute(rusqlite::params![
@@ -393,6 +397,7 @@ pub(crate) fn index_note(
             shown.line + body_line_offset,
             shown.names_note,
             serde_json::to_string(&shown.prose)?,
+            serde_json::to_string(&shown.code)?,
             shown.text,
         ])?;
     }
@@ -518,11 +523,15 @@ mod tests {
 
     /// The notes naming `phrase`, once per mention, headings included.
     fn naming(conn: &Connection, phrase: &str) -> Vec<String> {
-        scan_mentions(conn, &[phrase], true)
-            .unwrap()
-            .into_iter()
-            .map(|mention| mention.path)
-            .collect()
+        scan_mentions(
+            conn,
+            &PhraseSearch::new(&[Phrase::Title(phrase)], &[]),
+            true,
+        )
+        .unwrap()
+        .into_iter()
+        .map(|mention| mention.path)
+        .collect()
     }
 
     #[test]
@@ -1001,11 +1010,15 @@ mod tests {
         scan_all(&conn, &root(&dir), &dir).unwrap();
 
         let find = |path: &str, title: &'static str| {
-            scan_mentions(&conn, &[title], false)
-                .unwrap()
-                .into_iter()
-                .filter(|mention| mention.path != path)
-                .collect::<Vec<_>>()
+            scan_mentions(
+                &conn,
+                &PhraseSearch::new(&[Phrase::Title(title)], &[]),
+                false,
+            )
+            .unwrap()
+            .into_iter()
+            .filter(|mention| mention.path != path)
+            .collect::<Vec<_>>()
         };
 
         let rows = find("graph view.md", "graph view");
@@ -1043,6 +1056,31 @@ mod tests {
                 .map(|link| link.target.as_str())
                 .collect::<Vec<_>>(),
             ["graph%20view.md"]
+        );
+    }
+
+    #[test]
+    fn should_find_a_filename_on_a_line_that_holds_only_inline_code() {
+        let directory = tempfile::tempdir().unwrap();
+        let dir = directory.path();
+        fs::write(
+            dir.join("a.md"),
+            "---\ntags: [x]\n---\n# Brew\n\n`pour-over.md`\n\n```\npour-over.md\n```\n",
+        )
+        .unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_schema(&conn).unwrap();
+        scan_all(&conn, &root(dir), dir).unwrap();
+
+        let search = PhraseSearch::new(&[Phrase::File("pour-over.md")], &[]);
+        let found = scan_mentions(&conn, &search, false).unwrap();
+
+        assert_eq!(
+            found
+                .iter()
+                .map(|row| (row.path.as_str(), row.line, row.context.as_str(), row.at))
+                .collect::<Vec<_>>(),
+            [("a.md", 6, "pour-over.md", 0)]
         );
     }
 
@@ -1216,7 +1254,8 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         ensure_schema(&conn).unwrap();
         scan_all(&conn, &root(&dir), &dir).unwrap();
-        let mentions = scan_mentions(&conn, &["Ada Lovelace"], true).unwrap();
+        let search = PhraseSearch::new(&[Phrase::Title("Ada Lovelace")], &[]);
+        let mentions = scan_mentions(&conn, &search, true).unwrap();
         assert_eq!(
             mentions.iter().map(|row| row.line).collect::<Vec<_>>(),
             vec![4, 6]

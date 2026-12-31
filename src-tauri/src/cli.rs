@@ -82,7 +82,7 @@ struct SearchArgs {
     /// Notes that link to this note, or whose links contain this text
     #[arg(long, value_name = "NOTE")]
     link: Vec<String>,
-    /// Notes that name this in their text, outside links and code
+    /// Notes that name this in their text, outside links and code. A note's filename or path counts in inline code too
     #[arg(long, value_name = "TEXT")]
     mention: Vec<String>,
     /// Notes changed since a date like 2026-12-28, or in the last days, like 7d
@@ -187,12 +187,13 @@ struct Notes {
 
 impl Notes {
     fn open(chosen: Option<PathBuf>) -> Answered<Self> {
+        let home = dirs::home_dir();
         let requested = match chosen {
             Some(folder) => folder,
             None => {
                 let missing = || Failure::Failed("Your home folder could not be found".into());
                 let saved = settings::saved_notes_dir(&settings_path().ok_or_else(missing)?)?;
-                crate::notes_dir_or_default(saved, &dirs::home_dir().ok_or_else(missing)?)
+                crate::notes_dir_or_default(saved, home.as_deref().ok_or_else(missing)?)
             }
         };
         let folder = std::path::absolute(&requested)
@@ -209,7 +210,7 @@ impl Notes {
                 "There is no notes folder at {shown}. Pass another with --notes."
             )));
         }
-        let view = ReadView::of_folder(&folder)?;
+        let view = ReadView::of_folder(&folder, home.as_deref())?;
         let all = view.list_notes(&NoteFilters::default())?;
         Ok(Self { all, folder, view })
     }

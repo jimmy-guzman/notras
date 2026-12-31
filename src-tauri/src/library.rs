@@ -1,5 +1,5 @@
 use std::ops::Deref;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock};
 
@@ -217,6 +217,19 @@ impl LibraryOwner {
             state: self.foreground(),
             changed: &self.changed,
         }
+    }
+
+    /// Take `chosen` as the spelling of the library already open. Waits out a
+    /// scan, since the view it serves keeps the spelling it started with.
+    pub fn respell(&self, chosen: &Path) -> Result<(), CommandError> {
+        let mut state = self.foreground();
+        while state.active.is_some() {
+            state = self
+                .changed
+                .wait(state)
+                .expect("library state was poisoned");
+        }
+        state.library.respell(chosen)
     }
 
     /// Commit a mutation and record its paths before a scan can advance. The
@@ -685,6 +698,42 @@ mod tests {
                 .title,
             "After"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_answer_from_the_new_spelling_once_a_respell_returns_during_a_scan() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = notras_core::canonicalize(directory.path()).unwrap();
+        let (real, alias) = (root.join("real"), root.join("alias"));
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        fs::write(real.join("a.md"), "# Alpha").unwrap();
+        let content = format!("# Via\n`{}/a.md`", alias.display());
+        fs::write(real.join("via.md"), content).unwrap();
+        let library = Library::open(&real, &root.join(".index")).unwrap();
+        let owner = LibraryOwner::new(library, |_| {});
+        owner.scan().unwrap();
+        let completion = Arc::new(OnceLock::new());
+        let scan = {
+            let mut state = owner.foreground();
+            state.active = Some(ActiveScan {
+                completion: completion.clone(),
+                view: Some(Arc::new(Mutex::new(state.library.read_view().unwrap()))),
+                changed: Vec::new(),
+            });
+            state.library.begin_scan(false)
+        };
+
+        thread::scope(|scope| {
+            let respelled = scope.spawn(|| {
+                owner.respell(&alias).unwrap();
+                owner.query(ReadView::graph).unwrap().connections.len()
+            });
+            thread::sleep(Duration::from_millis(100));
+            owner.run_steps(0, completion, scan).unwrap();
+            assert_eq!(respelled.join().unwrap(), 1);
+        });
     }
 
     #[test]

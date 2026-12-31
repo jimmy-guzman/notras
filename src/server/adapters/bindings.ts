@@ -236,7 +236,10 @@ export type Connection = {
 export type ConnectionKind = 
 /**  Written as a link. */
 "link" | 
-/**  A note's title in another note's prose. */
+/**
+ *  A note's title in another note's prose, or its filename or path there
+ *  or in inline code.
+ */
 "mention";
 
 /**  A line of a note that connects it to another. */
