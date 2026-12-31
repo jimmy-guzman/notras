@@ -983,18 +983,16 @@ fn first_word(text: &str) -> String {
 
 /// Whether `ch` beside a filename makes it part of a longer name or path.
 fn joins_name(ch: char) -> bool {
-    is_word(ch) || matches!(ch, '-' | '.' | '/' | '\\')
+    is_word(ch) || matches!(ch, '-' | '.' | '/' | '\\' | '+' | '@' | '~')
 }
 
-/// Whether `rest` carries on the filename it follows. A full stop ends a
-/// sentence unless more of a name follows it.
+/// Whether `rest` carries on the filename it follows. Full stops end a
+/// sentence unless more of a name follows them.
 fn continues_name(rest: &str) -> bool {
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some('.') => chars.next().is_some_and(is_word),
-        Some(ch) => joins_name(ch),
-        None => false,
-    }
+    rest.trim_start_matches('.')
+        .chars()
+        .next()
+        .is_some_and(joins_name)
 }
 
 /// What a note can be mentioned by.
@@ -1419,6 +1417,10 @@ mod tests {
             ("`old/recipes/pour-over.md`", &[]),
             ("pour-over.mdx and pour-over.md.bak", &[]),
             ("`pour-over.md-old` and `pour-over.md/notes`", &[]),
+            ("see pour-over.md...", &["pour-over.md"]),
+            ("`old+pour-over.md` and `user@pour-over.md`", &[]),
+            ("`~pour-over.md` and `pour-over.md~`", &[]),
+            ("`pour-over.md.~1~` and `pour-over.md.-old`", &[]),
             ("`pour-over`", &[]),
             ("[pour-over.md](x.md) and [`pour-over.md`](x.md)", &[]),
             ("[[pour-over.md]]", &[]),
