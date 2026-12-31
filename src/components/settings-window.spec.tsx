@@ -2147,7 +2147,7 @@ describe(SettingsWindow, () => {
       screen.queryByRole("group", { name: "general" })
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(screen.getByRole("button", { name: "retry" }));
 
     expect(
       await screen.findByRole("group", { name: "general" })
@@ -2767,7 +2767,7 @@ describe(SettingsWindow, () => {
       "zzz"
     );
 
-    expect(screen.getByText("no shortcut matches")).toBeInTheDocument();
+    expect(screen.getByText("no matching shortcuts")).toBeInTheDocument();
   });
 
   it("should show a chord another window saved", async () => {

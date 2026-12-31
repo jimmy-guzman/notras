@@ -1,3 +1,5 @@
+import type { MouseEventHandler } from "react";
+
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -9,12 +11,33 @@ import {
 
 interface FailureNoticeProps {
   reason: string | undefined;
-  retry: () => void;
+  retry: MouseEventHandler<HTMLButtonElement>;
   title: string;
+  /** A `page` notice centers in the space the content would fill; an `inline` one starts where the rows would and is announced. */
+  variant?: "inline" | "page";
 }
 
 /** What failed, why when there is a reason, and the way to try again. */
-export function FailureNotice({ reason, retry, title }: FailureNoticeProps) {
+export function FailureNotice({
+  reason,
+  retry,
+  title,
+  variant = "page",
+}: FailureNoticeProps) {
+  if (variant === "inline") {
+    return (
+      <div className="text-sm" role="alert">
+        <p>{title}</p>
+        {reason === undefined ? null : (
+          <p className="text-muted-foreground">{reason}</p>
+        )}
+        <Button className="mt-2" onClick={retry} size="sm" variant="outline">
+          retry
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <Empty>
       <EmptyHeader>
@@ -24,8 +47,8 @@ export function FailureNotice({ reason, retry, title }: FailureNoticeProps) {
         )}
       </EmptyHeader>
       <EmptyContent>
-        <Button onClick={retry} variant="outline">
-          try again
+        <Button onClick={retry} size="sm" variant="outline">
+          retry
         </Button>
       </EmptyContent>
     </Empty>

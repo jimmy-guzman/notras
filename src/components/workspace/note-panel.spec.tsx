@@ -168,8 +168,11 @@ describe("note panel tags", () => {
 
     expect(await screen.findByText("the disk is busy")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "retry" }));
-    await user.type(screen.getByRole("textbox", { name: "add a tag" }), "foo");
+    act(() => {
+      screen.getByRole("button", { name: "retry" }).focus();
+    });
+    await user.keyboard("{Enter}");
+    await user.keyboard("foo");
 
     expect(
       await screen.findByRole("button", { name: "foobar" })
@@ -273,9 +276,12 @@ describe("note panel links", () => {
 
     expect(await screen.findByText("the disk is busy")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "retry" }));
+    act(() => {
+      screen.getByRole("button", { name: "retry" }).focus();
+    });
+    await user.keyboard("{Enter}");
 
-    expect(await screen.findByText("Bee")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Bee/u })).toHaveFocus();
     expect(screen.queryByText("the disk is busy")).not.toBeInTheDocument();
   });
 
@@ -460,6 +466,27 @@ describe("note panel links", () => {
 
     expect(screen.getByText("loading links…")).toBeInTheDocument();
     expect(screen.queryByText("no links or mentions")).not.toBeInTheDocument();
+  });
+
+  it("should show no list when nothing links to the note", async () => {
+    openNoteTab();
+    showNotePanelTab("links");
+    mockIPC((command) => {
+      if (command === "read_connections") {
+        return graphOfA();
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+    mountPanel();
+
+    expect(await screen.findByText("no links or mentions")).toBeInTheDocument();
+    expect(screen.getByText(/Link a note with/u)).toHaveTextContent(
+      "Link a note with [[ and it shows here."
+    );
+    expect(
+      screen.queryByRole("list", { name: "links and mentions" })
+    ).not.toBeInTheDocument();
   });
 });
 

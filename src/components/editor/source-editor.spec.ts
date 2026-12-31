@@ -768,8 +768,6 @@ describe("source outline", () => {
       note.editor.view.dispatch(state.tr.delete(1, state.doc.content.size - 1));
     });
 
-    expect(
-      await screen.findByText("no headings in this note")
-    ).toBeInTheDocument();
+    expect(await screen.findByText("no headings")).toBeInTheDocument();
   });
 });

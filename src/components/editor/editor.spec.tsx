@@ -6089,9 +6089,12 @@ describe("outline", () => {
 
     expect(
       within(screen.getByRole("navigation", { name: "outline" })).getByText(
-        "no headings in this note"
+        "no headings"
       )
     ).toBeInTheDocument();
+    expect(screen.getByText(/Start a line with/u)).toHaveTextContent(
+      "Start a line with ## and it shows here."
+    );
   });
 
   it("should draw no outline without a panel to draw into", async () => {

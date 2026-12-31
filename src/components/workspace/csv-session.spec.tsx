@@ -285,14 +285,14 @@ describe("csv session", () => {
     const { promise, resolve } = Promise.withResolvers<string[][]>();
     mount(vi.fn<() => Promise<string[][]>>().mockReturnValue(promise));
 
-    expect(await screen.findByText("reading this file")).toBeInTheDocument();
+    expect(await screen.findByText("loading this file…")).toBeInTheDocument();
 
     resolve([["city"], ["Lima"]]);
 
     expect(
       await screen.findByRole("columnheader", { name: "city" })
     ).toBeInTheDocument();
-    expect(screen.queryByText("reading this file")).not.toBeInTheDocument();
+    expect(screen.queryByText("loading this file…")).not.toBeInTheDocument();
   });
 
   it("should say why the file could not be read and read again on request", async () => {
@@ -304,13 +304,13 @@ describe("csv session", () => {
     mount(read);
 
     expect(
-      await screen.findByRole("button", { name: "try again" })
+      await screen.findByRole("button", { name: "retry" })
     ).toBeInTheDocument();
     expect(screen.getAllByText("Permission denied")).not.toHaveLength(0);
 
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "try again" }));
+      .click(screen.getByRole("button", { name: "retry" }));
 
     expect(
       await screen.findByRole("cell", { name: "Lima" })
@@ -494,7 +494,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    const retry = await screen.findByRole("button", { name: "try again" });
+    const retry = await screen.findByRole("button", { name: "retry" });
 
     expect(screen.getAllByText("Input/output error")).not.toHaveLength(0);
 
@@ -689,7 +689,7 @@ describe("csv session", () => {
     viewport.scrollTop = 97_500;
     fireEvent.scroll(viewport);
 
-    const retry = await screen.findByRole("button", { name: "try again" });
+    const retry = await screen.findByRole("button", { name: "retry" });
 
     expect(viewport.closest("[inert]")).not.toBeNull();
 
@@ -734,7 +734,7 @@ describe("csv session", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: "try again" })
+      await screen.findByRole("button", { name: "retry" })
     ).toBeInTheDocument();
 
     revision = "r2";
@@ -747,7 +747,7 @@ describe("csv session", () => {
       await screen.findByRole("cell", { name: "r2 0" })
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "try again" })
+      screen.queryByRole("button", { name: "retry" })
     ).not.toBeInTheDocument();
   });
 
@@ -804,7 +804,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByRole("button", { name: "try again" });
+    await screen.findByRole("button", { name: "retry" });
 
     failing = false;
     act(() => {
@@ -815,7 +815,7 @@ describe("csv session", () => {
       await screen.findByRole("cell", { name: "Lima" })
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "try again" })
+      screen.queryByRole("button", { name: "retry" })
     ).not.toBeInTheDocument();
   });
 
@@ -948,7 +948,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByRole("button", { name: "try again" });
+    await screen.findByRole("button", { name: "retry" });
     act(() => {
       refreshTabs(() => true);
     });
@@ -959,13 +959,13 @@ describe("csv session", () => {
 
     await userEvent
       .setup()
-      .click(await screen.findByRole("button", { name: "try again" }));
+      .click(await screen.findByRole("button", { name: "retry" }));
 
     expect(
       await screen.findByRole("cell", { name: "Lima" })
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "try again" })
+      screen.queryByRole("button", { name: "retry" })
     ).not.toBeInTheDocument();
   });
 
@@ -1019,7 +1019,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByRole("button", { name: "try again" });
+    await screen.findByRole("button", { name: "retry" });
     act(() => {
       refreshTabs(() => true);
     });
@@ -1035,7 +1035,7 @@ describe("csv session", () => {
       await screen.findByRole("cell", { name: "Lima" })
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "try again" })
+      screen.queryByRole("button", { name: "retry" })
     ).not.toBeInTheDocument();
   });
 
@@ -1082,7 +1082,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByRole("button", { name: "try again" });
+    await screen.findByRole("button", { name: "retry" });
 
     const search = screen.getByRole("textbox", { name: "search" });
 
@@ -1152,7 +1152,7 @@ describe("csv session", () => {
     act(() => {
       refreshTabs(() => true);
     });
-    await screen.findByRole("button", { name: "try again" });
+    await screen.findByRole("button", { name: "retry" });
 
     const search = screen.getByRole("textbox", { name: "search" });
 
@@ -1234,8 +1234,7 @@ describe("csv session", () => {
     {
       arrival: "a failure",
       first: async (failure: () => Promise<never>) => await failure(),
-      shown: async () =>
-        await screen.findByRole("button", { name: "try again" }),
+      shown: async () => await screen.findByRole("button", { name: "retry" }),
     },
     {
       arrival: "an empty file",
@@ -1568,7 +1567,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByText("reading this file");
+    await screen.findByText("loading this file…");
 
     const search = screen.getByRole("textbox", { name: "search" });
 
@@ -1614,7 +1613,7 @@ describe("csv session", () => {
       </QueryClientProvider>
     );
 
-    await screen.findByText("reading this file");
+    await screen.findByText("loading this file…");
     resolve([["city"], ["Lima"]]);
 
     await screen.findByRole("cell", { name: "Lima" });
@@ -1668,7 +1667,7 @@ describe("csv session", () => {
 
     const { rerender } = render(sheet(false));
 
-    await screen.findByRole("button", { hidden: true, name: "try again" });
+    await screen.findByRole("button", { hidden: true, name: "retry" });
 
     const user = userEvent.setup();
 
@@ -1676,7 +1675,7 @@ describe("csv session", () => {
     rerender(sheet(true));
     await user.tab();
 
-    expect(screen.getByRole("button", { name: "try again" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "retry" })).toHaveFocus();
 
     await user.keyboard("{Enter}");
 

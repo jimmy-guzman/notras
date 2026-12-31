@@ -7,6 +7,7 @@ import {
   Virtualizer,
 } from "@tanstack/virtual-core";
 import type { Range, VirtualItem } from "@tanstack/virtual-core";
+import { cn } from "cn";
 import {
   ArchiveIcon,
   CalendarDaysIcon,
@@ -24,8 +25,8 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { ShortcutChord } from "@/components/chord";
+import { FailureNotice } from "@/components/failure-notice";
 import { Mark } from "@/components/mark";
-import { Button } from "@/components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -767,7 +768,7 @@ function Browser() {
     const pinned = listed.filter((note) => note.pinned);
 
     return pinned.length === 0 ? (
-      <Nothing title="nothing pinned">
+      <Nothing title="no pinned notes yet">
         Pin a note with <ShortcutChord name="pin" /> and it shows here.
       </Nothing>
     ) : (
@@ -798,11 +799,10 @@ function Browser() {
           tabIndex={-1}
         >
           {failure === undefined ? null : (
-            <div role="alert" className="p-3 text-xs">
-              <p>could not load notes</p>
-              <p>{reasonOf(failure.error)}</p>
-              <Button
-                onClick={(event) => {
+            <div className="p-3">
+              <FailureNotice
+                reason={reasonOf(failure.error)}
+                retry={(event) => {
                   // The retry button leaves with the alert, so a keyboard retry hands the focus to the content for the rows to take.
                   if (document.activeElement === event.currentTarget) {
                     event.currentTarget
@@ -814,16 +814,21 @@ function Browser() {
                     void read.refetch();
                   }
                 }}
-                size="sm"
-                variant="ghost"
-              >
-                retry
-              </Button>
+                title="could not load notes"
+                variant="inline"
+              />
             </div>
           )}
           {(notes === undefined || folderNames === undefined) &&
           failure === undefined ? (
-            <output className="text-muted-foreground block px-3 py-2 text-xs">
+            <output
+              className={cn(
+                "text-muted-foreground block px-3 py-2 text-sm",
+                // A scan is already known to be long, so only a read holds back.
+                status.data?.state !== "scanning" &&
+                  "animate-in fade-in fill-mode-backwards delay-300"
+              )}
+            >
               {status.data?.state === "scanning"
                 ? "indexing notes…"
                 : "loading notes…"}

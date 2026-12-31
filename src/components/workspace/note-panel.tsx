@@ -14,9 +14,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { Chord } from "@/components/chord";
+import { EmptyHint } from "@/components/empty-hint";
+import { FailureNotice } from "@/components/failure-notice";
 import { NoteLabel } from "@/components/notes/note-label";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -130,10 +132,11 @@ function Links({ path }: { path: string }) {
 
   const linkedOnly = outbound.filter(({ note }) => !linkingHere.has(note.path));
   const mentioning = mentions.filter(({ note }) => !linkedFrom.has(note.path));
+  const none = inbound.length + mentions.length + outbound.length === 0;
 
   return (
     <div className="flex flex-col gap-4" ref={holder}>
-      {related.data === undefined ? null : (
+      {none ? null : (
         <ul aria-label="links and mentions" className="flex flex-col">
           {inbound.map(({ lines, note }) => (
             <ConnectedRow
@@ -161,34 +164,34 @@ function Links({ path }: { path: string }) {
           ))}
         </ul>
       )}
-      {related.data !== undefined &&
-      inbound.length + mentions.length + outbound.length === 0 ? (
-        <p className="text-muted-foreground px-2 text-sm">
-          no links or mentions
-        </p>
+      {related.data !== undefined && none ? (
+        <EmptyHint title="no links or mentions">
+          Link a note with <Kbd>[[</Kbd> and it shows here.
+        </EmptyHint>
       ) : null}
       {related.isPending ? (
         // Held back as the code and csv tabs hold theirs, so a read that
         // lands quickly never flashes the line.
-        <output className="text-muted-foreground animate-in fade-in fill-mode-backwards block px-2 text-sm delay-300">
+        <output className="text-muted-foreground animate-in fade-in fill-mode-backwards block px-2 py-1 text-sm delay-300">
           loading links…
         </output>
       ) : null}
       {/* Rows already loaded stay through a failed refresh, which the query
           cache reports on its own. */}
       {related.isLoadingError ? (
-        <div className="px-2 text-sm" role="alert">
-          <p>could not load links</p>
-          <p className="text-muted-foreground">{reasonOf(related.error)}</p>
-          <Button
-            onClick={() => {
+        <div className="px-2 py-1">
+          <FailureNotice
+            reason={reasonOf(related.error)}
+            retry={(event) => {
+              // The button leaves with the notice, so the panel holds the focus for the first row to take.
+              event.currentTarget
+                .closest<HTMLElement>("[data-note-panel]")
+                ?.focus();
               void related.refetch();
             }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
+            title="could not load links"
+            variant="inline"
+          />
         </div>
       ) : null}
     </div>
@@ -199,6 +202,7 @@ function Tags({ id, path }: { id: string; path: string }) {
   const snapshot = useTabSnapshot(id);
   const [draft, setDraft] = useState("");
   const vocabulary = useQuery(noteQueries.tags());
+  const input = useRef<HTMLInputElement>(null);
 
   if (snapshot === undefined) {
     return null;
@@ -270,25 +274,23 @@ function Tags({ id, path }: { id: string; path: string }) {
           }
         }}
         placeholder="add a tag…"
+        ref={input}
         value={draft}
       />
       {vocabulary.isLoadingError ? (
-        <div className="text-sm" role="alert">
-          <p>could not load tag suggestions</p>
-          <p className="text-muted-foreground">{reasonOf(vocabulary.error)}</p>
-          <Button
-            onClick={() => {
-              void vocabulary.refetch();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </div>
+        <FailureNotice
+          reason={reasonOf(vocabulary.error)}
+          retry={() => {
+            // The button leaves with the notice, so the input takes the focus.
+            input.current?.focus();
+            void vocabulary.refetch();
+          }}
+          title="could not load tag suggestions"
+          variant="inline"
+        />
       ) : null}
       {typed !== "" && vocabulary.isPending ? (
-        <output className="text-muted-foreground block text-sm">
+        <output className="text-muted-foreground animate-in fade-in fill-mode-backwards block text-sm delay-300">
           loading tag suggestions…
         </output>
       ) : null}

@@ -132,12 +132,12 @@ describe("code session", () => {
     const { promise, resolve } = Promise.withResolvers<string>();
     mount(vi.fn<() => Promise<string>>().mockReturnValue(promise));
 
-    expect(await screen.findByText("reading this file")).toBeInTheDocument();
+    expect(await screen.findByText("loading this file…")).toBeInTheDocument();
 
     resolve("const a = 1;\n");
 
     expect(await shownText()).toBe("const a = 1;\n");
-    expect(screen.queryByText("reading this file")).not.toBeInTheDocument();
+    expect(screen.queryByText("loading this file…")).not.toBeInTheDocument();
   });
 
   it("should say why the file could not be read and read again on request", async () => {
@@ -152,7 +152,7 @@ describe("code session", () => {
     mount(read);
 
     expect(
-      await screen.findByRole("button", { name: "try again" })
+      await screen.findByRole("button", { name: "retry" })
     ).toBeInTheDocument();
     expect(
       screen.getAllByText("This file is too large to show here")
@@ -160,7 +160,7 @@ describe("code session", () => {
 
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "try again" }));
+      .click(screen.getByRole("button", { name: "retry" }));
 
     expect(await shownText()).toBe("const a = 1;\n");
     expect(read).toHaveBeenCalledTimes(2);
@@ -217,7 +217,7 @@ describe("code session", () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(served.count).toBe(1);
     expect(shownBlock()?.textContent).toBe("const a = 1;\n");
-    expect(screen.queryByText("reading this file")).not.toBeInTheDocument();
+    expect(screen.queryByText("loading this file…")).not.toBeInTheDocument();
     expect(
       screen.queryByText("could not read this file")
     ).not.toBeInTheDocument();

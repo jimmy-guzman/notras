@@ -355,6 +355,106 @@ describe("palette note views", () => {
     }
   );
 
+  it("should retry failed tag suggestions with enter instead of removing a tag", async () => {
+    let reads = 0;
+    const writes: string[] = [];
+    mockIPC((command, args) => {
+      if (command === "list_tags") {
+        reads += 1;
+
+        throw new Error("tag index unavailable");
+      }
+
+      if (command === "list_notes") {
+        return [];
+      }
+
+      if (command === "get_notes_dir") {
+        return "/notes";
+      }
+
+      if (command === "read_conflict") {
+        return null;
+      }
+
+      if (command === "read_note") {
+        return {
+          content: "---\ntags:\n  - work\n---\n# Atlas\n",
+          pinned: false,
+          tags: ["work"],
+          title: "Atlas",
+          updatedAt: 1,
+        };
+      }
+
+      if (command === "save_note" && savesContent(args)) {
+        writes.push(args.content);
+
+        return {
+          kind: "committed",
+          receipt: {
+            path: "atlas.md",
+            revision: "r2",
+            updatedAt: 2,
+            warnings: [],
+          },
+        };
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+    });
+
+    openNote("atlas.md");
+    const [tab] = getTabState().tabs;
+
+    if (tab === undefined) {
+      throw new Error("the note did not open");
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <NoteSession active tab={tab} />
+        <Command label="note action" shouldFilter={false}>
+          <CommandList>
+            <SessionTags id={tab.id} onQueryChange={() => {}} query="" />
+          </CommandList>
+        </Command>
+      </QueryClientProvider>
+    );
+
+    await screen.findByRole("heading", { name: "Atlas" });
+    const retry = await screen.findByRole("button", { name: "retry" });
+    const failedReads = reads;
+
+    act(() => {
+      retry.focus();
+    });
+    await userEvent.setup().keyboard("{Enter}");
+    await act(async () => {
+      await flushPendingWrites();
+    });
+
+    await waitFor(() => {
+      expect(reads).toBe(failedReads + 1);
+    });
+
+    expect(writes).toStrictEqual([]);
+    expect(screen.getByRole("option", { name: "work" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
+  });
+
   it("should default deletion confirmation to cancel", async () => {
     const user = userEvent.setup();
     const actions: string[] = [];

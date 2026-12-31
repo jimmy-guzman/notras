@@ -504,7 +504,7 @@ describe(NoteSession, () => {
         if (recovery === "retry") {
           await userEvent
             .setup()
-            .click(screen.getByRole("button", { name: "try again" }));
+            .click(screen.getByRole("button", { name: "retry" }));
         } else {
           refreshTabs((entry) => entry.path === "read.md");
         }
@@ -4225,7 +4225,7 @@ describe(NoteSession, () => {
     expect(panel()?.getAttribute("role")).toBe("tabpanel");
     expect(panel()?.textContent).toContain("could not read this note");
     expect(panel()?.textContent).toContain("Permission denied");
-    expect(panel()?.querySelector("button")?.textContent).toBe("try again");
+    expect(panel()?.querySelector("button")?.textContent).toBe("retry");
   });
 
   it("should read again when asked", async () => {
@@ -4233,7 +4233,7 @@ describe(NoteSession, () => {
     await settle();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(screen.getByRole("button", { name: "retry" }));
     await settle();
 
     await waitFor(() => {

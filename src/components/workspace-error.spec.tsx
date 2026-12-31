@@ -18,9 +18,7 @@ describe(WorkspaceError, () => {
       screen.getByText("could not load the workspace")
     ).toBeInTheDocument();
     expect(screen.getByText("Permission denied")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "try again" })
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "retry" })).toBeInTheDocument();
   });
 
   it("should retry when asked", async () => {
@@ -29,7 +27,7 @@ describe(WorkspaceError, () => {
     render(
       createElement(WorkspaceError, { reason: "Permission denied", retry })
     );
-    await user.click(screen.getByRole("button", { name: "try again" }));
+    await user.click(screen.getByRole("button", { name: "retry" }));
 
     expect(retry).toHaveBeenCalledOnce();
   });

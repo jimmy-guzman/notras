@@ -81,7 +81,7 @@ export function ActionsView({
 
   return (
     <>
-      <CommandEmpty>
+      <CommandEmpty variant="notice">
         <Empty>
           <EmptyHeader>
             <EmptyMedia>

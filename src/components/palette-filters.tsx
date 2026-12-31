@@ -30,22 +30,24 @@ export function PaletteFilters({
   onSelect: (prefix: string) => void;
   query: string;
 }) {
+  const matching = filters.filter(({ label, prefix }) =>
+    `${label} ${prefix}`.includes(query.trim().toLowerCase())
+  );
+
   return (
     <>
       <CommandEmpty>no matching filters</CommandEmpty>
-      <CommandGroup heading="search by">
-        {filters.flatMap(({ Icon, label, prefix }) =>
-          `${label} ${prefix}`.includes(query.trim().toLowerCase()) ? (
+      {matching.length === 0 ? null : (
+        <CommandGroup heading="search by">
+          {matching.map(({ Icon, label, prefix }) => (
             <CommandItem key={prefix} onSelect={onSelect} value={prefix}>
               <Icon />
               <span className="flex-1">{label}</span>
               <CommandDetail>{prefix}</CommandDetail>
             </CommandItem>
-          ) : (
-            []
-          )
-        )}
-      </CommandGroup>
+          ))}
+        </CommandGroup>
+      )}
     </>
   );
 }

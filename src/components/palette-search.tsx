@@ -5,15 +5,14 @@ import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 
 import { Highlighted, NoteLabel } from "@/components/notes/note-label";
-import { Button } from "@/components/ui/button";
 import {
   CommandDetail,
   CommandGroup,
   CommandItem,
+  CommandLoading,
 } from "@/components/ui/command";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -34,6 +33,7 @@ import { noteQueries } from "@/data/queries";
 import { recentNotes, useVisits } from "@/lib/recent-notes";
 import { reasonOf } from "@/lib/ui/failure";
 
+import { CommandFailure } from "./command-failure";
 import { Mark } from "./mark";
 
 const VISIBLE_TAGS = 3;
@@ -162,12 +162,6 @@ function filterHelp(kind: SearchFilter["kind"] | undefined) {
 
 const NO_NOTES: NoteMeta[] = [];
 const NO_FOLDERS: string[] = [];
-
-function stopCommandKeys(event: React.KeyboardEvent) {
-  if (event.key !== "Escape") {
-    event.stopPropagation();
-  }
-}
 
 const RECENT_NOTES_LIMIT = 20;
 
@@ -403,13 +397,6 @@ function NoteResults({
       };
     }
 
-    if (failed) {
-      return {
-        description: reasonOf(result.error),
-        title: "could not search notes",
-      };
-    }
-
     if (idle) {
       return {
         description:
@@ -428,7 +415,18 @@ function NoteResults({
 
   return (
     <>
-      {!pending && (visible.length === 0 || failed) && !offerCreate ? (
+      {failed ? (
+        <CommandFailure
+          reason={reasonOf(result.error)}
+          retry={() => {
+            void retry();
+          }}
+          title={
+            idle ? "could not load recent notes" : "could not search notes"
+          }
+        />
+      ) : null}
+      {!pending && !failed && visible.length === 0 && !offerCreate ? (
         <Empty aria-live="polite">
           <EmptyHeader>
             <EmptyMedia>
@@ -437,19 +435,6 @@ function NoteResults({
             <EmptyTitle>{status.title}</EmptyTitle>
             <EmptyDescription>{status.description}</EmptyDescription>
           </EmptyHeader>
-          {failed && !search.incomplete ? (
-            <EmptyContent onKeyDown={stopCommandKeys}>
-              <Button
-                onClick={() => {
-                  void retry();
-                }}
-                size="sm"
-                variant="outline"
-              >
-                retry
-              </Button>
-            </EmptyContent>
-          ) : null}
         </Empty>
       ) : null}
       {visible.length > 0 || offerCreate ? (
@@ -546,27 +531,19 @@ export function PaletteSearch({
   return (
     <div aria-busy={pending || choicesPending}>
       {choicesPending ? (
-        <output className="text-muted-foreground block p-4 text-sm">
-          loading suggestions…
-        </output>
+        <CommandLoading>loading suggestions…</CommandLoading>
       ) : null}
       {choicesFailed ? (
-        <output className="block p-4 text-sm">
-          <span className="block">could not load suggestions</span>
-          <span className="block">{reasonOf(choicesError)}</span>
-          <Button
-            onClick={() => {
-              void retryChoices();
-            }}
-            size="sm"
-            variant="ghost"
-          >
-            retry
-          </Button>
-        </output>
+        <CommandFailure
+          reason={reasonOf(choicesError)}
+          retry={() => {
+            void retryChoices();
+          }}
+          title="could not load suggestions"
+        />
       ) : null}
       {indexing ? (
-        <output className="text-muted-foreground block p-4 text-sm">
+        <output className="text-muted-foreground block px-3 py-4 text-sm">
           indexing notes…
         </output>
       ) : null}
