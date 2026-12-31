@@ -664,6 +664,21 @@ describe("source outline", () => {
       "intro\n\nSetext\n------\n\n> ## Quoted\n\n## Plain",
       ["Setext", "Quoted", "Plain"],
     ],
+    [
+      "a title below a line with only a backtick",
+      "`\na b\n` c\n===\n\n## next",
+      ["next"],
+    ],
+    [
+      "an h1 with no title text above the title",
+      "# ![x](a.png)\n\nTitle\n\n## A",
+      ["![x](a.png)", "A"],
+    ],
+    [
+      "a title below a line with only an image",
+      "![x](a.png)\nabc\n===\n\n## next",
+      ["next"],
+    ],
   ] as const)(
     "should list what the note view lists for %s",
     ([, content, expected], { onTestFinished }) => {

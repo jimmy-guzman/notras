@@ -99,6 +99,27 @@ describe("rich -> source caret mapping", () => {
   });
 });
 
+describe("caret in code over two lines", () => {
+  it.each([
+    ["before", "a\n"],
+    ["after", "a\n-"],
+  ])(
+    "should write the same lines with the caret %s a marker that opens one",
+    (_name, needle) => {
+      const editor = makeEditor("a\n\\- b");
+
+      editor.commands.selectAll();
+      editor.commands.toggleCode();
+
+      const { md } = caretSourceOffset(editor, caretAfter(editor, needle));
+
+      editor.destroy();
+
+      expect(md.trimEnd()).toBe("`a - b`");
+    }
+  );
+});
+
 describe("source -> rich caret mapping", () => {
   it.each([
     ["mid-bold", "some **bold** text", "some **bo".length, "bo"],

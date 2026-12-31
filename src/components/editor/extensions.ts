@@ -1,4 +1,5 @@
 import { readMarkdown } from "@notras/markdown";
+import type { Block, Inline, Spanned } from "@notras/markdown";
 import type {
   CommandProps,
   Editor,
@@ -28,7 +29,7 @@ import { Strike } from "@tiptap/extension-strike";
 import { TableKit } from "@tiptap/extension-table";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
-import { DOMSerializer } from "@tiptap/pm/model";
+import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState } from "@tiptap/pm/state";
@@ -101,12 +102,44 @@ export interface EditorExtensionOptions {
 }
 
 /**
+ * ProseMirror reads a line ending in a copied code span as a hard break inside
+ * the code, which would part it in two. One between two code spans holds no
+ * code mark and stays.
+ */
+function withCodeLineBreaks(content: Fragment): Fragment {
+  return Fragment.fromArray(
+    content.content.map((node) => {
+      if (
+        node.type.name === "hardBreak" &&
+        node.marks.some((mark) => mark.type.name === "code")
+      ) {
+        return node.type.schema.text("\n", node.marks);
+      }
+
+      return node.isLeaf ? node : node.copy(withCodeLineBreaks(node.content));
+    })
+  );
+}
+
+/**
  * TipTap's `excludes: "_"` refuses a text node holding `code` beside any other
  * mark, which markdown writes freely and the parser builds. Its `Mod-e` is the
  * app's markdown source chord, and both would run.
  */
 const NoteCode = Code.extend({
   addKeyboardShortcuts: () => ({}),
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        transformPasted: (slice) =>
+          new Slice(
+            withCodeLineBreaks(slice.content),
+            slice.openStart,
+            slice.openEnd
+          ),
+      },
+    }),
+  ],
   excludes: "",
 });
 
@@ -320,6 +353,19 @@ const CLOSING_SEQUENCE = new RegExp(
 );
 
 /**
+ * The marks on the line break in the text at `position`, if one is there.
+ * ProseMirror makes it a hard break with no marks when its block becomes a
+ * heading, which would part the code around it.
+ */
+function lineBreakMarks(doc: Node, position: number) {
+  const { nodeAfter } = doc.resolve(position);
+
+  return nodeAfter?.text?.startsWith("\n") === true
+    ? nodeAfter.marks
+    : undefined;
+}
+
+/**
  * A `#` heading is one line of Markdown, so it holds no line break.
  * `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run.
  */
@@ -334,20 +380,40 @@ const NoteHeading = Heading.extend({
   addProseMirrorPlugins() {
     return [
       new Plugin({
-        appendTransaction: (transactions, _before, state) => {
+        appendTransaction: (transactions, before, state) => {
           if (!transactions.some((transaction) => transaction.docChanged)) {
             return null;
           }
 
           const { tr } = state;
 
+          const back = new Mapping(
+            transactions.flatMap((transaction) => transaction.mapping.maps)
+          ).invert();
+
           state.doc.descendants((node, position, parent) => {
             if (node.type.name === "hardBreak" && parent?.type === this.type) {
               tr.replaceWith(
                 position,
                 position + node.nodeSize,
-                state.schema.text(" ", node.marks)
+                state.schema.text(
+                  " ",
+                  lineBreakMarks(
+                    before.doc,
+                    back.mapResult(position, -1).pos
+                  ) ?? node.marks
+                )
               );
+            }
+
+            if (parent?.type === this.type) {
+              for (const { index } of node.text?.matchAll(/\n/gu) ?? []) {
+                tr.replaceWith(
+                  position + index,
+                  position + index + 1,
+                  state.schema.text(" ", node.marks)
+                );
+              }
             }
 
             return node.type === this.type || !node.isTextblock;
@@ -459,6 +525,68 @@ function withoutClosingBreaks(content: JSONContent[]) {
     : kept;
 }
 
+/** What a paragraph reads as, with a line ending the same as a space. */
+function readingOf(markdown: string) {
+  return JSON.stringify(
+    readMarkdown(markdown.replaceAll(SENTINEL, ""))
+  ).replaceAll(String.raw`\n`, " ");
+}
+
+/**
+ * The paragraph with each `broken`, a line break inside code, written as one.
+ * No escape works in code, so one that would open a block, or lose the spaces
+ * that open the next line, is written as a space, and the code reopens with
+ * those lines joined.
+ */
+function withCodeLines(paragraph: string, broken: string) {
+  if (!paragraph.includes(broken)) {
+    return paragraph;
+  }
+
+  const onOneLine = readingOf(paragraph.replaceAll(broken, " "));
+  const onItsLines = paragraph.replaceAll(broken, "\n");
+
+  if (readingOf(onItsLines) === onOneLine) {
+    return onItsLines;
+  }
+
+  let joined = paragraph;
+
+  // From the last, since a lone list marker opens a list only while the line
+  // after it is joined.
+  for (
+    let at = joined.lastIndexOf(broken);
+    at !== -1;
+    at = joined.lastIndexOf(broken)
+  ) {
+    const above = joined.slice(0, at);
+    const below = joined.slice(at + broken.length);
+    const kept = `${above}\n${below}`;
+
+    joined =
+      readingOf(kept.replaceAll(broken, " ")) === onOneLine
+        ? kept
+        : `${above} ${below}`;
+  }
+
+  return joined;
+}
+
+/**
+ * Code with a character for each line break. Markdown strips a break from both
+ * ends of code or from neither, so where it would, they are written as the
+ * spaces the serializer pads.
+ */
+function withHeldBreaks(code: string, broken: string) {
+  const padded =
+    /^[ \n]/u.test(code) && /[ \n]$/u.test(code) && /[^ \n]/u.test(code);
+
+  return (padded ? code.replaceAll(/^\n|\n$/gu, " ") : code).replaceAll(
+    "\n",
+    broken
+  );
+}
+
 /**
  * Write a paragraph with each line's opening spaces dropped and its block
  * markers escaped. A blank line would end the paragraph, so one inside it is
@@ -467,8 +595,8 @@ function withoutClosingBreaks(content: JSONContent[]) {
  * A line inside a node that keeps its own lines is not one the paragraph can
  * escape. Each such node holds one character in an HTML node while the escapes
  * go in, carrying its marks so they close around it as they would around the
- * original, and is then written on its own. A code span reads a line ending as
- * a space, so its text is written with spaces.
+ * original, and is then written on its own. A line break inside code holds a
+ * character of its own the same way.
  */
 function renderParagraphLines(
   node: JSONContent,
@@ -479,6 +607,7 @@ function renderParagraphLines(
   const atoms = content.filter(keepsOwnLines);
 
   const held = freeCharacter(node);
+  const broken = freeCharacter({ content: [node, { text: held }] });
 
   const escaped = render({
     ...node,
@@ -491,8 +620,9 @@ function renderParagraphLines(
         };
       }
 
-      return child.marks?.some((mark) => mark.type === "code") === true
-        ? { ...child, text: child.text?.replaceAll("\n", " ") }
+      return child.text !== undefined &&
+        child.marks?.some((mark) => mark.type === "code") === true
+        ? { ...child, text: withHeldBreaks(child.text, broken) }
         : child;
     }),
   })
@@ -506,7 +636,7 @@ function renderParagraphLines(
     .replaceAll(BLANK_LINE, "$<caret>\\");
 
   // After each node is back, so a delimiter beside one meets its text.
-  return spelled(
+  const paragraph = spelled(
     escaped
       .split(held)
       .map((piece, index) => {
@@ -518,6 +648,19 @@ function renderParagraphLines(
       })
       .join("")
   );
+
+  return withCodeLines(paragraph, broken);
+}
+
+function withCodeOnOneLine(node: JSONContent) {
+  return {
+    ...node,
+    content: node.content?.map((child) =>
+      child.marks?.some((mark) => mark.type === "code") === true
+        ? { ...child, text: child.text?.replaceAll("\n", " ") }
+        : child
+    ),
+  };
 }
 
 /** Write a line that opens on a block marker escaped. */
@@ -529,9 +672,10 @@ const NoteParagraph = Paragraph.extend({
 
     const { parent } = this;
 
-    // A cell holds no block, and an escape there widens its column.
+    // A cell holds no block, and an escape there widens its column. A line
+    // ending in one is written as a tag, which code would show.
     return context.parentType === "table"
-      ? spelled(parent(node, helpers, context))
+      ? spelled(parent(withCodeOnOneLine(node), helpers, context))
       : renderParagraphLines(node, (paragraph) =>
           parent(paragraph, helpers, context)
         );
@@ -772,74 +916,10 @@ const MarkdownLinkInputRule = Extension.create({
 });
 
 /**
- * Only ASCII spaces indent a fence, and only three of them: a fourth space or
- * a leading tab makes the line an indented code block instead. Matching the
- * indent here rather than trimming it keeps tabs out.
+ * What upstream escapes in a text node, minus the backslash. A lone backtick
+ * keeps its own, since a bare one can open code further on.
  */
-const FENCE_RUN = /^ {0,3}(?<run>`{3,}|~{3,})/u;
-
-const BACKTICK_RUN = /^`+/u;
-
-/** The fence run opening a line, or null when there is none. */
-function fenceRun(line: string) {
-  return FENCE_RUN.exec(line)?.groups?.run ?? null;
-}
-
-/**
- * A fence closes only on a bare run of its own character, at least as long as
- * the opener and followed by nothing but whitespace -- an info string
- * (` ```js `) or trailing prose is content, and closing on it would let the
- * rest of the block be unescaped as prose.
- */
-function closesFence(line: string, open: string) {
-  const match = FENCE_RUN.exec(line);
-
-  if (match === null) {
-    return false;
-  }
-
-  const run = match.groups?.run ?? "";
-
-  return (
-    run.startsWith(open.charAt(0)) &&
-    run.length >= open.length &&
-    line.slice(match[0].length).trim() === ""
-  );
-}
-
-/**
- * Inside a code span the text is content the user typed, not something we
- * generated, so it is copied verbatim.
- */
-function mapLine(line: string, transform: (text: string) => string) {
-  let out = "";
-  let index = 0;
-
-  while (index < line.length) {
-    const tick = line.indexOf("`", index);
-
-    if (tick === -1) {
-      return out + transform(line.slice(index));
-    }
-
-    out += transform(line.slice(index, tick));
-
-    const run = BACKTICK_RUN.exec(line.slice(tick))?.[0] ?? "`";
-    const close = line.indexOf(run, tick + run.length);
-
-    if (close === -1) {
-      return out + transform(line.slice(tick));
-    }
-
-    out += line.slice(tick, close + run.length);
-    index = close + run.length;
-  }
-
-  return out;
-}
-
-/** What upstream escapes in a text node, minus the backslash. */
-const TEXT_ESCAPE = new Set(["!", "`", "*", "_", "[", "]", "~"]);
+const TEXT_ESCAPE = new Set(["!", "*", "_", "[", "]", "~"]);
 
 /**
  * A `\\` pair is left alone, which keeps `escapeMarkdownTitle`'s output and an
@@ -881,35 +961,93 @@ function dropMarkerEscape(line: string) {
   return line.replace(MARKER_ESCAPE, "$<lead>$<number>");
 }
 
-function dropProseEscapes(line: string) {
-  return mapLine(dropMarkerEscape(line), dropEscapes);
+interface Span {
+  end: number;
+  start: number;
 }
 
-function mapProse(markdown: string, transform: (line: string) => string) {
-  let fence: null | string = null;
+/** The code, tags and wikilinks among `inlines`, in order. */
+function verbatimInInlines(inlines: Spanned<Inline>[]): Span[] {
+  return inlines.flatMap((inline) => {
+    if (
+      inline.type === "code" ||
+      inline.type === "htmlInline" ||
+      inline.type === "wikiLink"
+    ) {
+      return [inline];
+    }
 
-  return markdown
-    .split("\n")
-    .map((line) => {
-      if (fence !== null) {
-        if (closesFence(line, fence)) {
-          fence = null;
-        }
+    return "inlines" in inline ? verbatimInInlines(inline.inlines) : [];
+  });
+}
 
-        return line;
+/** What is written as it was typed among `blocks`, in order. */
+function verbatimInBlocks(blocks: Spanned<Block>[]): Span[] {
+  return blocks.flatMap((block) => {
+    switch (block.type) {
+      case "blockQuote": {
+        return verbatimInBlocks(block.blocks);
       }
 
-      const marker = fenceRun(line);
-
-      if (marker !== null) {
-        fence = marker;
-
-        return line;
+      case "codeBlock":
+      case "htmlBlock":
+      case "linkReferenceDefinition": {
+        return [block];
       }
 
-      return transform(line);
-    })
-    .join("\n");
+      case "heading":
+      case "paragraph": {
+        return verbatimInInlines(block.inlines);
+      }
+
+      case "thematicBreak": {
+        return [];
+      }
+
+      case "list": {
+        return block.items.flatMap((item) => verbatimInBlocks(item.blocks));
+      }
+
+      case "table": {
+        return block.rows.flatMap((row) =>
+          row.cells.flatMap((cell) => verbatimInInlines(cell.inlines))
+        );
+      }
+
+      default: {
+        return block satisfies never;
+      }
+    }
+  });
+}
+
+/**
+ * The markdown less its marker escapes, with `transform` run over its prose.
+ * Code, HTML and wikilinks are what the user typed, not something we generated,
+ * so they are copied verbatim.
+ */
+function withoutMarkerEscapes(
+  markdown: string,
+  transform: (text: string) => string
+) {
+  const prose = (from: number, to: number) =>
+    markdown
+      .slice(from, to)
+      .split("\n")
+      .map((line, index) =>
+        transform(index > 0 || from === 0 ? dropMarkerEscape(line) : line)
+      )
+      .join("\n");
+
+  const verbatim = verbatimInBlocks(readMarkdown(markdown));
+
+  return [
+    ...verbatim.map(
+      ({ end, start }, index) =>
+        prose(verbatim[index - 1]?.end ?? 0, start) + markdown.slice(start, end)
+    ),
+    prose(verbatim.at(-1)?.end ?? 0, markdown.length),
+  ].join("");
 }
 
 type MarkdownConverter = NonNullable<Editor["markdown"]>;
@@ -1481,18 +1619,21 @@ function renderBlock(
   const standIns = freeStandIns(before === undefined ? [json] : [before, json]);
 
   // Code and raw HTML text is written verbatim, so only prose loses entities.
-  const unencoded = renderInDoc(
-    manager,
-    withStandIns(json, standIns),
-    before === undefined ? undefined : withStandIns(before, standIns)
+  const unencoded = withoutStandIns(
+    renderInDoc(
+      manager,
+      withStandIns(json, standIns),
+      before === undefined ? undefined : withStandIns(before, standIns)
+    ),
+    standIns
   );
 
   const forms = {
-    bare: mapProse(escaped, dropProseEscapes),
-    plain: withoutStandIns(mapProse(unencoded, dropMarkerEscape), standIns),
-    typed: withoutStandIns(mapProse(unencoded, dropProseEscapes), standIns),
-    unencoded: withoutStandIns(unencoded, standIns),
-    unmarked: mapProse(escaped, dropMarkerEscape),
+    bare: withoutMarkerEscapes(escaped, dropEscapes),
+    plain: withoutMarkerEscapes(unencoded, (text) => text),
+    typed: withoutMarkerEscapes(unencoded, dropEscapes),
+    unencoded,
+    unmarked: withoutMarkerEscapes(escaped, (text) => text),
   };
 
   const block: RenderedBlock = {

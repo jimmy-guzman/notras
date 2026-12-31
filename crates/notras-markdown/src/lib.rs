@@ -31,6 +31,10 @@ pub struct Spanned<T> {
 #[serde(rename_all = "camelCase", tag = "type")]
 pub enum Inline {
     Code {
+        /// The code on the lines the source writes it on.
+        lines: String,
+        /// The code the app shows: `lines` less a line ending that pads both
+        /// ends, which Markdown leaves out as it does a space there.
         literal: String,
     },
     Emph {
@@ -260,6 +264,42 @@ fn on_its_own_lines(source: &str) -> String {
     text
 }
 
+/// `code` with the line breaks of its `source`, which comrak reads as spaces.
+fn with_line_breaks(code: &str, source: &str) -> String {
+    let mut text = String::new();
+    let mut rest = code;
+    for line in source.lines().take(source.matches('\n').count()) {
+        // The line can open with a quote or list marker that `code` leaves out.
+        let end = rest
+            .match_indices(' ')
+            .map(|(at, _)| at)
+            .chain([rest.len()])
+            .take_while(|&at| at <= line.len())
+            .filter(|&at| line.ends_with(&rest[..at]))
+            .max();
+        if let Some(end) = end {
+            text.push_str(&rest[..end]);
+            rest = rest.get(end + 1..).unwrap_or_default();
+        }
+        text.push('\n');
+    }
+    text + rest
+}
+
+/// `lines` less the line endings at its ends that `code`, comrak's reading of
+/// it, leaves out as padding.
+fn without_padding<'a>(lines: &'a str, code: &str) -> &'a str {
+    let opened = lines
+        .strip_prefix('\n')
+        .filter(|_| !code.starts_with(' '))
+        .unwrap_or(lines);
+
+    opened
+        .strip_suffix('\n')
+        .filter(|_| opened.len() > code.len())
+        .unwrap_or(opened)
+}
+
 /// The sibling that closes the pair the tag at `at` opens, or `at` for a tag
 /// that opens none or that nothing closes.
 fn pair_end(siblings: &[Node<'_>], at: usize, tag: &str) -> usize {
@@ -463,12 +503,19 @@ fn inlines_of(
         let whole = offsets.bytes(ast.sourcepos);
         let mut last = at;
         let (bytes, inline) = match &ast.value {
-            NodeValue::Code(code) => (
-                whole,
-                Inline::Code {
-                    literal: code.literal.clone(),
-                },
-            ),
+            NodeValue::Code(code) => {
+                // Past the fence, whose backticks can match the code's own.
+                let inside = whole.start + code.num_backticks..whole.end;
+                let lines = with_line_breaks(&code.literal, &offsets.markdown[inside]);
+
+                (
+                    whole,
+                    Inline::Code {
+                        literal: without_padding(&lines, &code.literal).to_owned(),
+                        lines,
+                    },
+                )
+            }
             NodeValue::Emph(_) => (
                 whole,
                 Inline::Emph {
@@ -974,7 +1021,7 @@ mod tests {
         let outlined: Vec<String> = row
             .iter()
             .map(|inline| match &inline.node {
-                Inline::Code { literal } => format!("code {literal:?}"),
+                Inline::Code { literal, .. } => format!("code {literal:?}"),
                 Inline::Emph { inlines } => format!("emph({})", line(inlines)),
                 Inline::HtmlInline {
                     image,
@@ -1097,6 +1144,24 @@ mod tests {
             outline(&read("[a ` b](u)")),
             r#"paragraph(link "u"("a ` b"))"#
         );
+    }
+
+    #[test]
+    fn should_keep_the_source_lines_of_a_code_span() {
+        let code = |markdown: &str| match &first_line(&read(markdown)[0])[0].node {
+            Inline::Code { lines, literal } => (literal.clone(), lines.clone()),
+            other => panic!("{other:?} is no code span"),
+        };
+        let read_as = |literal: &str, lines: &str| (literal.to_owned(), lines.to_owned());
+
+        assert_eq!(code("`a  b`"), read_as("a  b", "a  b"));
+        assert_eq!(code("`a\nb  c` d"), read_as("a\nb  c", "a\nb  c"));
+        assert_eq!(code("``a  \n`b``"), read_as("a  \n`b", "a  \n`b"));
+        assert_eq!(code("- `a\n  b`"), read_as("a\nb", "a\nb"));
+        assert_eq!(code("`\na\nb\n`"), read_as("a\nb", "\na\nb\n"));
+        assert_eq!(code("`\na b`"), read_as("\na b", "\na b"));
+        assert_eq!(code("`\na \n`"), read_as("a ", "\na \n"));
+        assert_eq!(code("``\n` a\n``"), read_as("` a", "\n` a\n"));
     }
 
     #[test]

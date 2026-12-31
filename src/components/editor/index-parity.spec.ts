@@ -4,7 +4,7 @@ import { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 
-import { wikilinkParts } from "@/core/notes";
+import { lineBreaks, wikilinkParts } from "@/core/notes";
 
 import { converterOf, hasString } from "./attrs";
 import { createEditorExtensions } from "./extensions";
@@ -110,15 +110,17 @@ function joinsInlines(inlines: Spanned<Inline>[], markdown: string): boolean {
   return inlines.some(
     (inline) =>
       (inline.type === "code" &&
-        markdown.slice(inline.start, inline.end).includes("\n")) ||
+        lineBreaks(markdown.slice(inline.start, inline.end)) >
+          lineBreaks(inline.literal)) ||
       ("inlines" in inline && joinsInlines(inline.inlines, markdown))
   );
 }
 
 /**
  * Whether the editor shows on one line what `blocks` write on two: a code
- * span, or a heading over an underline. The index keeps a link's line as the
- * file has it, so such a note's lines are not compared.
+ * span padded with a line ending, or a heading over an underline. The index
+ * keeps a link's line as the file has it, so such a note's lines are not
+ * compared.
  */
 function joinsLines(blocks: Spanned<Block>[], markdown: string): boolean {
   return blocks.some((block) => {
