@@ -1132,8 +1132,7 @@ function stretchesOf(run: JSONContent[], type: string) {
  * the delimiters that close one run into those that reopen the other, and
  * Markdown can refuse the run they make. The mark that reopens comes first,
  * then the one that closes. Delimiters that can each open and close pair by
- * their lengths too, so italic and then bold follow, each stretch alone before
- * the whole run.
+ * their lengths too, so italic and then bold follow, one stretch at a time.
  */
 function underscoreSpellings(content: JSONContent[], runs: JSONContent[][]) {
   const crossings = content.flatMap((inline, index) =>
@@ -1184,11 +1183,6 @@ function underscoreSpellings(content: JSONContent[], runs: JSONContent[][]) {
     ...crossings,
     ...runs.flatMap((run) =>
       ["italic", "bold"].flatMap((type) => stretchesOf(run, type))
-    ),
-    ...runs.flatMap((run) =>
-      ["italic", "bold"].map((type) =>
-        run.flatMap((inline) => markOf(inline, type) ?? [])
-      )
     ),
   ].filter((marks) => marks.length > 0);
 }
