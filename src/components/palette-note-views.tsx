@@ -286,6 +286,7 @@ export function TagsView({
             void retry();
           }}
           title="could not load tag suggestions"
+          variant="inline"
         />
       ) : null}
       <CommandGroup heading={`tags for "${title}"`} variant="title">

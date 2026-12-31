@@ -799,7 +799,8 @@ function Browser() {
           tabIndex={-1}
         >
           {failure === undefined ? null : (
-            <div className="p-3">
+            // A plain block keeps the notice at the top, where the empty states sit.
+            <div>
               <FailureNotice
                 reason={reasonOf(failure.error)}
                 retry={(event) => {
@@ -815,7 +816,6 @@ function Browser() {
                   }
                 }}
                 title="could not load notes"
-                variant="inline"
               />
             </div>
           )}

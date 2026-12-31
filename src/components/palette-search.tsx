@@ -540,6 +540,7 @@ export function PaletteSearch({
             void retryChoices();
           }}
           title="could not load suggestions"
+          variant="inline"
         />
       ) : null}
       {indexing ? (

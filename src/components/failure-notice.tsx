@@ -6,14 +6,17 @@ import {
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
+  EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+
+import { Mark } from "./mark";
 
 interface FailureNoticeProps {
   reason: string | undefined;
   retry: MouseEventHandler<HTMLButtonElement>;
   title: string;
-  /** A `page` notice centers in the space the content would fill; an `inline` one starts where the rows would and is announced. */
+  /** A `page` notice fills the view with the crossed face; an `inline` one is a few lines beside content that still works. */
   variant?: "inline" | "page";
 }
 
@@ -39,8 +42,11 @@ export function FailureNotice({
   }
 
   return (
-    <Empty>
+    <Empty role="alert">
       <EmptyHeader>
+        <EmptyMedia>
+          <Mark expression="crossed" size={32} />
+        </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         {reason === undefined ? null : (
           <EmptyDescription>{reason}</EmptyDescription>

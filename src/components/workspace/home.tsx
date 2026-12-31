@@ -49,13 +49,16 @@ function RecentNotes({ notesDir }: { notesDir: string }) {
 
   if (library.isLoadingError) {
     return (
-      <FailureNotice
-        reason={reasonOf(library.error)}
-        retry={() => {
-          void library.refetch();
-        }}
-        title="could not load recent notes"
-      />
+      <div className="px-2">
+        <FailureNotice
+          reason={reasonOf(library.error)}
+          retry={() => {
+            void library.refetch();
+          }}
+          title="could not load recent notes"
+          variant="inline"
+        />
+      </div>
     );
   }
 

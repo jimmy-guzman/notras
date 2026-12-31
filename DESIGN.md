@@ -26,7 +26,7 @@ Default is the theme notras opens with. Its dark scheme pairs warm near-black ba
 
 Use the existing radius ladder and spacing conventions. Nested radii account for the parent's padding. A new surface should have a clear relationship to the surrounding editor, shell, or floating controls. Avoid adding borders, shadows, and fills that express the same boundary more than once. Menus, dialogs, the palette, toasts and the find bar float. A floating surface has the popover fill, a 1px border, `rounded-lg` and `shadow-popover`. A toast tints the fill by its type. The diagram viewer keeps the card fill its drawing's inks are derived for, while the image viewer shows the image with no surface around it. A dialog's backdrop dims the window below the title bar without blurring it.
 
-The icon master and regeneration instructions live in `CONTRIBUTING.md`. Reuse the app's mark component instead of drawing a second interpretation of its geometry.
+The icon master and regeneration instructions live in `CONTRIBUTING.md`. Reuse the app's mark component instead of drawing a second interpretation of its geometry. The mark's eyes carry state: flat for a mild warning, such as an empty or unmatched list, and crossed for an error that fills the view. An error beside content that still works stays inline, without the mark.
 
 ## Copy and state
 
