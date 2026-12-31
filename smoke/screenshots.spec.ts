@@ -2,9 +2,11 @@ import { execFile } from "node:child_process";
 import {
   appendFile,
   cp,
+  readdir,
   readFile,
   rm,
   stat,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
@@ -104,6 +106,20 @@ async function clickRow(browser: Browser, title: string, inNewTab: boolean) {
   );
 }
 
+/** Dates the notes a minute apart, first path newest, since a copy lands them within a millisecond and the app lists notes newest first. */
+async function spaceEditTimes(library: string) {
+  const entries = await readdir(library, { recursive: true });
+  const notes = entries.filter((entry) => entry.endsWith(".md")).toSorted();
+  const now = Date.now();
+
+  await Promise.all(
+    notes.map(async (note, index) => {
+      const edited = new Date(now - index * 60_000);
+      await utimes(path.join(library, note), edited, edited);
+    })
+  );
+}
+
 /** The pid of the app the session launched, found by its per-run binary path. */
 async function processId(binary: string) {
   const { stdout } = await exec("pgrep", ["-f", binary]);
@@ -182,6 +198,7 @@ describe("README screenshots", () => {
 
     await rm(note);
     await cp(path.resolve("smoke/library"), library, { recursive: true });
+    await spaceEditTimes(library);
 
     const browser = await startWdioSession({
       browserName: "tauri",

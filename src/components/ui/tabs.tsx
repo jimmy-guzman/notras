@@ -27,7 +27,7 @@ function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "hover:bg-foreground/4 data-active:bg-foreground/8 flex min-h-7 w-full items-center gap-2 px-3 py-1 text-left text-sm focus-visible:-outline-offset-2 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
+        "hover:bg-foreground/4 data-active:bg-foreground/8 flex min-h-7 w-full items-center gap-2 px-3 py-1 text-left text-sm focus-visible:-outline-offset-1 pointer-coarse:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0",
         className
       )}
       {...props}
@@ -40,7 +40,7 @@ function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
     <TabsPrimitive.Panel
       data-slot="tabs-content"
       className={cn(
-        "min-w-0 flex-1 focus-visible:-outline-offset-2",
+        "min-w-0 flex-1 focus-visible:-outline-offset-1",
         className
       )}
       {...props}

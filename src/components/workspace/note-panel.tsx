@@ -69,7 +69,7 @@ function ConnectedRow({
         <TooltipTrigger
           render={
             <button
-              className="hover:bg-muted dark:hover:bg-muted/50 flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-2"
+              className="hover:bg-muted dark:hover:bg-muted/50 flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1.5 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-1"
               onClick={() => {
                 // Beside the note being read, so that note stays open. Its own
                 // links have their lines here, so there is none to go to there.
@@ -243,7 +243,7 @@ function Tags({ id, path }: { id: string; path: string }) {
               {tag}
               <button
                 aria-label={`remove ${tag}`}
-                className="text-muted-foreground hover:text-foreground inline-flex size-5 items-center justify-center rounded-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-2"
+                className="text-muted-foreground hover:text-foreground inline-flex size-5 items-center justify-center rounded-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-1"
                 onClick={() => {
                   void toggle(tag);
                 }}
@@ -297,7 +297,7 @@ function Tags({ id, path }: { id: string; path: string }) {
           {suggestions.map(({ tag }) => (
             <li key={tag}>
               <button
-                className="text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 w-full rounded-md px-2 py-1 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-2"
+                className="text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50 w-full rounded-md px-2 py-1 text-start text-sm transition-colors duration-150 ease-out focus-visible:-outline-offset-1"
                 onClick={() => {
                   void toggle(tag);
                 }}

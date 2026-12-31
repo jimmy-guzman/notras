@@ -262,7 +262,7 @@ function TabItem({ active, notesDir, sole, tab }: TabItemProps) {
       <span
         className={cn(
           // The active tab's fill covers the bar's bottom line, joining it to the note.
-          "group tab-motion hover:text-foreground relative flex max-w-56 min-w-24 flex-1 basis-0 items-center border-e has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2",
+          "group tab-motion hover:text-foreground relative flex max-w-56 min-w-24 flex-1 basis-0 items-center border-e has-[:focus-visible]:outline-1 has-[:focus-visible]:-outline-offset-1",
           active ? "bg-background text-foreground" : "hover:bg-foreground/4",
           isDragging && "shadow-drag z-10 cursor-grabbing"
         )}
