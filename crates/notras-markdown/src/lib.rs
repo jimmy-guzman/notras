@@ -6,7 +6,10 @@
 mod html;
 mod words;
 
-use comrak::nodes::{ListDelimType, ListType, Node, NodeValue, Sourcepos, TableAlignment};
+use comrak::arena_tree::NodeEdge;
+use comrak::nodes::{
+    ListDelimType, ListType, Node, NodeHtmlBlock, NodeValue, Sourcepos, TableAlignment,
+};
 use comrak::{parse_document, Arena, Options};
 use serde::Serialize;
 use std::ops::Range;
@@ -133,6 +136,7 @@ pub enum Block {
         inlines: Vec<Spanned<Inline>>,
         level: u8,
     },
+    /// HTML, or a block that nests past `MAX_DEPTH`, as the file writes it.
     HtmlBlock {
         /// Whether the app draws the block as an image, as an inline tag.
         image: bool,
@@ -164,6 +168,14 @@ pub enum Block {
 }
 
 const CALLOUTS: [&str; 5] = ["note", "tip", "important", "warning", "caution"];
+
+/// How far a block nests, and how far pairs of tags nest in it. Every reader
+/// of the tree walks it by recursion, and a walk about 2,000 levels down
+/// overflows a 2 MB stack.
+const MAX_DEPTH: usize = 100;
+
+/// Comrak reads no wikilink whose target or label runs past this many bytes.
+const WIKILINK_PART_BYTES: usize = 1000;
 
 fn options() -> Options<'static> {
     let mut options = Options::default();
@@ -316,31 +328,58 @@ fn alt(image: Node<'_>) -> String {
         .collect()
 }
 
-/// Whether `title` reads back whole as a wikilink's or an embed's title: no
-/// line ending or bracket, one bare `|` at most, and a backslash escapes the
-/// character after it, so one that closes the title would escape the bracket.
-/// A carriage return is a line ending, since a note is read with line feeds.
+/// Why `title` does not read back whole as a wikilink's or an embed's title,
+/// in the words the app shows. One reads back with no line ending or bracket,
+/// one bare `|` at most, and a backslash that escapes the character after it,
+/// so one that closes the title would escape the bracket. A carriage return is
+/// a line ending, since a note is read with line feeds. Each side of the `|`
+/// is as long as comrak reads one.
 #[must_use]
-pub fn is_wikilink_title(title: &str) -> bool {
+pub fn wikilink_title_refusal(title: &str) -> Option<&'static str> {
+    const BRACKET: &str = "A link's title cannot hold [ or ]";
+    const LINE_ENDING: &str = "A link's title cannot hold a line break";
+
     let mut characters = title.chars();
     let mut bars = 0;
+    let mut part = 0;
 
     while let Some(character) = characters.next() {
-        let whole = match character {
-            '\n' | '\r' | '[' | ']' => false,
+        part += character.len_utf8();
+
+        let refusal = match character {
+            '\n' | '\r' => Some(LINE_ENDING),
+            '[' | ']' => Some(BRACKET),
             '|' => {
                 bars += 1;
-                bars == 1
+                part = 0;
+                (bars > 1).then_some("A link's title cannot hold a second |")
             }
-            '\\' => !matches!(characters.next(), None | Some('\n' | '\r' | '[' | ']')),
-            _ => true,
+            '\\' => match characters.next() {
+                None => Some(r"A link's title cannot end in \"),
+                Some('\n' | '\r') => Some(LINE_ENDING),
+                Some('[' | ']') => Some(BRACKET),
+                Some(escaped) => {
+                    part += escaped.len_utf8();
+                    None
+                }
+            },
+            _ => None,
         };
-        if !whole {
-            return false;
+        if refusal.is_some() {
+            return refusal;
+        }
+        if part > WIKILINK_PART_BYTES {
+            return Some("A link's title is too long");
         }
     }
 
-    !title.is_empty()
+    title.is_empty().then_some("A link's title cannot be empty")
+}
+
+/// Whether `title` reads back whole as a wikilink's or an embed's title.
+#[must_use]
+pub fn is_wikilink_title(title: &str) -> bool {
+    wikilink_title_refusal(title).is_none()
 }
 
 /// The node `written`, a `[[title]]` with the `!` of an embed, reads as.
@@ -349,7 +388,7 @@ fn wikilink(written: &str, embed: bool, in_cell: bool) -> Inline {
 
     if !is_wikilink_title(title) {
         return Inline::Text {
-            literal: written.to_owned(),
+            literal: on_its_own_lines(written),
         };
     }
 
@@ -375,8 +414,9 @@ fn lone_tag(node: Node<'_>, tag: &str, offsets: &Offsets) -> Spanned<Inline> {
     )
 }
 
-/// The pair of tags `run` opens and closes on, with what sits between them.
-fn pair(run: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Spanned<Inline>> {
+/// The pair of tags `run` opens and closes on, with what sits between them,
+/// `nested` pairs down.
+fn pair(run: &[Node<'_>], offsets: &Offsets, in_cell: bool, nested: usize) -> Vec<Spanned<Inline>> {
     let tag = |node: Node<'_>| match &node.data.borrow().value {
         NodeValue::HtmlInline(tag) => lone_tag(node, tag, offsets),
         other => unreachable!("a pair opens and closes on a tag, not {other:?}"),
@@ -386,18 +426,35 @@ fn pair(run: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Spanned<Inlin
     };
 
     std::iter::once(tag(opening))
-        .chain(inlines_of(&held[..held.len() - 1], offsets, in_cell))
+        .chain(inlines_of(
+            &held[..held.len() - 1],
+            offsets,
+            in_cell,
+            nested,
+        ))
         .chain(std::iter::once(tag(closing)))
         .collect()
 }
 
-fn inlines(parent: Node<'_>, offsets: &Offsets, in_cell: bool) -> Vec<Spanned<Inline>> {
+fn inlines(
+    parent: Node<'_>,
+    offsets: &Offsets,
+    in_cell: bool,
+    nested: usize,
+) -> Vec<Spanned<Inline>> {
     let children: Vec<Node<'_>> = parent.children().collect();
 
-    inlines_of(&children, offsets, in_cell)
+    inlines_of(&children, offsets, in_cell, nested)
 }
 
-fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Spanned<Inline>> {
+/// `children` as the app shows them, inside `nested` pairs of tags. A tag past
+/// `MAX_DEPTH` pairs stands alone.
+fn inlines_of(
+    children: &[Node<'_>],
+    offsets: &Offsets,
+    in_cell: bool,
+    nested: usize,
+) -> Vec<Spanned<Inline>> {
     let mut read = Vec::with_capacity(children.len());
     let mut at = 0;
 
@@ -415,11 +472,13 @@ fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Sp
             NodeValue::Emph(_) => (
                 whole,
                 Inline::Emph {
-                    inlines: inlines(child, offsets, in_cell),
+                    inlines: inlines(child, offsets, in_cell, nested),
                 },
             ),
             NodeValue::HtmlInline(tag) => {
-                last = pair_end(children, at, tag);
+                if nested < MAX_DEPTH {
+                    last = pair_end(children, at, tag);
+                }
 
                 if last == at {
                     read.push(lone_tag(child, tag, offsets));
@@ -434,7 +493,7 @@ fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Sp
                     whole.start..closes,
                     Inline::HtmlInline {
                         image: false,
-                        inlines: pair(run, offsets, in_cell),
+                        inlines: pair(run, offsets, in_cell, nested + 1),
                         literal: written(run, offsets),
                     },
                 )
@@ -451,7 +510,7 @@ fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Sp
             NodeValue::Link(link) => (
                 whole,
                 Inline::Link {
-                    inlines: inlines(child, offsets, in_cell),
+                    inlines: inlines(child, offsets, in_cell, nested),
                     title: link.title.clone(),
                     url: link.url.clone(),
                 },
@@ -460,13 +519,13 @@ fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Sp
             NodeValue::Strikethrough(_) => (
                 whole,
                 Inline::Strikethrough {
-                    inlines: inlines(child, offsets, in_cell),
+                    inlines: inlines(child, offsets, in_cell, nested),
                 },
             ),
             NodeValue::Strong(_) => (
                 whole,
                 Inline::Strong {
-                    inlines: inlines(child, offsets, in_cell),
+                    inlines: inlines(child, offsets, in_cell, nested),
                 },
             ),
             NodeValue::Text(literal) => {
@@ -493,7 +552,7 @@ fn inlines_of(children: &[Node<'_>], offsets: &Offsets, in_cell: bool) -> Vec<Sp
 /// A paragraph's inlines: none for the `&nbsp;` an empty paragraph is saved
 /// as, where a blank line would not read back as one.
 fn paragraph(node: Node<'_>, offsets: &Offsets) -> Vec<Spanned<Inline>> {
-    let read = inlines(node, offsets, false);
+    let read = inlines(node, offsets, false, 0);
     let blank = matches!(
         read.as_slice(),
         [only] if matches!(only.node, Inline::Text { .. })
@@ -634,7 +693,7 @@ fn cells(row: Node<'_>, offsets: &Offsets) -> Vec<Spanned<Cell>> {
                 NodeValue::TableCell => spanned(
                     offsets.bytes(ast.sourcepos),
                     Cell {
-                        inlines: break_lines(inlines(child, offsets, true)),
+                        inlines: break_lines(inlines(child, offsets, true, 0)),
                     },
                 ),
                 other => unreachable!("comrak read {other:?} as a table cell"),
@@ -685,7 +744,7 @@ fn blocks(parent: Node<'_>, offsets: &Offsets) -> Vec<Spanned<Block>> {
                     literal: code.literal.clone(),
                 },
                 NodeValue::Heading(heading) => Block::Heading {
-                    inlines: inlines(child, offsets, false),
+                    inlines: inlines(child, offsets, false, 0),
                     level: heading.level,
                 },
                 NodeValue::HtmlBlock(block) => Block::HtmlBlock {
@@ -723,6 +782,44 @@ fn blocks(parent: Node<'_>, offsets: &Offsets) -> Vec<Spanned<Block>> {
         .collect()
 }
 
+/// Whether a node sits more than `MAX_DEPTH` levels below `block`.
+fn nests_too_deep(block: Node<'_>) -> bool {
+    let mut depth = 0_usize;
+
+    block.traverse().any(|edge| match edge {
+        NodeEdge::Start(_) => {
+            depth += 1;
+            depth > MAX_DEPTH
+        }
+        NodeEdge::End(_) => {
+            depth -= 1;
+            false
+        }
+    })
+}
+
+/// Turns each block of `root` that nests too deep into an HTML block of its
+/// source, the block the app shows and saves as the file writes it.
+fn keep_deep_blocks_as_written(root: Node<'_>, offsets: &Offsets) {
+    let deep: Vec<Node<'_>> = root
+        .children()
+        .filter(|block| nests_too_deep(block))
+        .collect();
+
+    for block in deep {
+        let held: Vec<Node<'_>> = block.children().collect();
+
+        for child in held {
+            child.detach();
+        }
+
+        let mut ast = block.data.borrow_mut();
+        let source = &offsets.markdown[offsets.bytes(ast.sourcepos)];
+
+        ast.value = NodeValue::HtmlBlock(NodeHtmlBlock::new(source));
+    }
+}
+
 /// The blocks of a note's Markdown as the app shows them, each node placed by
 /// its bytes. A link definition stays among the blocks where it was written.
 ///
@@ -732,11 +829,11 @@ fn blocks(parent: Node<'_>, offsets: &Offsets) -> Vec<Spanned<Block>> {
 #[must_use]
 pub fn read(markdown: &str) -> Vec<Spanned<Block>> {
     let arena = Arena::new();
+    let root = parse_document(&arena, markdown, &options());
+    let offsets = Offsets::of(markdown);
 
-    blocks(
-        parse_document(&arena, markdown, &options()),
-        &Offsets::of(markdown),
-    )
+    keep_deep_blocks_as_written(root, &offsets);
+    blocks(root, &offsets)
 }
 
 /// The UTF-16 offset of every byte of `markdown`, and of its end.
@@ -861,6 +958,11 @@ export type * from "./syntax";"#;
     #[wasm_bindgen(js_name = isWikilinkTitle)]
     pub fn is_wikilink_title(title: &str) -> bool {
         crate::is_wikilink_title(title)
+    }
+
+    #[wasm_bindgen(js_name = wikilinkTitleRefusal)]
+    pub fn wikilink_title_refusal(title: &str) -> Option<String> {
+        crate::wikilink_title_refusal(title).map(str::to_owned)
     }
 }
 
@@ -1074,6 +1176,115 @@ mod tests {
         ] {
             assert!(!is_wikilink_title(title), "{title:?}");
         }
+    }
+
+    #[test]
+    fn should_say_why_a_wikilink_title_does_not_read_back() {
+        let too_long = "a".repeat(1001);
+
+        for (title, reason) in [
+            ("a", None),
+            ("", Some("A link's title cannot be empty")),
+            ("a]b", Some("A link's title cannot hold [ or ]")),
+            (r"a\[b", Some("A link's title cannot hold [ or ]")),
+            ("a\nb", Some("A link's title cannot hold a line break")),
+            ("a\\\rb", Some("A link's title cannot hold a line break")),
+            ("a|b|c", Some("A link's title cannot hold a second |")),
+            (r"a\", Some(r"A link's title cannot end in \")),
+            (too_long.as_str(), Some("A link's title is too long")),
+        ] {
+            assert_eq!(wikilink_title_refusal(title), reason, "{title:?}");
+        }
+    }
+
+    #[test]
+    fn should_take_a_wikilink_title_only_as_long_as_the_reader_reads_one() {
+        let longest = "a".repeat(1000);
+
+        for title in [
+            longest.clone(),
+            format!("{longest}|{longest}"),
+            "é".repeat(500),
+        ] {
+            assert!(is_wikilink_title(&title), "{} bytes", title.len());
+            assert!(
+                matches!(
+                    read(&format!("[[{title}]]"))[0].node,
+                    Block::Paragraph { ref inlines } if matches!(inlines[0].node, Inline::WikiLink { .. })
+                ),
+                "{} bytes",
+                title.len()
+            );
+        }
+        for title in [
+            format!("{longest}a"),
+            format!("a|{longest}a"),
+            "é".repeat(501),
+        ] {
+            assert!(!is_wikilink_title(&title), "{} bytes", title.len());
+            assert_eq!(
+                outline(&read(&format!("[[{title}]]"))),
+                format!("paragraph({:?})", format!("[[{title}]]")),
+                "{} bytes",
+                title.len()
+            );
+        }
+    }
+
+    #[test]
+    fn should_read_a_refused_wikilink_without_the_markers_its_later_lines_open_on() {
+        assert_eq!(
+            outline(&read("> [[a\n> b]]\n\n- [[c\n  d]]")),
+            r#"quote(paragraph("[[a\nb]]")), list -(item None(paragraph("[[c\nd]]")))"#
+        );
+    }
+
+    #[test]
+    fn should_pair_tags_only_so_deep() {
+        let nested = 3 * MAX_DEPTH;
+        let tree = read(&format!(
+            "{}x{}",
+            "<b>".repeat(nested),
+            "</b>".repeat(nested)
+        ));
+        let Block::Paragraph { inlines } = &tree[0].node else {
+            panic!("{:?} is no paragraph", tree[0].node);
+        };
+        let mut depth = 0;
+        let mut row = inlines;
+
+        while let Some(Inline::HtmlInline { inlines: held, .. }) = row
+            .iter()
+            .map(|inline| &inline.node)
+            .find(|node| matches!(node, Inline::HtmlInline { inlines: within, .. } if !within.is_empty()))
+        {
+            depth += 1;
+            row = held;
+        }
+
+        assert_eq!(depth, MAX_DEPTH);
+        assert_eq!(
+            row.iter()
+                .filter(|inline| matches!(inline.node, Inline::HtmlInline { .. }))
+                .count(),
+            2 + 2 * (nested - MAX_DEPTH)
+        );
+    }
+
+    #[test]
+    fn should_read_a_block_nested_too_deep_as_its_source() {
+        let deep = format!("{}a{}", "*a _b ".repeat(1000), " b_ a*".repeat(1000));
+        let quoted = format!("{}a", "> ".repeat(5000));
+
+        let tree = read(&format!("x\n\n{deep}\n\n{quoted}\n\n*y*"));
+
+        assert_eq!(outline(&tree[..1]), r#"paragraph("x")"#);
+        for (block, source) in tree[1..3].iter().zip([&deep, &quoted]) {
+            assert!(
+                matches!(&block.node, Block::HtmlBlock { image: false, literal } if literal == source)
+            );
+        }
+        assert_eq!(outline(&tree[3..]), r#"paragraph(emph("y"))"#);
     }
 
     #[test]

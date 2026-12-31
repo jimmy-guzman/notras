@@ -607,5 +607,12 @@
     "path": "note.md",
     "expected": "a b",
     "line": 0
+  },
+  {
+    "name": "a line feed written as a character reference",
+    "content": "&#10;Title\nBody",
+    "path": "note.md",
+    "expected": "Title",
+    "line": 0
   }
 ]

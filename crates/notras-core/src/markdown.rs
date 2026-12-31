@@ -431,6 +431,10 @@ fn inline_title(inlines: &[Spanned<Inline>], source: &str) -> String {
                 Cow::Owned("\n".repeat(source[span(inline)].matches('\n').count()))
             }
             Inline::LineBreak | Inline::SoftBreak => Cow::Borrowed("\n"),
+            // A line feed written as a character reference ends no source line.
+            Inline::Text { literal } if !source[span(inline)].contains('\n') => {
+                Cow::Owned(literal.replace('\n', " "))
+            }
             Inline::Code { literal } | Inline::Text { literal } => Cow::Borrowed(literal.as_str()),
             Inline::WikiLink { embed: true, .. } => Cow::Borrowed(""),
             Inline::WikiLink {
@@ -655,6 +659,18 @@ impl Reading<'_> {
         self.text.push(part, line);
     }
 
+    /// Adds `part`, read from byte `at` of the body with a line for each
+    /// source line it runs over, less the line that `skip_line` leaves out.
+    fn push_lines(&mut self, part: &str, at: usize) {
+        let first = self.line_of(at);
+
+        for (passed, piece) in part.split_inclusive('\n').enumerate() {
+            if self.skip_line != Some(first + passed - 1) {
+                self.text.push(piece, first + passed);
+            }
+        }
+    }
+
     fn inlines(&mut self, inlines: &[Spanned<Inline>]) {
         let body = self.body;
 
@@ -672,17 +688,21 @@ impl Reading<'_> {
                 | Inline::Image { .. }
                 | Inline::LineBreak
                 | Inline::SoftBreak => self.push("\n", at.start),
-                Inline::Code { literal } if !skipped => {
-                    self.push(&with_line_breaks(literal, &body[at.clone()]), at.start);
+                Inline::Code { literal } => {
+                    self.push_lines(&with_line_breaks(literal, &body[at.clone()]), at.start);
                 }
-                Inline::HtmlInline { literal, .. } | Inline::Text { literal } if !skipped => {
-                    self.push(literal, at.start);
+                Inline::HtmlInline { literal, .. } => self.push_lines(literal, at.start),
+                Inline::Text { literal } if body[at.clone()].contains('\n') => {
+                    self.push_lines(literal, at.start);
+                }
+                // A line feed written as a character reference ends no source line.
+                Inline::Text { literal } if !skipped => {
+                    for piece in literal.split_inclusive('\n') {
+                        self.push(piece, at.start);
+                    }
                 }
                 Inline::WikiLink { .. } if !skipped => self.push(&body[at.clone()], at.start),
-                Inline::Code { .. }
-                | Inline::HtmlInline { .. }
-                | Inline::Text { .. }
-                | Inline::WikiLink { .. } => {}
+                Inline::Text { .. } | Inline::WikiLink { .. } => {}
             }
         }
     }
@@ -1111,21 +1131,37 @@ mod tests {
         }
     }
 
-    /// Whether the index read `read`, each a target, its line as shown and
-    /// the byte its link starts at there, where the editor draws `drawn`, each
-    /// a target and what its line shows before it and from it on.
-    fn reads_as_drawn(read: &[(String, String, usize)], drawn: &Value, lines: bool) -> bool {
-        let drawn = drawn.as_array().unwrap();
+    /// Whether the index read `read`, each a target, its line as shown, the
+    /// byte its link starts at there and its line, where the editor draws
+    /// `drawn`, each a target, what its line shows before it and from it on,
+    /// and for a link the text it draws linked.
+    fn reads_as_drawn(read: &[(String, String, usize, usize)], drawn: &Value, lines: bool) -> bool {
+        let mut read = read.iter().peekable();
 
-        read.len() == drawn.len()
-            && read.iter().zip(drawn).all(|((target, context, at), link)| {
-                let (lead, rest) = context.split_at(*at);
+        let drawn_as_read = drawn.as_array().unwrap().iter().all(|link| {
+            let Some((target, context, at, line)) = read.next() else {
+                return false;
+            };
+            let label = link[3].as_str().unwrap_or_default();
 
-                target == link[0].as_str().unwrap()
-                    && (!lines
-                        || lead.ends_with(link[1].as_str().unwrap())
-                            && rest.starts_with(link[2].as_str().unwrap()))
-            })
+            // The editor draws links to one place with nothing between them
+            // as one link, so the index's later ones start inside its text.
+            while read
+                .next_if(|(next, _, start, on)| {
+                    next == target && on == line && *start < at + label.len()
+                })
+                .is_some()
+            {}
+
+            let (lead, rest) = context.split_at(*at);
+
+            target == link[0].as_str().unwrap()
+                && (!lines
+                    || lead.ends_with(link[1].as_str().unwrap())
+                        && rest.starts_with(link[2].as_str().unwrap()))
+        });
+
+        drawn_as_read && read.next().is_none()
     }
 
     /// `src/components/editor/index-parity.spec.ts` writes what the editor
@@ -1141,15 +1177,13 @@ mod tests {
             let lines = case["lines"].as_bool().unwrap();
             let wikilinks: Vec<_> = wikilinks(markdown)
                 .into_iter()
-                .map(|link| (link.target, link.context, link.at))
+                .map(|link| (link.target, link.context, link.at, link.line))
                 .collect();
-            let mut links: Vec<_> = destinations(markdown)
+            let links: Vec<_> = destinations(markdown)
                 .into_iter()
-                .map(|link| (link.target, link.context, link.at))
+                .map(|link| (link.target, link.context, link.at, link.line))
                 .collect();
 
-            // The editor draws two links to one place in a row as one link.
-            links.dedup_by(|next, kept| next.0 == kept.0);
             for (kind, read) in [("wikilinks", &wikilinks), ("links", &links)] {
                 if !reads_as_drawn(read, &case[kind], lines) {
                     differences.push(format!(
@@ -1337,6 +1371,33 @@ mod tests {
             "The road ahead"
         );
         assert_eq!(search_text("- Road map\n- road two\n"), "road two");
+    }
+
+    #[test]
+    fn should_leave_a_line_feed_written_as_a_reference_on_the_title_line() {
+        assert_eq!(search_text("&#10;Title\nBody"), "Body");
+        assert_eq!(
+            shown_lines("&#10;Title\nBody")
+                .iter()
+                .map(|line| line.names_note)
+                .collect::<Vec<_>>(),
+            [true, false]
+        );
+    }
+
+    #[test]
+    fn should_number_the_text_after_a_line_feed_written_as_a_reference_by_its_source_line() {
+        let body = "# T\n\na&#10;b\nc";
+
+        assert_eq!(search_text(body), "a\nb\nc");
+        assert_eq!(search_text_lines(body), [3, 3, 4]);
+    }
+
+    #[test]
+    fn should_keep_the_later_lines_of_what_opens_on_the_title_line_in_search_text() {
+        assert_eq!(search_text("> <b>x\n> y</b>"), "y</b>");
+        assert_eq!(search_text("`a\nb` c\nd"), "b c\nd");
+        assert_eq!(search_text("![[x\ny]] z"), "y]] z");
     }
 
     /// The extension strips case-insensitively, the same way `noteTitle` does in

@@ -42,7 +42,8 @@ function columnAfter(prefix: string, column: number) {
 }
 
 /** A list item's marker, the space behind it and the rest of its line. */
-const ITEM_MARKER = /^(?<marker>[-+*]|\d{1,9}[.)])(?<gap>[ \t]*)(?<rest>.*)/u;
+const ITEM_MARKER =
+  /^(?<marker>[-+*]|\d{1,9}[.)])(?<gap>[ \t]*)(?<rest>[^\n\r]*)/u;
 
 /**
  * The list items a line after `blocks` can still nest in, outermost first.

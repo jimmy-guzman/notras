@@ -62,6 +62,37 @@ function imageSources(markdown: string) {
   return sources;
 }
 
+describe("line endings", () => {
+  it.each([
+    ["a carriage return and a line feed", "\r\n"],
+    ["a carriage return", "\r"],
+  ])("should read %s as a line feed", (_name, ending) => {
+    const editor = load("");
+    const converter = converterOf(editor);
+    const markdown = "a\n\n\n\nb\n\n-\n  c\n\n> d\n> e";
+
+    expect(converter.parse(markdown.replaceAll("\n", ending))).toStrictEqual(
+      converter.parse(markdown)
+    );
+
+    editor.destroy();
+  });
+});
+
+describe("deep nesting", () => {
+  it.each([
+    ["quotes", `${"> ".repeat(5000)}a`],
+    ["emphasis", `${"*a _b ".repeat(1000)}a${" b_ a*".repeat(1000)}`],
+  ])(
+    "should save %s nested too deep to read as the file wrote them",
+    (_name, deep) => {
+      const markdown = `x\n\n${deep}\n\n*y*`;
+
+      expect(roundtrip(markdown)).toBe(markdown);
+    }
+  );
+});
+
 describe("markdown round-trip", () => {
   it.each([
     "````markdown\n```ts\nconst value = 1;\n```\n````",

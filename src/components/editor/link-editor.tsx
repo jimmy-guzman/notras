@@ -1,4 +1,4 @@
-import { isWikilinkTitle } from "@notras/markdown";
+import { wikilinkTitleRefusal } from "@notras/markdown";
 import { CheckIcon, UnlinkIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -39,10 +39,12 @@ export function LinkEditor({
   const firstFieldRef = useRef<HTMLInputElement>(null);
   const reasonId = useId();
 
-  const refused =
-    state.kind === "wikilink" &&
-    text.trim() !== "" &&
-    !isWikilinkTitle(text.trim());
+  const refusal =
+    state.kind === "wikilink" && text.trim() !== ""
+      ? wikilinkTitleRefusal(text.trim())
+      : undefined;
+
+  const refused = refusal !== undefined;
 
   // The caller keys this on `state.id`, so a second invocation arrives as a
   // fresh mount and the draft starts empty without a reset pass.
@@ -158,7 +160,7 @@ export function LinkEditor({
       </div>
       {refused ? (
         <p className="link-editor-reason" id={reasonId}>
-          A link&apos;s title cannot hold [ or ]
+          {refusal}
         </p>
       ) : null}
     </div>

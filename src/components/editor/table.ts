@@ -11,11 +11,22 @@ const TABLE_PADDING = /^\n|\n$/gu;
 // into `<br>`.
 const BACKSLASH_BREAK = /(?<!\\)\\\n/gu;
 
+// Upstream drops the spaces that end a cell or one of its lines, and the
+// sentinel after them would keep them, moving it out of its cell in the table
+// that reads without it.
+const DROPPED_BEFORE_SENTINEL = new RegExp(
+  `[ \\t]+${SENTINEL}(?=[ \\t]*\\r?\\n)|[^\\S\\n]+${SENTINEL}(?=\\s*$)`,
+  "u"
+);
+
 function renderTable(node: JSONContent, helpers: MarkdownRendererHelpers) {
   return renderTableToMarkdown(node, {
     ...helpers,
     renderChildren: (...args) =>
-      helpers.renderChildren(...args).replaceAll(BACKSLASH_BREAK, "\n"),
+      helpers
+        .renderChildren(...args)
+        .replaceAll(BACKSLASH_BREAK, "\n")
+        .replace(DROPPED_BEFORE_SENTINEL, SENTINEL),
   }).replaceAll(TABLE_PADDING, "");
 }
 

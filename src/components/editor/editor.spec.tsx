@@ -5025,7 +5025,53 @@ describe("markdown written elsewhere", () => {
     });
 
     expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toMatch(
-      /foo $/u
+      /\| foo$/u
+    );
+  });
+
+  it.each([
+    ["the last cell", "b", "| a   | b"],
+    ["a cell before the last", "a", "| a"],
+  ])(
+    "should keep the caret in its cell after spaces typed at the end of %s of a header",
+    async (_name, cell, before) => {
+      const initialContent = "| a   | b   |\n| --- | --- |\n| foo | 2   |\n";
+      const { editor, handle } = await mount({ initialContent });
+      const positions: number[] = [];
+
+      editor.state.doc.descendants((node, pos) => {
+        if (node.text === cell) {
+          positions.push(pos + cell.length);
+        }
+      });
+      act(() => {
+        editor.commands.insertContentAt(positions[0] ?? -1, "     ");
+      });
+
+      expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toBe(
+        before
+      );
+    }
+  );
+
+  it("should keep the caret ahead of a line break after a space typed before it in a table cell", async () => {
+    const initialContent =
+      "| a<br>b | c   |\n| ------ | --- |\n| foo    | 2   |\n";
+
+    const { editor, handle } = await mount({ initialContent });
+    const positions: number[] = [];
+
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === "a") {
+        positions.push(pos + "a".length);
+      }
+    });
+    act(() => {
+      editor.commands.insertContentAt(positions[0] ?? -1, " ");
+    });
+
+    expect(handle.getContent().slice(0, handle.getCaretSourceOffset())).toBe(
+      "| a"
     );
   });
 

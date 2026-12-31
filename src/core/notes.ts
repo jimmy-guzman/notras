@@ -134,9 +134,15 @@ function inlineTitle(inlines: Spanned<Inline>[], source: string): string {
           return "\n";
         }
 
-        case "code":
-        case "text": {
+        case "code": {
           return inline.literal;
+        }
+
+        case "text": {
+          // A line feed written as a character reference ends no source line.
+          return source.slice(inline.start, inline.end).includes("\n")
+            ? inline.literal
+            : inline.literal.replaceAll("\n", " ");
         }
 
         case "wikiLink": {

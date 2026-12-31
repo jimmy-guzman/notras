@@ -13,6 +13,7 @@ import { imageTagAttrs } from "./image-tag";
 
 type Mark = NonNullable<JSONContent["marks"]>[number];
 
+const CARRIAGE_RETURN_ENDING = /\r\n?/gu;
 const LAST_LINE_ENDING = /\n$/u;
 const TRAILING_NEWLINES = /\n+$/u;
 const MARK_OF = { emph: "italic", strikethrough: "strike", strong: "bold" };
@@ -463,7 +464,10 @@ function blockContents(
 }
 
 /** The editor document a note's Markdown reads as. */
-export function readDocument(markdown: string): JSONContent {
+export function readDocument(source: string): JSONContent {
+  // The reader ends a line on a carriage return too, as pasted text may, and
+  // the gaps between its blocks are counted in line feeds.
+  const markdown = source.replaceAll(CARRIAGE_RETURN_ENDING, "\n");
   const blocks = readMarkdown(markdown);
 
   return {

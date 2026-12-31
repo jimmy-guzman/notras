@@ -2,11 +2,11 @@ import { readMarkdown } from "@notras/markdown";
 import type { Block, Inline, Spanned } from "@notras/markdown";
 import { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { wikilinkParts } from "@/core/notes";
 
-import { hasString } from "./attrs";
+import { converterOf, hasString } from "./attrs";
 import { createEditorExtensions } from "./extensions";
 
 /** Inputs on which the index and the editor once read different links. */
@@ -211,27 +211,22 @@ function placed({ at, target }: Found, shown: string) {
 }
 
 /**
- * The links and wikilinks the editor draws for `markdown`, in order. The app
- * opens each note in an editor of its own.
+ * The links and wikilinks `editor` draws for a note that holds `markdown`, in
+ * order. A link also carries the text it draws linked.
  */
-function reading(markdown: string) {
-  const editor = new Editor({
-    content: markdown,
-    contentType: "markdown",
-    element: document.createElement("div"),
-    extensions: createEditorExtensions({}),
-  });
-
+function reading(editor: Editor, markdown: string) {
+  const doc = editor.schema.nodeFromJSON(converterOf(editor).parse(markdown));
   const links: string[][] = [];
   const wikilinks: string[][] = [];
 
-  editor.state.doc.descendants((block) => {
+  doc.descendants((block) => {
     if (!block.isTextblock) {
       return true;
     }
 
     const foundLinks: Found[] = [];
     const foundWikilinks: Found[] = [];
+    const drawn: { at: number; href: string | undefined }[] = [];
     let shown = "";
     let linked: string | undefined;
 
@@ -248,36 +243,49 @@ function reading(markdown: string) {
         foundWikilinks.push({ at: shown.length, target: link });
       }
 
+      drawn.push({ at: shown.length, href });
       linked = href;
       shown += shownOf(child);
     });
 
-    links.push(...foundLinks.map((found) => placed(found, shown)));
+    // Text nodes side by side under one link draw as one link, which holds
+    // every label the file wrote there.
+    links.push(
+      ...foundLinks.map((found) => [
+        ...placed(found, shown),
+        shown.slice(
+          found.at,
+          drawn.find(({ at, href }) => at > found.at && href !== found.target)
+            ?.at
+        ),
+      ])
+    );
     wikilinks.push(...foundWikilinks.map((found) => placed(found, shown)));
 
     return false;
   });
 
-  editor.destroy();
-
   return {
     lines: !joinsLines(readMarkdown(markdown), markdown),
-    links: links.filter(([target], at) => target !== links[at - 1]?.[0]),
+    links,
     markdown,
     wikilinks,
   };
 }
 
 describe("index parity", () => {
-  let corpus = "";
-
-  beforeAll(() => {
-    corpus = [...KNOWN, ...fuzzed()]
-      .map((markdown) => JSON.stringify(reading(markdown)))
-      .join("\n");
-  });
-
   it("should draw the links the corpus records", async () => {
+    const editor = new Editor({
+      element: null,
+      extensions: createEditorExtensions({}),
+    });
+
+    const corpus = [...KNOWN, ...fuzzed()]
+      .map((markdown) => JSON.stringify(reading(editor, markdown)))
+      .join("\n");
+
+    editor.destroy();
+
     // `should_read_the_links_of_a_fuzzed_note_as_the_editor_draws_them` in
     // `crates/notras-core/src/markdown.rs` holds the index to the same file.
     await expect(`${corpus}\n`).toMatchFileSnapshot(
