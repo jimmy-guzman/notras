@@ -15,6 +15,8 @@ mod windows;
 #[cfg(target_os = "macos")]
 mod writing_tools;
 
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -22,16 +24,17 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Env, Manager, RunEvent, Runtime, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 pub use crate::cli::run as run_cli;
 use crate::library::LibraryOwner;
 use crate::settings::Settings;
-use crate::state::{AppState, Ending, QuitHandshake};
+use crate::state::{AppState, Ending, PendingOpens, QuitHandshake};
 use crate::windows::Theme;
-use notras_core::Library;
+use notras_core::{path_text, Library};
 use tauri_specta::Event;
 
 /// `--background` from each theme in `src/themes/`, restated because the window
@@ -193,6 +196,114 @@ pub(crate) fn show_and_focus<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 pub(crate) fn show_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         show_and_focus(&window);
+    }
+}
+
+/// The files a launch's `arguments` name, as full paths. A relative one is read
+/// from `folder`, where that launch ran, and left out when that is not known.
+/// Refused when a path is not valid Unicode, which the window cannot hold.
+fn paths_in(
+    arguments: impl IntoIterator<Item = OsString>,
+    folder: &Path,
+) -> Result<Vec<String>, String> {
+    arguments
+        .into_iter()
+        .skip(1)
+        .filter(|argument| !argument.as_encoded_bytes().starts_with(b"-"))
+        .map(|argument| folder.join(argument))
+        .filter(|path| path.is_absolute())
+        .map(|path| match path_text(&path) {
+            Ok(text) => Ok(text.to_owned()),
+            Err(refusal) => Err(format!("{}: {}", refusal.message, path.display())),
+        })
+        .collect()
+}
+
+/// Queue the files this launch's `arguments` name. Full paths still open when
+/// the folder it ran in cannot be read.
+fn queue_launch<R: Runtime>(
+    app: &AppHandle<R>,
+    arguments: impl IntoIterator<Item = OsString>,
+    folder: std::io::Result<PathBuf>,
+) -> Result<(), String> {
+    let folder = folder.unwrap_or_else(|error| {
+        log::error!("could not read the launch folder: {error}");
+        PathBuf::new()
+    });
+    app.state::<PendingOpens>()
+        .add(paths_in(arguments, &folder)?);
+
+    Ok(())
+}
+
+/// The arguments an AppImage has to start over with, so that each file they
+/// name has a full path. `None` when each already has one, or when the
+/// environment `variable` reads does not say that `app` runs from an image and
+/// which folder the launch ran in.
+#[cfg(target_os = "linux")]
+fn appimage_restart_arguments(
+    app: &Path,
+    variable: impl Fn(&str) -> Option<OsString>,
+    arguments: &[OsString],
+) -> Option<Vec<OsString>> {
+    let image = PathBuf::from(variable("APPDIR")?);
+    // `OWD` is meant to name this folder, but an image that extracts itself
+    // does not set it.
+    let folder = PathBuf::from(variable("PWD")?);
+    // An AppImage's variables also reach the programs it starts, and notras
+    // can be one of those. `app` has its links resolved, and `image` may not.
+    let in_image = image
+        .canonicalize()
+        .is_ok_and(|image| app.starts_with(image));
+    if !in_image || !folder.is_absolute() {
+        return None;
+    }
+    let full: Vec<_> = arguments
+        .iter()
+        .map(|argument| {
+            if argument.as_encoded_bytes().starts_with(b"-") {
+                argument.clone()
+            } else {
+                folder.join(argument).into()
+            }
+        })
+        .collect();
+    (full != arguments).then_some(full)
+}
+
+/// What starts an AppImage over when it was handed a relative path. Its
+/// launcher moves into the image before the app runs, so this launch, and the
+/// app it may hand over to, would look for that path in there. Moving back out
+/// would break the bundled WebKit, which finds its own programs from that
+/// folder.
+#[cfg(target_os = "linux")]
+fn appimage_restart() -> Option<std::process::Command> {
+    let app = std::env::current_exe().ok()?;
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let full = appimage_restart_arguments(&app, |name| std::env::var_os(name), &arguments)?;
+    let mut restart = std::process::Command::new(app);
+    restart.args(full);
+    Some(restart)
+}
+
+/// What a restart starts the app with. A restart into an update repeats this
+/// launch's arguments, which would open its files again.
+fn without_arguments(mut env: Env) -> Env {
+    env.args_os.truncate(1);
+    env
+}
+
+/// Show the main window, and queue `paths` for it to open once each.
+fn open_in_main<R: Runtime>(app: &AppHandle<R>, paths: Vec<String>) {
+    show_main(app);
+    if paths.is_empty() {
+        return;
+    }
+    // The queue alone delivers a path. The event only tells the window to
+    // drain it, so a path cannot open twice.
+    app.state::<PendingOpens>().add(paths);
+    if let Err(error) = app.emit("open-file", ()) {
+        log::error!("could not emit {}: {error}", "open-file");
     }
 }
 
@@ -418,6 +529,8 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     writing_tools::suppress_affordance_check();
 
+    queue_launch(app.handle(), std::env::args_os(), std::env::current_dir())?;
+
     let settings = Settings::load(app.path().app_data_dir()?.join("settings.json"))?;
     let theme = settings.theme()?;
     // The appearance setting is macOS only, so elsewhere the system's scheme
@@ -453,7 +566,6 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
         }),
         watcher: Mutex::new(None),
-        pending_open: Mutex::new(Vec::new()),
         quit: QuitHandshake::default(),
     });
 
@@ -569,8 +681,52 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // First, so what the other plugins log is caught too.
+    #[cfg(target_os = "linux")]
+    if let Some(mut restart) = appimage_restart() {
+        let error = std::os::unix::process::CommandExt::exec(&mut restart);
+        // The log plugin is not up yet.
+        eprintln!("could not restart with full paths: {error}");
+    }
+
+    let refused = paths_in(
+        std::env::args_os(),
+        &std::env::current_dir().unwrap_or_default(),
+    )
+    .is_err();
+
+    // Tauri keeps an `Env` the app manages over its own.
     let mut builder = tauri::Builder::default()
+        .manage(PendingOpens::default())
+        .manage(without_arguments(Env::default()));
+
+    // Ahead of every other plugin, so a second launch ends before it sets
+    // anything up. `tauri dev` shares the installed app's identifier and would
+    // hand itself to that app. A refused launch hands nothing over, since the
+    // plugin replaces what is not valid Unicode before the running app sees
+    // it. It goes on to fail in `init`, which shows why.
+    #[cfg(desktop)]
+    {
+        if !tauri::is_dev() && !refused {
+            builder = builder.plugin(tauri_plugin_single_instance::init(
+                |app, arguments, folder| {
+                    // The plugin sends an empty folder for one it cannot read.
+                    if folder.is_empty() {
+                        log::error!("could not read the folder of a second launch");
+                    }
+                    match paths_in(
+                        arguments.into_iter().map(OsString::from),
+                        Path::new(&folder),
+                    ) {
+                        Ok(paths) => open_in_main(app, paths),
+                        Err(refusal) => log::error!("could not open a second launch: {refusal}"),
+                    }
+                },
+            ));
+        }
+    }
+
+    // Ahead of the plugins after it, so what they log is caught too.
+    builder = builder
         .plugin(
             tauri_plugin_log::Builder::new()
                 .targets([
@@ -685,23 +841,13 @@ pub fn run() {
                 begin_quit(app, Ending::Exit);
             }
             #[cfg(target_os = "macos")]
-            RunEvent::Opened { urls } => {
-                let paths: Vec<String> = urls
-                    .into_iter()
+            RunEvent::Opened { urls } => open_in_main(
+                app,
+                urls.into_iter()
                     .filter_map(|url| url.to_file_path().ok())
                     .map(|path| path.to_string_lossy().to_string())
-                    .collect();
-                if paths.is_empty() {
-                    return;
-                }
-                show_main(app);
-                // The queue is the only delivery mechanism -- the event just tells
-                // the frontend to drain it, so a path can never open twice.
-                app.state::<AppState>().pending_open().extend(paths);
-                if let Err(error) = app.emit("open-file", ()) {
-                    log::error!("could not emit {}: {error}", "open-file");
-                }
-            }
+                    .collect(),
+            ),
             RunEvent::Exit => app.state::<AppState>().library.shutdown(),
             _ => {}
         }
@@ -711,6 +857,206 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_read_a_launch_argument_as_a_path_from_the_launch_folder() {
+        let folder = Path::new(if cfg!(windows) { r"C:\work" } else { "/work" });
+        let full = if cfg!(windows) {
+            r"D:\notes\tea.md"
+        } else {
+            "/notes/tea.md"
+        };
+        let arguments = ["notras-app", "cup.md", "--flag", "-x", full].map(OsString::from);
+
+        assert_eq!(
+            paths_in(arguments, folder).unwrap(),
+            [folder.join("cup.md").to_str().unwrap(), full]
+        );
+        assert_eq!(
+            paths_in(["notras-app".into()], folder).unwrap(),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn should_leave_out_a_relative_path_from_a_launch_folder_it_does_not_know() {
+        let full = if cfg!(windows) {
+            r"D:\notes\tea.md"
+        } else {
+            "/notes/tea.md"
+        };
+
+        assert_eq!(
+            paths_in(
+                ["notras-app", "cup.md", full].map(OsString::from),
+                Path::new("")
+            )
+            .unwrap(),
+            [full]
+        );
+    }
+
+    #[test]
+    fn should_queue_opened_paths_for_the_window_to_take_once() {
+        use notras_core::{OpenKind, PendingOpen};
+        use tauri::Listener;
+
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(directory.path().join("one.md"), "# One").unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(AppState {
+                library: LibraryOwner::new(
+                    Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                quit: QuitHandshake::default(),
+            })
+            .manage(PendingOpens::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let (sender, signals) = std::sync::mpsc::channel();
+        app.listen("open-file", move |_| sender.send(()).unwrap());
+        let note = directory.path().join("one.md");
+
+        open_in_main(app.handle(), vec![]);
+        assert!(signals.try_recv().is_err());
+        open_in_main(app.handle(), vec![note.to_string_lossy().into_owned()]);
+
+        signals.recv_timeout(Duration::from_secs(5)).unwrap();
+        let take = || {
+            tauri::async_runtime::block_on(notes::pending_open_files(app.handle().clone())).unwrap()
+        };
+        assert_eq!(
+            take(),
+            vec![PendingOpen {
+                kind: OpenKind::Note,
+                path: "one.md".into()
+            }]
+        );
+        assert_eq!(take(), vec![]);
+    }
+
+    #[test]
+    fn should_keep_files_from_a_launch_that_comes_before_the_library_opens() {
+        let app = tauri::test::mock_builder()
+            .manage(PendingOpens::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        open_in_main(app.handle(), vec!["/notes/tea.md".into()]);
+
+        assert_eq!(app.state::<PendingOpens>().take(), ["/notes/tea.md"]);
+    }
+
+    #[test]
+    fn should_queue_the_files_the_first_launch_names() {
+        let app = tauri::test::mock_builder()
+            .manage(PendingOpens::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let note = folder.path().join("tea.md").to_str().unwrap().to_owned();
+
+        queue_launch(
+            app.handle(),
+            ["notras-app", "tea.md"].map(OsString::from),
+            Ok(folder.path().to_owned()),
+        )
+        .unwrap();
+        assert_eq!(app.state::<PendingOpens>().take(), [note.as_str()]);
+
+        queue_launch(
+            app.handle(),
+            ["notras-app", "cup.md", &note].map(OsString::from),
+            Err(std::io::ErrorKind::NotFound.into()),
+        )
+        .unwrap();
+        assert_eq!(app.state::<PendingOpens>().take(), [note]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn should_refuse_a_launch_that_names_a_path_that_is_not_unicode() {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let bad = std::ffi::OsStr::from_bytes(b"bad\xff.md");
+        let app = tauri::test::mock_builder()
+            .manage(PendingOpens::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        let refusal = queue_launch(
+            app.handle(),
+            ["notras-app".into(), "/notes/tea.md".into(), bad.into()],
+            Ok("/work".into()),
+        );
+
+        assert_eq!(
+            refusal.unwrap_err(),
+            "The path is not valid Unicode: /work/bad\u{fffd}.md"
+        );
+        assert_eq!(app.state::<PendingOpens>().take(), Vec::<String>::new());
+        assert_eq!(
+            paths_in(
+                ["notras-app".into(), "tea.md".into()],
+                Path::new(std::ffi::OsStr::from_bytes(b"/wor\xffk"))
+            )
+            .unwrap_err(),
+            "The path is not valid Unicode: /wor\u{fffd}k/tea.md"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_start_an_appimage_over_only_for_a_relative_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().canonicalize().unwrap().join("image");
+        std::fs::create_dir(&image).unwrap();
+        let link = directory.path().join("link");
+        std::os::unix::fs::symlink(&image, &link).unwrap();
+        let app = image.join("usr/bin/notras-app");
+        let relative = ["cup.md".into(), "--flag".into()];
+        let full = vec![OsString::from("/work/cup.md"), "--flag".into()];
+        let restart = |mount: Option<&Path>, folder: Option<&str>, arguments: &[OsString]| {
+            let variable = |name: &str| match name {
+                "APPDIR" => mount.map(OsString::from),
+                "OWD" => Some("/another".into()),
+                "PWD" => folder.map(OsString::from),
+                _ => None,
+            };
+            appimage_restart_arguments(&app, variable, arguments)
+        };
+
+        for path in [&image, &link] {
+            assert_eq!(
+                restart(Some(path), Some("/work"), &relative),
+                Some(full.clone())
+            );
+        }
+        assert_eq!(restart(Some(&image), Some("/work"), &full), None);
+        assert_eq!(restart(Some(&image), Some("/work"), &[]), None);
+        for unknown in [None, Some("work")] {
+            assert_eq!(restart(Some(&image), unknown, &relative), None);
+        }
+        let other = directory.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        for elsewhere in [None, Some(other.as_path())] {
+            assert_eq!(restart(elsewhere, Some("/work"), &relative), None);
+        }
+    }
+
+    #[test]
+    fn should_restart_without_the_arguments_of_the_launch() {
+        let mut env = Env::default();
+        env.args_os = vec!["notras-app".into(), "--flag".into(), "/notes/tea.md".into()];
+        let app = tauri::test::mock_builder()
+            .manage(without_arguments(env))
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        assert_eq!(app.env().args_os, ["notras-app"]);
+    }
 
     #[test]
     fn should_paint_each_theme_and_scheme_with_its_own_background() {

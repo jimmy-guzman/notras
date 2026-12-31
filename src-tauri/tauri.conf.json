@@ -55,12 +55,21 @@
         "ext": ["md", "markdown"],
         "name": "Markdown",
         "description": "Markdown document",
+        "mimeType": "text/markdown",
         "role": "Editor"
       },
       {
-        "ext": ["csv", "tsv"],
+        "ext": ["csv"],
         "name": "CSV",
         "description": "Comma-separated values",
+        "mimeType": "text/csv",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["tsv"],
+        "name": "TSV",
+        "description": "Tab-separated values",
+        "mimeType": "text/tab-separated-values",
         "role": "Viewer"
       }
     ],

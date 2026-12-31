@@ -13,8 +13,8 @@
 ## Features
 
 - **Portable**: plain `.md` in a folder you pick, written as GFM, so any editor opens it, and markdown you did not edit is saved as you wrote it. Attachments are files, frontmatter keys notras does not use stay as written, and the filename follows the heading. On macOS a note exports to PDF.
-- **CSV beside the notes**: a `.csv` a note links to, or one opened from Finder, shows as a read-only table at the window's full width, and one action opens it in the app that edits it.
-- **Code beside the notes**: a `.json`, `.ts`, `.py`, `.yaml` or any other text file the highlighter has a lexer for, linked from a note or opened from Finder, shows as a read-only highlighted file at the window's full width. A `.txt` shows the same way as plain text. A linked `.svg` opens as the picture. The same action opens either in the app that edits it, and refuses a program the system would run.
+- **CSV beside the notes**: a `.csv` a note links to, or one opened from your file manager, shows as a read-only table at the window's full width, and one action opens it in the app that edits it.
+- **Code beside the notes**: a `.json`, `.ts`, `.py`, `.yaml` or any other text file the highlighter has a lexer for, linked from a note or opened from your file manager, shows as a read-only highlighted file at the window's full width. A `.txt` shows the same way as plain text. A linked `.svg` opens as the picture. The same action opens either in the app that edits it, and refuses a program the system would run.
 - **Safe beside agents**: Claude Code or a script can write to the folder. An open note picks up the change within a second, and edits to the same lines wait for your review.
 - **Keyboard friendly**: `⌘P` finds a note, `⌘⇧P` runs any action and shows any shortcut it has.
 - **Search from anywhere**: `⌘⌥P` on macOS or `Ctrl+Alt+P` on Windows and Linux X11 opens a note search over the current app while notras is running. You can also open it from the tray.
@@ -148,13 +148,14 @@ Change a main window shortcut, quick capture or search notes under shortcuts in 
 
 ## Command line
 
-The `notras` command reads the folder the app uses and writes nothing. The app does not have to be running.
+The `notras` command reads the folder the app uses and writes nothing. The app does not have to be running, and `notras open` starts it.
 
 ```bash
 notras search tauri -plugin              # notes with tauri, without plugin
 notras search --tag work --since 7d      # tagged work, changed this week
 notras links "Pour over"                 # what links to a note or mentions it, and what it links to
 notras graph --broken                    # links to notes that do not exist
+notras open "Pour over"                  # open a note in the app
 ```
 
 - Words must all match, each from its start, so `tea` finds `team`.
@@ -162,6 +163,7 @@ notras graph --broken                    # links to notes that do not exist
 - Quotes find an exact phrase of whole words. The shell removes one pair, so wrap them: `'"pour over"'`.
 - `-word` leaves out every note that has the word, wherever it stands in the search.
 - `--json` prints JSON, and `--notes` reads another folder. `notras search --help` lists every filter.
+- `links` and `open` take a note's title, filename or path. When several notes share the name, they list them and stop.
 
 The app's search reads words, `OR`, quotes and `-word` the same way.
 

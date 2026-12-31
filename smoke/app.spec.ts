@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import {
   appendFile,
   chmod,
@@ -776,6 +776,119 @@ describe("native smoke", () => {
       throw error;
     } finally {
       await cleanupWdioSession(second);
+    }
+  });
+
+  it("should open a note in the running window when a second launch names it", async () => {
+    const { artifacts, binary, note } = inject("smoke");
+    const library = path.dirname(note);
+
+    await writeFile(
+      path.join(library, "handed-over.md"),
+      "# Handed over\n\nFrom a second launch.\n"
+    );
+    const session = await launchApp(binary, artifacts);
+
+    try {
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      const processId = await processIdOf(binary);
+
+      // Named from the notes folder, as a terminal there would name it.
+      await exec(binary, ["handed-over.md"], { cwd: library });
+
+      await expect
+        .poll(
+          async () =>
+            await session.$('[role="tab"][aria-selected="true"]').getText(),
+          { timeout: 15_000 }
+        )
+        .toContain("Handed over");
+
+      const { stdout } = await exec("pgrep", ["-f", binary]);
+
+      expect(stdout.trim()).toBe(String(processId));
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Second launch: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(session);
+    }
+  });
+
+  it("should show the hidden window when a second launch names no file", async () => {
+    const { artifacts, binary } = inject("smoke");
+    const session = await launchApp(binary, artifacts);
+
+    const mainIsVisible = async () =>
+      await session.execute(
+        async () =>
+          await window.__TAURI__?.core?.invoke?.("plugin:window|is_visible", {
+            label: "main",
+          })
+      );
+
+    try {
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+      await session.execute(async () => {
+        await window.__TAURI__?.core?.invoke?.("plugin:window|hide", {
+          label: "main",
+        });
+      });
+
+      await expect.poll(mainIsVisible, { timeout: 5000 }).toBe(false);
+
+      await exec(binary);
+
+      await expect.poll(mainIsVisible, { timeout: 10_000 }).toBe(true);
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Second launch with no file: ${String(error)}`
+      );
+
+      throw error;
+    } finally {
+      await cleanupWdioSession(session);
+    }
+  });
+
+  it("should refuse a second launch that names a file whose name is not Unicode", async () => {
+    const { artifacts, binary, note } = inject("smoke");
+    const session = await launchApp(binary, artifacts);
+    const output: string[] = [];
+    let refused: ReturnType<typeof spawn> | undefined;
+
+    try {
+      await session.$("html[data-theme]").waitForExist({ timeout: 30_000 });
+
+      // Node passes arguments as text, so a shell writes the byte.
+      refused = spawn(
+        "sh",
+        ["-c", String.raw`exec "$0" "$(printf 'bad\377.md')"`, binary],
+        { cwd: path.dirname(note) }
+      );
+      refused.stdout?.on("data", (chunk) => {
+        output.push(String(chunk));
+      });
+
+      // A launch handed to the running app ends before it logs anything.
+      await expect
+        .poll(() => output.join(""), { timeout: 15_000 })
+        .toContain("The path is not valid Unicode");
+    } catch (error) {
+      await writeFile(
+        path.join(artifacts, "failure.txt"),
+        `Second launch with a name that is not Unicode: ${String(error)}\n${output.join("")}`
+      );
+
+      throw error;
+    } finally {
+      refused?.kill();
+      await cleanupWdioSession(session);
     }
   });
 });

@@ -9,11 +9,30 @@ pub struct AppState {
     /// Kept outside `library` so replacing the watcher never happens while the
     /// library lock is held (the watcher callback takes that lock).
     pub watcher: Mutex<Option<NotesWatcher>>,
-    /// Files handed to us by "Open With" before the frontend was listening.
-    pub pending_open: Mutex<Vec<String>>,
     /// Gives each webview one chance to flush pending writes before the
     /// process goes away.
     pub quit: QuitHandshake,
+}
+
+/// Files the system or a launch asked for, until the main window takes them.
+/// Managed apart from `AppState`, since a second launch can hand one over
+/// before the library is open.
+#[derive(Default)]
+pub struct PendingOpens(Mutex<Vec<String>>);
+
+/// Access panics if a prior operation poisoned the queue.
+impl PendingOpens {
+    pub fn add(&self, paths: Vec<String>) {
+        self.lock().extend(paths);
+    }
+
+    pub fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.lock())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().expect("pending opens were poisoned")
+    }
 }
 
 /// What a settled quit does with the process.
@@ -146,12 +165,6 @@ impl AppState {
     pub fn watcher(&self) -> MutexGuard<'_, Option<NotesWatcher>> {
         self.watcher.lock().expect("watcher state was poisoned")
     }
-
-    pub fn pending_open(&self) -> MutexGuard<'_, Vec<String>> {
-        self.pending_open
-            .lock()
-            .expect("pending opens were poisoned")
-    }
 }
 
 #[cfg(test)]
@@ -260,7 +273,6 @@ mod tests {
                 |_| {},
             ),
             watcher: Mutex::new(None),
-            pending_open: Mutex::new(vec![]),
             quit: QuitHandshake::default(),
         };
         assert!(catch_unwind(AssertUnwindSafe(|| {
@@ -280,7 +292,6 @@ mod tests {
                 |_| {},
             ),
             watcher: Mutex::new(None),
-            pending_open: Mutex::new(vec![]),
             quit: QuitHandshake::default(),
         };
         assert!(catch_unwind(AssertUnwindSafe(|| {
@@ -293,22 +304,13 @@ mod tests {
 
     #[test]
     fn should_refuse_pending_opens_after_a_panic() {
-        let directory = tempfile::tempdir().unwrap();
-        let state = AppState {
-            library: LibraryOwner::new(
-                Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
-                |_| {},
-            ),
-            watcher: Mutex::new(None),
-            pending_open: Mutex::new(vec![]),
-            quit: QuitHandshake::default(),
-        };
+        let opens = PendingOpens::default();
         assert!(catch_unwind(AssertUnwindSafe(|| {
-            let mut pending = state.pending_open();
+            let mut pending = opens.lock();
             pending.push("unfinished.md".into());
             panic!("interrupted pending opens");
         }))
         .is_err());
-        assert!(catch_unwind(AssertUnwindSafe(|| drop(state.pending_open()))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| opens.take())).is_err());
     }
 }

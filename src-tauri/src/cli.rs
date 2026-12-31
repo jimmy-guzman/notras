@@ -1,11 +1,12 @@
 //! The `notras` command: read-only answers about the notes folder, for people
-//! and agents. It reads every note on each run and saves nothing.
+//! and agents, and a way to open a note in the app. It reads every note on each
+//! run and saves nothing.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{ExitCode, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, CommandFactory as _, Parser, Subcommand};
@@ -33,9 +34,10 @@ const EXAMPLES: &str = r#"Examples:
   notras search --tag work --since 7d    tagged work, changed this week
   notras search --link "Pour over"       notes that link to a note
   notras links "Pour over"               what connects to a note, both ways
+  notras open "Pour over"                open a note in the app
   notras graph --broken                  links to notes that don't exist"#;
 
-/// Search your notes and see how they connect. Reads only, and writes nothing.
+/// Search your notes, see how they connect and open one in the app. Writes nothing.
 #[derive(Parser)]
 #[command(
     name = "notras",
@@ -61,6 +63,8 @@ enum Command {
     Links(LinksArgs),
     /// Print every connection as a row: kind, from, to and line numbers
     Graph(GraphArgs),
+    /// Open one note in the app, starting the app when it is not running
+    Open(OpenArgs),
 }
 
 #[derive(Args)]
@@ -106,6 +110,12 @@ struct LinksArgs {
     /// Show every line, not only the first few per note
     #[arg(long)]
     all: bool,
+}
+
+#[derive(Args)]
+struct OpenArgs {
+    /// The note's title, filename or path
+    note: String,
 }
 
 #[derive(Args)]
@@ -731,6 +741,74 @@ fn graph(args: &GraphArgs, notes: &Notes, json: bool) -> Answered<Answer> {
     Ok(Answer { message, results })
 }
 
+/// What starts the app that `command` ships with and opens `note` in it.
+fn app_launch(command: &Path, note: &str) -> Answered<std::process::Command> {
+    let missing = || Failure::Failed("The notras app is not beside this command".into());
+    // macOS opens a file through the app's bundle, which also reaches a
+    // running app. A program started straight from a terminal would ask for
+    // folder access in the terminal's name.
+    if cfg!(target_os = "macos") {
+        let bundle = command
+            .ancestors()
+            .nth(3)
+            .filter(|bundle| bundle.extension().is_some_and(|kind| kind == "app"))
+            .ok_or_else(missing)?;
+        let mut launch = std::process::Command::new("open");
+        launch.arg("-a").arg(bundle).arg(note);
+        return Ok(launch);
+    }
+    let app = command.with_file_name(format!("notras-app{}", std::env::consts::EXE_SUFFIX));
+    if !app.is_file() {
+        return Err(missing());
+    }
+    let mut launch = std::process::Command::new(app);
+    launch.arg(note);
+    Ok(launch)
+}
+
+fn open_in_app(args: &OpenArgs, notes: &Notes) -> Answered<Answer> {
+    let name = args.note.replace(LEFT_OUT, "");
+    let note = notes.named(&name)?.ok_or_else(|| {
+        Failure::Failed(format!(
+            "No note is named \"{}\". Find it with notras search.",
+            flat(&name)
+        ))
+    })?;
+    let io_failure = |error: std::io::Error| Failure::Failed(CommandError::io_reason(&error));
+    let command = std::env::current_exe()
+        .and_then(|command| command.canonicalize())
+        .map_err(io_failure)?;
+    let mut launch = app_launch(&command, &notes.full_path(&note.path))?;
+    if cfg!(target_os = "macos") {
+        let opened = launch.output().map_err(io_failure)?;
+        if !opened.status.success() {
+            let report = String::from_utf8_lossy(&opened.stderr);
+            // `open` has a sentence for most failures and an error number for
+            // the rest.
+            let numbered = [" with error -", ", error="]
+                .iter()
+                .any(|mark| report.contains(mark));
+            return Err(Failure::Failed(if numbered {
+                "macOS could not start the notras app".into()
+            } else {
+                flat(&report)
+            }));
+        }
+    } else {
+        // A group of its own, so ^C in the terminal that ran a script with
+        // this command in it does not end the app.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut launch, 0);
+        launch
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(io_failure)?;
+    }
+    Ok(Answer::default())
+}
+
 /// Mark each search word that starts with one dash, unless it is the value of
 /// the flag before it.
 fn mark_left_out_words(args: impl Iterator<Item = OsString>) -> Vec<OsString> {
@@ -801,6 +879,7 @@ fn answer(args: impl Iterator<Item = OsString>) -> Answered<Answer> {
         Command::Search(search_args) => search(search_args, &notes, cli.json),
         Command::Links(links_args) => links(links_args, &notes, cli.json),
         Command::Graph(graph_args) => graph(graph_args, &notes, cli.json),
+        Command::Open(open_args) => open_in_app(open_args, &notes),
     }
 }
 
@@ -828,4 +907,42 @@ pub fn run() -> ExitCode {
         let _ = writeln!(io::stderr(), "{message}");
     }
     ExitCode::from(code)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn should_open_a_note_through_the_bundle_the_command_sits_in() {
+        let command = Path::new("/Applications/notras.app/Contents/MacOS/notras");
+
+        let Ok(launch) = app_launch(command, "/notes/tea.md") else {
+            panic!("a command in a bundle has an app to open");
+        };
+
+        assert_eq!(launch.get_program(), "open");
+        assert_eq!(
+            launch.get_args().collect::<Vec<_>>(),
+            ["-a", "/Applications/notras.app", "/notes/tea.md"]
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn should_open_a_note_with_the_app_beside_the_command() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder
+            .path()
+            .join(format!("notras-app{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&app, "").unwrap();
+
+        let Ok(launch) = app_launch(&folder.path().join("notras"), "/notes/tea.md") else {
+            panic!("a command with the app beside it has an app to start");
+        };
+
+        assert_eq!(launch.get_program(), app.as_os_str());
+        assert_eq!(launch.get_args().collect::<Vec<_>>(), ["/notes/tea.md"]);
+    }
 }

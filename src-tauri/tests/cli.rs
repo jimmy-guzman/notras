@@ -581,6 +581,159 @@ fn should_list_the_notes_a_shared_name_could_mean() {
 }
 
 #[test]
+fn should_refuse_to_open_a_note_it_cannot_tell_as_links_does() {
+    let library = Library::new();
+    library.write("one.md", "# Map\n");
+    library.write("work/two.md", "# Map\n");
+
+    let unknown = library.run(&["open", "Kettle"]);
+    assert_eq!((unknown.code, unknown.stdout.as_str()), (1, ""));
+    assert_eq!(
+        unknown.stderr,
+        "No note is named \"Kettle\". Find it with notras search.\n"
+    );
+    assert_eq!(unknown.stderr, library.run(&["links", "Kettle"]).stderr);
+
+    let shared = library.run(&["open", "map"]);
+    assert_eq!((shared.code, shared.stdout.as_str()), (1, ""));
+    assert!(
+        shared.stderr.starts_with("2 notes are named"),
+        "{}",
+        shared.stderr
+    );
+    assert_eq!(shared.stderr, library.run(&["links", "map"]).stderr);
+}
+
+/// A copy of the command in `folder`, away from the app Cargo builds beside it.
+/// A link, since a program still open for writing in another test's child
+/// cannot be started.
+fn command_in(folder: &Path) -> Command {
+    fs::create_dir_all(folder).unwrap();
+    let command = folder.join(format!("notras{}", std::env::consts::EXE_SUFFIX));
+    fs::hard_link(env!("CARGO_BIN_EXE_notras"), &command).unwrap();
+    Command::new(command)
+}
+
+#[test]
+fn should_refuse_to_open_a_note_with_no_app_beside_the_command() {
+    let library = Library::new();
+    library.write("pour-over.md", "# Pour over\n");
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+
+    let run = read(
+        command_in(folder.path())
+            .arg("--notes")
+            .arg(library.root())
+            .args(["open", "Pour over"])
+            .output()
+            .unwrap(),
+    );
+
+    assert_eq!((run.code, run.stdout.as_str()), (1, ""));
+    assert_eq!(run.stderr, "The notras app is not beside this command\n");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn should_say_in_words_that_macos_could_not_start_the_app() {
+    let library = Library::new();
+    library.write("pour-over.md", "# Pour over\n");
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let contents = folder.path().join("too-new.app/Contents");
+    let mut command = command_in(&contents.join("MacOS"));
+    fs::write(
+        contents.join("Info.plist"),
+        r#"<plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>notras</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>99.0</string>
+        </dict></plist>"#,
+    )
+    .unwrap();
+
+    let run = read(
+        command
+            .arg("--notes")
+            .arg(library.root())
+            .args(["open", "Pour over"])
+            .output()
+            .unwrap(),
+    );
+
+    assert_eq!((run.code, run.stdout.as_str()), (1, ""));
+    assert_eq!(run.stderr, "macOS could not start the notras app\n");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn should_pass_on_the_reason_macos_gives_for_not_starting_the_app() {
+    let library = Library::new();
+    library.write("pour-over.md", "# Pour over\n");
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let contents = folder.path().join("broken.app/Contents");
+    let mut command = command_in(&contents.join("MacOS"));
+    fs::write(
+        contents.join("Info.plist"),
+        r#"<plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>gone</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+        </dict></plist>"#,
+    )
+    .unwrap();
+
+    let run = read(
+        command
+            .arg("--notes")
+            .arg(library.root())
+            .args(["open", "Pour over"])
+            .output()
+            .unwrap(),
+    );
+
+    assert_eq!((run.code, run.stdout.as_str()), (1, ""));
+    assert!(
+        run.stderr.contains("its executable is missing"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn should_start_the_app_beside_the_command_with_the_full_path_of_the_note() {
+    let library = Library::new();
+    let folder = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let mut command = command_in(folder.path());
+    // The app here is a shell, which runs the note it is handed.
+    std::os::unix::fs::symlink("/bin/sh", folder.path().join("notras-app")).unwrap();
+    library.write("pour-over.md", "# Pour over\necho \"$0\" > \"$0.opened\"\n");
+
+    let run = read(
+        command
+            .arg("--notes")
+            .arg(library.root())
+            .args(["open", "Pour over"])
+            .output()
+            .unwrap(),
+    );
+
+    assert_eq!(
+        (run.code, run.stdout.as_str(), run.stderr.as_str()),
+        (0, "", "")
+    );
+    let opened = library.path("pour-over.md.opened");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let expected = format!("{}\n", library.path("pour-over.md").display());
+    while fs::read_to_string(&opened).unwrap_or_default() != expected {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the app was not started with the note"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn should_refuse_a_request_that_cannot_mean_anything() {
     let library = Library::new();
     for (args, code) in [

@@ -6,7 +6,7 @@ use tauri_specta::Event;
 
 use crate::bindings::{IndexStatus, MutationWarnings, NotesChanged};
 use crate::settings::Settings;
-use crate::state::AppState;
+use crate::state::{AppState, PendingOpens};
 use crate::watcher;
 use notras_core::{
     self, CodeFile, CommandError, ConflictStash, CreateNote, CsvFile, DeleteReceipt, ImageList,
@@ -600,7 +600,7 @@ pub async fn pending_open_files<R: Runtime>(
 ) -> Result<Vec<PendingOpen>, CommandError> {
     run_blocking(move || {
         let state = app.state::<AppState>();
-        let paths = std::mem::take(&mut *state.pending_open());
+        let paths = app.state::<PendingOpens>().take();
         let library = state.library();
         Ok(library.classify_opens(paths))
     })
@@ -668,7 +668,6 @@ mod tests {
                     |_| {},
                 ),
                 watcher: Mutex::new(None),
-                pending_open: Mutex::new(vec![]),
                 quit: QuitHandshake::default(),
             })
             .invoke_handler(contract.invoke_handler())
