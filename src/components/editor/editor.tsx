@@ -1490,14 +1490,16 @@ export function Editor(mountProps: EditorProps) {
         return;
       }
 
-      const transactions = [transaction, ...appendedTransactions];
-
+      // What a plugin appends to a transaction that changed nothing is no
+      // edit: the trailing paragraph arrives with the caret placed at open.
       if (
         transaction.getMeta("preventUpdate") !== true &&
-        transactions.some((entry) => entry.docChanged)
+        transaction.docChanged
       ) {
         config.onChange?.(serializeMarkdown(instance), {
-          titleEdited: transactions.some(touchesTitle),
+          titleEdited: [transaction, ...appendedTransactions].some(
+            touchesTitle
+          ),
         });
       }
 

@@ -310,6 +310,10 @@ describe("global search delivery", () => {
     }>();
 
     const classifiedPaths: InvokeArgs[] = [];
+    // A failure before the switch resolves would hold the queue the tests share.
+    onTestFinished(() => {
+      classification.resolve({ directory: "/new", files: [] });
+    });
     mount((command, args): IpcReply => {
       switch (command) {
         case "get_notes_dir": {
@@ -353,7 +357,7 @@ describe("global search delivery", () => {
           }
 
           return installed === "/old"
-            ? { content: "# Old plan", revision: "old", updatedAt: 1 }
+            ? { content: "# Old plan\n\nkept", revision: "old", updatedAt: 1 }
             : { content: "# New plan", revision: "new", updatedAt: 1 };
         }
 
@@ -485,6 +489,93 @@ describe("global search delivery", () => {
     );
 
     expect(await navigator.clipboard.readText()).toBe("/vault/sub/plan.md");
+  });
+
+  it("should read a moved note only from the folder its path belongs to", async () => {
+    let installed = "/vault";
+    let misplacedReads = 0;
+
+    const second = Promise.withResolvers<{
+      directory: string;
+      files: { kind: string; path: string }[];
+    }>();
+
+    mount((command, args): IpcReply => {
+      switch (command) {
+        case "get_notes_dir": {
+          return installed;
+        }
+
+        case "pending_search_results": {
+          return [
+            {
+              notes_dir: "/vault",
+              path: "sub/plan.md",
+              snippet: null,
+              title: "Plan",
+            },
+          ];
+        }
+
+        case "set_notes_dir": {
+          if (installed === "/vault") {
+            installed = "/vault/sub";
+
+            return {
+              directory: installed,
+              files: [{ kind: "note", path: "plan.md" }],
+            };
+          }
+
+          installed = "/elsewhere";
+
+          return second.promise;
+        }
+
+        case "read_note": {
+          const oldPathInFirstSwitch =
+            installed === "/vault/sub" &&
+            args !== undefined &&
+            "path" in args &&
+            args.path === "sub/plan.md";
+
+          if (oldPathInFirstSwitch || installed === "/elsewhere") {
+            misplacedReads += 1;
+          }
+
+          return { content: "# Plan\n\nkept", revision: "one", updatedAt: 1 };
+        }
+
+        case "read_external": {
+          return { content: "# Plan\n\nkept", revision: "one", updatedAt: 1 };
+        }
+
+        default: {
+          return unhandled;
+        }
+      }
+    });
+    await screen.findByText("Plan", { selector: "h1" });
+    const answers: unknown[] = [];
+    await listen("notes-dir-switch", ({ payload }) => {
+      answers.push(payload);
+    });
+    await emit("notes-dir-chosen", { path: "/vault/sub", request: "r1" });
+    await emit("notes-dir-chosen", { path: "/elsewhere", request: "r2" });
+    await waitFor(() => {
+      expect(installed).toBe("/elsewhere");
+    });
+    await act(async () => {
+      second.resolve({
+        directory: "/elsewhere",
+        files: [{ kind: "external", path: "/vault/sub/plan.md" }],
+      });
+    });
+    await waitFor(() => {
+      expect(answers).toContainEqual({ outcome: "done", request: "r2" });
+    });
+
+    expect(misplacedReads).toBe(0);
   });
 
   it("should retry the drained selection after a transient directory failure", async () => {
@@ -782,6 +873,10 @@ describe("global search delivery", () => {
     let installed = "/old";
     let switching = false;
     const change = Promise.withResolvers<{ directory: string; files: [] }>();
+    // A failure before the switch resolves would hold the queue the tests share.
+    onTestFinished(() => {
+      change.resolve({ directory: "/new", files: [] });
+    });
     const classified: object[] = [];
     const jots: JotContinued[] = [];
     mount((command, args): IpcReply => {

@@ -62,6 +62,7 @@ import { saveNote } from "@/data/save-note";
 import { logBestEffort } from "@/lib/best-effort-log";
 import { exportPdf } from "@/lib/export-pdf";
 import { externalImageVersion, imageVersion } from "@/lib/image-reloads";
+import { runLibraryTabOperation } from "@/lib/library-tab-operation";
 import { renameRecentNote } from "@/lib/recent-notes";
 import {
   activateTab,
@@ -433,11 +434,20 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
   }, [persistence]);
   // A read replaces the document through the editor, so none may land before
   // one is attached. The first read on attach catches anything that changed
-  // between the opening read and now.
+  // between the opening read and now. It names a path and no folder, so it
+  // waits for a notes folder switch that is running.
   useLayoutEffect(() => {
-    if (ready) {
-      void persistence.refresh();
-    }
+    let attached = ready;
+
+    void runLibraryTabOperation(async () => {
+      if (attached) {
+        await persistence.refresh();
+      }
+    });
+
+    return () => {
+      attached = false;
+    };
   }, [persistence, ready]);
   useLayoutEffect(
     () => (ready ? registerTabRefresh(id, persistence.refresh) : undefined),

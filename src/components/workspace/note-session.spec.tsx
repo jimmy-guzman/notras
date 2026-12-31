@@ -4037,6 +4037,36 @@ describe(NoteSession, () => {
     expect(writes).toMatchObject([{ name: { kind: "content" }, path }]);
   });
 
+  it("should send no save when a note that ends in a list is only opened", async () => {
+    const writes: unknown[] = [];
+    mockIPC(
+      withDisk((command, args) => {
+        if (command === "save_note") {
+          writes.push(args);
+
+          return {
+            kind: "committed",
+            receipt: {
+              path: tab.path,
+              revision: "r2",
+              updatedAt: 2,
+              warnings: [],
+            },
+          };
+        }
+
+        return null;
+      })
+    );
+    mountSession("# Errands\n\n- milk");
+    await editor();
+    await act(async () => {
+      await expect(flushPendingWrites()).resolves.toBeTruthy();
+    });
+
+    expect(writes).toStrictEqual([]);
+  });
+
   it("should save the complete document from either editor mode", async () => {
     const writes: unknown[] = [];
     mockIPC(
