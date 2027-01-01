@@ -45,6 +45,8 @@ The index reads Markdown through the same crate. `src/components/editor/index-pa
 
 To regenerate the icon family and README hero, edit `assets/icon.svg`, then run `pnpm icons`. The command needs macOS for `iconutil`, ImageMagick from `brew install imagemagick`, and project dependencies installed with `pnpm install`.
 
+The command also writes `src-tauri/icons/notras.icon`, the Icon Composer document macOS draws as a glass icon. `pnpm build` compiles it into the app only when `xcode-select -p` points at Xcode 26 or later. With the Command Line Tools alone the bundler skips it, and the app shows `icon.icns`.
+
 Edit the sources rather than the generated files in `src-tauri/icons/`, the icons in `public/`, or `assets/hero.png`. The welcome mark in `src/components/mark.tsx` repeats the master's geometry by hand, and `src/components/mark.spec.tsx` fails when the two drift.
 
 The README screenshots are generated too. `pnpm screenshots` builds the smoke binary, seeds it with the notes in `smoke/library/`, drives it through the smoke harness and captures the main window and the quick capture window into `assets/`, dark whatever the system scheme is. It needs macOS, and the terminal needs Screen Recording before the first run, since without it the window server reports no window titles and `screencapture` returns the wallpaper. The app comes to the front for the run and stays there after it. Edit the notes in `smoke/library/` or the states in `smoke/screenshots.spec.ts` rather than the PNGs.
