@@ -54,11 +54,16 @@ The note panel, `⌘⇧L` on its links: every note that links here or mentions i
   <img src="assets/panel.png" alt="The note panel beside a note, listing the notes that link to it or mention it and the notes it links to, each with the line that does" width="960">
 </p>
 
-The action palette, and home with the five most recent notes under `⌘1` to `⌘5`.
+The action palette, each action with its shortcut.
 
 <p align="center">
-  <img src="assets/palette.png" alt="The action palette over a note, listing actions with the shortcuts they have" width="49%">
-  <img src="assets/home.png" alt="Home, with the mark and the five most recent notes under ⌘1 to ⌘5" width="49%">
+  <img src="assets/palette.png" alt="The action palette over a note, each action with its shortcut" width="960">
+</p>
+
+Home, with the five most recent notes under `⌘1` to `⌘5`.
+
+<p align="center">
+  <img src="assets/home.png" alt="Home, with the mark and the five most recent notes under ⌘1 to ⌘5" width="960">
 </p>
 
 One note in four themes: Tokyo Night and Gruvbox in dark, Rosé Pine and Catppuccin in light.
