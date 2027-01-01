@@ -1626,6 +1626,10 @@ describe("markdown round-trip", () => {
     (_name, markdown, expected) => {
       const editor = load(markdown);
 
+      editor.commands.setTextSelection({
+        from: 1,
+        to: Selection.atEnd(editor.state.doc).to,
+      });
       editor.commands.toggleHeading({ level: 2 });
 
       const saved = serializeMarkdown(editor);

@@ -226,23 +226,70 @@ describe("a heading's one line", () => {
     expect(serializeMarkdown(editor)).toBe("# he\n\n# xt");
   });
 
-  it("should turn a line break into a space when its paragraph becomes a heading", ({
+  it.each<[string, string, number, string]>([
+    ["the line above text", "\\\ntext", 1, "# X\n\ntext"],
+    ["the first of two blank lines", "\\\n\\\ntext", 1, "# X\n\ntext"],
+    ["a line with text", "one  \ntwo", 1, "# Xone\n\ntwo"],
+    ["a line that wraps in the file", "one\ntwo", 1, "# Xone\n\ntwo"],
+    ["the second of two blank lines", "\\\n\\\ntext", 2, "# X\n\ntext"],
+    ["a blank line between text", "a  \n\\\nb", 3, "a\n\n# X\n\nb"],
+    ["the last line", "one  \ntwo", 5, "one\n\n# Xtwo"],
+    ["the last line of a wrap", "one\ntwo", 5, "one\n\n# Xtwo"],
+    ["the last line in a list item", "- a  \n  b", 5, "- a\n  # Xb"],
+    ["a line in a quote", "> one  \n> two", 2, "> # Xone\n>\n> two"],
+  ])(
+    "should take only its own line when typed on %s",
+    (_name, markdown, at, expected) => {
+      const editor = new Editor({
+        content: markdown,
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection(at);
+      typeAt(editor, "# X");
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each<[string, string, number, string]>([
+    ["after text on its line", "one  \ntwo", 8, "one  \ntwo# X"],
+    [
+      "on a line in a table cell",
+      "| a |\n| - |\n| b<br>c |",
+      13,
+      "| a         |\n| --------- |\n| b<br># Xc |",
+    ],
+  ])("should stay text when typed %s", (_name, markdown, at, expected) => {
+    const editor = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    editor.commands.setTextSelection(at);
+    typeAt(editor, "# X");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe(expected);
+  });
+
+  it("should give the paragraph back when a typed heading is undone with Backspace", ({
     onTestFinished,
   }) => {
     const editor = new Editor({
-      content: {
-        content: [
-          {
-            content: [
-              { text: "a", type: "text" },
-              { type: "hardBreak" },
-              { text: "b", type: "text" },
-            ],
-            type: "paragraph",
-          },
-        ],
-        type: "doc",
-      },
+      content: "one  \n\\\ntwo",
+      contentType: "markdown",
       element: document.createElement("div"),
       extensions: createEditorExtensions({}),
     });
@@ -251,10 +298,81 @@ describe("a heading's one line", () => {
       editor.destroy();
     });
 
+    editor.commands.setTextSelection(5);
+    typeAt(editor, "# ");
+
+    expect(editor.state.doc.childCount).toBe(3);
+
+    editor.commands.undoInputRule();
+
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.state.doc.firstChild?.type.name).toBe("paragraph");
+    expect(editor.state.doc.textContent).toBe("one# two");
+  });
+
+  it.each<[string, number, string]>([
+    ["first", 2, "## Xone\n\ntwo  \nthree"],
+    ["middle", 6, "one\n\n## Xtwo\n\nthree"],
+    ["last", 10, "one  \ntwo\n\n## Xthree"],
+  ])(
+    "should take only the %s line when the caret is on it",
+    (_name, at, expected) => {
+      const editor = new Editor({
+        content: "one  \ntwo  \nthree",
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection(at);
+      editor.commands.toggleHeading({ level: 2 });
+      editor.commands.insertContentAt(
+        editor.state.selection.$from.start(),
+        "X"
+      );
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it("should take a whole code block", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "```\none\ntwo\n```",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection(2);
     editor.commands.toggleHeading({ level: 2 });
 
-    expect(editor.state.doc.firstChild?.type.name).toBe("heading");
-    expect(editor.state.doc.firstChild?.textContent).toBe("a b");
+    expect(serializeMarkdown(editor).trimEnd()).toBe("## one two");
+  });
+
+  it("should join the selected lines with a space", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "one  \ntwo  \nthree",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 2, to: 6 });
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("## one two\n\nthree");
   });
 });
 

@@ -14,6 +14,7 @@ import {
   markInputRule,
   mergeAttributes,
   PasteRule,
+  textblockTypeInputRule,
 } from "@tiptap/core";
 import { Bold } from "@tiptap/extension-bold";
 import { Code } from "@tiptap/extension-code";
@@ -32,9 +33,9 @@ import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
 import type { Node } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
-import type { EditorState } from "@tiptap/pm/state";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { isInTable } from "@tiptap/pm/tables";
-import { Mapping, StepMap } from "@tiptap/pm/transform";
+import { canSplit, Mapping, StepMap } from "@tiptap/pm/transform";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { encode } from "mdurl";
@@ -365,18 +366,138 @@ function lineBreakMarks(doc: Node, position: number) {
     : undefined;
 }
 
+/** A heading's marker as the space after it is typed, at the start of a line. */
+const TYPED_HEADING = /(?<=^|\n)#{1,6}\s$/u;
+
+/**
+ * A paragraph's text with one character for each position in it, and a `\n` for
+ * each line break outside code.
+ */
+function linesOf(paragraph: Node) {
+  return paragraph.children
+    .map((child) => {
+      if (child.type.name === "hardBreak") {
+        return "\n";
+      }
+
+      return child.text === undefined ||
+        child.marks.some((mark) => mark.type.name === "code")
+        ? " ".repeat(child.nodeSize)
+        : child.text;
+    })
+    .join("");
+}
+
+/**
+ * Put a paragraph's selected lines in one of their own, where its container can
+ * hold another. The blank lines beside them go, since the blocks are apart.
+ */
+function isolateSelectedLines(tr: Transaction) {
+  const { $from, $to } = tr.selection;
+
+  if (
+    $from.parent.type.name !== "paragraph" ||
+    $to.parent.type.name !== "paragraph" ||
+    !canSplit(tr.doc, $from.pos) ||
+    !canSplit(tr.doc, $to.pos)
+  ) {
+    return;
+  }
+
+  const above = /(?<breaks>\n+)[^\n]*$/u.exec(
+    linesOf($from.parent).slice(0, $from.parentOffset)
+  );
+
+  const below = /^[^\n]*(?<breaks>\n+)/u.exec(
+    linesOf($to.parent).slice($to.parentOffset)
+  );
+
+  if (below?.groups?.breaks !== undefined) {
+    const selected = tr.selection.getBookmark();
+    const to = $to.pos + below[0].length;
+    const from = to - below.groups.breaks.length;
+
+    tr.delete(from, to);
+
+    if (to < $to.end()) {
+      tr.split(from);
+    }
+
+    // A caret at the end of its line would map into the block below.
+    tr.setSelection(selected.resolve(tr.doc));
+  }
+
+  if (above?.groups?.breaks !== undefined) {
+    const from = $from.start() + above.index;
+
+    tr.delete(from, from + above.groups.breaks.length);
+
+    if (above.index > 0) {
+      tr.split(from);
+    }
+  }
+}
+
 /**
  * A `#` heading is one line of Markdown, so it holds no line break.
  * `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run.
  */
 const NoteHeading = Heading.extend({
+  addCommands() {
+    return {
+      setHeading:
+        (attributes) =>
+        ({ commands, dispatch, tr }) => {
+          if (dispatch) {
+            isolateSelectedLines(tr);
+          }
+
+          return commands.setNode(this.name, attributes);
+        },
+      toggleHeading:
+        (attributes) =>
+        ({ commands, dispatch, tr }) => {
+          if (dispatch) {
+            isolateSelectedLines(tr);
+          }
+
+          return commands.toggleNode(this.name, "paragraph", attributes);
+        },
+    };
+  },
+  // Upstream's rules read only the first line of a paragraph.
+  addInputRules() {
+    const rule = textblockTypeInputRule({
+      find: TYPED_HEADING,
+      getAttributes: ([marker]) => ({ level: marker.trimEnd().length }),
+      type: this.type,
+    });
+
+    return [
+      new InputRule({
+        find: rule.find,
+        handler: (props) => {
+          isolateSelectedLines(props.state.tr);
+
+          const { doc, mapping } = props.state.tr;
+          const from = mapping.map(props.range.from);
+          const to = mapping.mapResult(props.range.to, -1).pos;
+
+          // Left as typed where the line could not be parted.
+          return doc.resolve(from).parentOffset > 0
+            ? null
+            : rule.handler({ ...props, range: { from, to } });
+        },
+      }),
+    ];
+  },
   addKeyboardShortcuts() {
     return {
       "Mod-Alt-5": () => this.editor.commands.toggleHeading({ level: 5 }),
       "Mod-Alt-6": () => this.editor.commands.toggleHeading({ level: 6 }),
     };
   },
-  // A paste or a change of block type can bring a line break in.
+  // A paste or a selection over several lines can bring a line break in.
   addProseMirrorPlugins() {
     return [
       new Plugin({
