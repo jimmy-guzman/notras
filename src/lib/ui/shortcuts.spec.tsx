@@ -92,6 +92,35 @@ describe("chords by name", () => {
   });
 });
 
+describe("the side panels' shortcuts", () => {
+  it("should run on the key next to Return on a German keyboard", async () => {
+    const user = userEvent.setup({
+      keyboardMap: [
+        { code: "ControlLeft", key: "Control" },
+        { code: "ShiftLeft", key: "Shift" },
+        { code: "Backslash", key: "#" },
+      ],
+    });
+
+    const calls: string[] = [];
+
+    renderHook(() => {
+      useHotkey(shortcuts["browse notes"], () => {
+        calls.push("browse notes");
+      });
+
+      useHotkey(shortcuts["note panel"], () => {
+        calls.push("note panel");
+      });
+    });
+
+    await user.keyboard("{Control>}[Backslash]{/Control}");
+    await user.keyboard("{Control>}{Shift>}[Backslash]{/Shift}{/Control}");
+
+    expect(calls).toStrictEqual(["browse notes", "note panel"]);
+  });
+});
+
 describe("a changed shortcut", () => {
   it("should run the action on the user's chord, under its name, and not on the default", async () => {
     const user = userEvent.setup();

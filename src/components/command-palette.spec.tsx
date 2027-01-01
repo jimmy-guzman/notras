@@ -1444,7 +1444,7 @@ describe("recent commands", () => {
     );
 
     await screen.findByRole("button", { name: "browse notes" });
-    await user.keyboard("{Control>}\\{/Control}");
+    await user.keyboard("{Control>}[Backslash]{/Control}");
     workspace.unmount();
     const palette = mount("actions", []);
 

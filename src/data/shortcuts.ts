@@ -37,7 +37,7 @@ export const shortcuts = defineAppHotkeys({
     meta: { group: "note browser", name: "browse history" },
   },
   "browse notes": {
-    hotkey: "Mod+\\",
+    hotkey: "Mod+[Backslash]",
     meta: { group: "note browser", name: "browse notes" },
   },
   "browse pinned": {
