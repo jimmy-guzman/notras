@@ -1,7 +1,9 @@
 import { FileError, isNativeFailure, isNativeMessage } from "@/core/errors";
-import { logBestEffort } from "@/lib/best-effort-log";
 
-/** Preserve expected native failures; log unexpected defects before reporting them. */
+/**
+ * Turns the failure Rust rejects with into a `FileError` that keeps its reason.
+ * Anything else is a bug and passes through for the code that catches it.
+ */
 export async function nativeCommand<T>(
   operation: () => Promise<T>
 ): Promise<T> {
@@ -22,10 +24,6 @@ export async function nativeCommand<T>(
       throw new FileError({ kind: "failed", message: error }, { cause: error });
     }
 
-    await logBestEffort(
-      error instanceof Error ? (error.stack ?? error.message) : String(error)
-    );
-
-    throw new Error("An unexpected error", { cause: error });
+    throw error;
   }
 }

@@ -4052,7 +4052,7 @@ describe("image paste", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it("should explain invalid image data without saving an attachment", async () => {
+  it("should log invalid image data and save no attachment", async () => {
     const invoke = vi.fn<Parameters<typeof mockIPC>[0]>();
     mockIPC(invoke);
     onTestFinished(clearMocks);
@@ -4072,10 +4072,12 @@ describe("image paste", () => {
     pasteImage(editor);
 
     await expect(
-      screen.findByText("The image data is not a valid data URL")
+      screen.findByText("An unexpected error")
     ).resolves.toBeDefined();
     expect(handle.getContent().trimEnd()).toBe("before");
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke.mock.calls.map(([command]) => command)).toStrictEqual([
+      "plugin:log|log",
+    ]);
   });
 
   it("should place the image where it was pasted after the note changes while it saves", async () => {
@@ -4477,8 +4479,10 @@ describe("document selection mapping", () => {
       handle.replaceContent("new body", { anchor: 2, head: 5 });
     });
 
-    expect(await screen.findByText("cannot map the selection")).toBeVisible();
-    expect(screen.getByText("could not restore the caret")).toBeVisible();
+    expect(
+      await screen.findByText("could not restore the caret")
+    ).toBeVisible();
+    expect(screen.getByText("An unexpected error")).toBeVisible();
   });
 
   it("should replace the document when restoring its source selection fails", async () => {

@@ -366,12 +366,10 @@ describe("capture window", () => {
         expect(document.body.textContent).toContain(
           "could not save the capture"
         );
-        expect(document.body.textContent).toContain(
-          "The editor has no Markdown converter"
-        );
+        expect(document.body.textContent).toContain("An unexpected error");
       });
 
-      expect(calls).toStrictEqual([]);
+      expect(calls).toStrictEqual(["plugin:log|log"]);
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
         "keep this thought"
       );
@@ -379,7 +377,11 @@ describe("capture window", () => {
       editor.markdown = converter;
       await user.keyboard("{Escape}");
       await waitFor(() => {
-        expect(calls).toStrictEqual(["create_note", "plugin:window|hide"]);
+        expect(calls).toStrictEqual([
+          "plugin:log|log",
+          "create_note",
+          "plugin:window|hide",
+        ]);
       });
     });
   });
@@ -646,10 +648,8 @@ describe("capture window", () => {
       editor.markdown = undefined;
       await emit("app-quit", { ending: "exit" });
       await waitFor(() => {
-        expect(calls).toStrictEqual(["cancel_quit"]);
-        expect(document.body.textContent).toContain(
-          "The editor has no Markdown converter"
-        );
+        expect(calls).toStrictEqual(["plugin:log|log", "cancel_quit"]);
+        expect(document.body.textContent).toContain("An unexpected error");
       });
 
       expect(document.querySelector(".ProseMirror")?.textContent).toBe(
@@ -681,7 +681,11 @@ describe("capture window", () => {
       });
       await emit("app-quit", { ending: "exit" });
       await waitFor(() => {
-        expect(calls).toStrictEqual(["cancel_quit"]);
+        expect(calls).toStrictEqual([
+          "plugin:log|log",
+          "plugin:log|log",
+          "cancel_quit",
+        ]);
       });
     });
 

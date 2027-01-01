@@ -12,28 +12,24 @@ import {
   CommandList,
   CommandLoading,
 } from "@/components/ui/command";
-import { toast } from "@/components/ui/toast";
 import type { NoteMeta } from "@/core/notes";
 import { applyIndexStatus } from "@/data/index-status";
 import { getNotesDir } from "@/data/notes-dir";
 import { noteQueries, notesDirQuery } from "@/data/queries";
 import { disposeLater } from "@/lib/dispose-later";
 import { createQueryClient } from "@/lib/query-client";
-import { reasonOf } from "@/lib/ui/failure";
+import { reasonOf, reportFailure } from "@/lib/ui/failure";
 import { commands, events } from "@/server/adapters/bindings";
 
 import { CommandFailure } from "./command-failure";
 import { PaletteSearch } from "./palette-search";
+import { WindowErrorBoundary } from "./window-error";
 
 async function dismissSearch() {
   try {
     await commands.dismissSearch();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not dismiss search",
-      type: "error",
-    });
+    reportFailure("could not dismiss search", error);
   }
 }
 
@@ -41,11 +37,7 @@ async function reportSubscriptionFailure(subscription: Promise<() => void>) {
   try {
     await subscription;
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not receive search updates",
-      type: "error",
-    });
+    reportFailure("could not receive search updates", error);
   }
 }
 
@@ -135,11 +127,7 @@ function SearchPicker({
         title,
       });
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not open note",
-        type: "error",
-      });
+      reportFailure("could not open note", error);
     }
 
     opening.current = false;
@@ -188,7 +176,7 @@ function SearchPicker({
   );
 }
 
-export function SearchWindow() {
+function Search() {
   const [directoryRevision, setDirectoryRevision] = useState(0);
   const [indexRevision, setIndexRevision] = useState(0);
 
@@ -317,5 +305,13 @@ export function SearchWindow() {
         />
       ) : null}
     </Command>
+  );
+}
+
+export function SearchWindow() {
+  return (
+    <WindowErrorBoundary title="could not load search">
+      <Search />
+    </WindowErrorBoundary>
   );
 }

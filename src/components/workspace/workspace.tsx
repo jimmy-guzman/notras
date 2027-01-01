@@ -37,7 +37,7 @@ import {
   useTabState,
 } from "@/lib/tabs/store";
 import { fileKind, stepTab } from "@/lib/tabs/tab";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import { noteFind, openNoteFind } from "@/lib/ui/find";
 import {
   closeNoteBrowser,
@@ -95,11 +95,7 @@ async function togglePinned() {
   try {
     await changeNoteMetadata(tab.path, ({ pinned }) => ({ pinned: !pinned }));
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not update pin",
-      type: "error",
-    });
+    reportFailure("could not update pin", error);
   }
 }
 
@@ -389,11 +385,7 @@ export function Workspace({
         } else {
           const error: unknown = copy.reason;
 
-          toast.add({
-            description: reasonOf(error),
-            title: "could not attach file",
-            type: "error",
-          });
+          reportFailure("could not attach file", error);
         }
       }
     };

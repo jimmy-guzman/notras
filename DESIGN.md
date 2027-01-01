@@ -32,7 +32,7 @@ The icon master and regeneration instructions live in `CONTRIBUTING.md`. macOS d
 
 Controls and titles use lowercase. Descriptions, help, and error reasons use sentence case. Small section labels become uppercase through CSS. A label that quotes the user's own text, such as a folder or a note title, keeps it as written. Name the action a control performs. A control that opens more input ends with `…`, and so does a loading state, never three periods.
 
-Errors have two parts: the UI names what failed, and the typed failure supplies the reason as a sentence without an error number. Preserve the reason rather than replacing it with a generic message. A failed load needs a visible explanation and a retry where supported. Empty results, loading, and failure are distinct states.
+Errors have two parts: the UI names what failed, and the typed failure supplies the reason as a sentence without an error number. Preserve an expected failure's reason rather than replacing it with a generic message. A defect carries no reason written for a person, so it reads "An unexpected error". A failed load needs a visible explanation and a retry where supported. Empty results, loading, and failure are distinct states.
 
 Toast types identify the result: success follows the user's action, information reports news, warning reports unfinished work after a committed change, and error reports a failed action. A persistence failure must remain visible where the user can act on it.
 

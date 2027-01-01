@@ -68,6 +68,21 @@ cargo install cargo-llvm-cov --locked --version 0.9.4
 | `cargo test --workspace --locked` | engine and shell tests, including doctests |
 | `scripts/check-rust-coverage.sh` | tests with Rust coverage reports in `target/coverage/`, without a threshold |
 
+## Reading a stack from the log
+
+The app logs an uncaught frontend error with its stack, and the command palette's "reveal log file" shows the file. The stack holds positions in the built code. Each launch logs the version that wrote it, as `notras X.Y.Z on macos aarch64`.
+
+To read a stack, check out that version's tag, build it with source maps, and pass the stack to the script:
+
+```txt
+git switch --detach vX.Y.Z
+pnpm install
+pnpm build:web --sourcemap hidden
+pnpm --silent decode-stack < stack.txt
+```
+
+A build on any platform works. The platforms' release builds have the same positions and differ in the hash in each file name, so the script matches a file by its name before the hash.
+
 ## Native smoke test
 
 `pnpm smoke` builds and launches an isolated native application on macOS. One test opens a seeded note from home, edits it, reads the saved Markdown file, restarts the process, and checks the text in the restored tab. Another chooses a theme and checks it after a reload, after a restart and in quick capture. A shortcut test records a chord for quick capture in the settings window and checks that the system holds it in place of the default, before and after a restart. Quit tests send ⌘Q or the Apple event the Dock sends, and check that an edit and a jot reach disk, that a quit which cannot save leaves the app open and shows the window, that a held quit ends a waiting restart, and that the backstop ends a quit a frozen window never answers. A second launch test starts the app again with a note's filename and checks that the note opens in the running window, which stays the only process. Another hides the window and checks that a second launch with no file shows it. A third names a file whose name is not Unicode and checks that the second launch refuses it itself. Run it from a desktop session with the normal development prerequisites installed. Its build output and diagnostics live under `target/smoke/`. The required macOS Rust CI job runs the same command and retains failure artifacts for seven days.

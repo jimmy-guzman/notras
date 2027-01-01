@@ -34,6 +34,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { FileError } from "@/core/errors";
+import { ExpectedError } from "@/core/expected-error";
 import { parseNote } from "@/core/frontmatter";
 import {
   bareDestination,
@@ -82,7 +83,7 @@ import {
 } from "@/lib/tabs/store";
 import type { Tab } from "@/lib/tabs/tab";
 import { fileKind, tabButtonId, tabPanelId } from "@/lib/tabs/tab";
-import { reasonOf } from "@/lib/ui/failure";
+import { reasonOf, reportFailure } from "@/lib/ui/failure";
 import { isFindBarShown, noteFind, useNoteFind } from "@/lib/ui/find";
 import { noteBrowserHasFocus, useNoteBrowser } from "@/lib/ui/note-browser";
 import {
@@ -352,9 +353,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
           try {
             await clearConflictStash(openKind, path);
           } catch (error) {
-            await logBestEffort(
-              `could not remove the stored review: ${String(error)}`
-            );
+            await logBestEffort("could not remove the stored review", error);
             throw error;
           }
         },
@@ -518,11 +517,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
         });
       }
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not save this note",
-        type: "error",
-      });
+      reportFailure("could not save this note", error);
     }
   };
 
@@ -650,11 +645,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       openNote(target.path, true);
     } catch (error) {
       if (isCurrent()) {
-        toast.add({
-          description: reasonOf(error),
-          title: "could not open note",
-          type: "error",
-        });
+        reportFailure("could not open note", error);
       }
     }
   };
@@ -704,7 +695,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
 
         if (error !== null) {
           return {
-            failure: error.message,
+            failure: reasonOf(error) ?? "",
             image: image && resolveWikilink(link) === undefined,
           };
         }
@@ -777,11 +768,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
       }
     } catch (error) {
       if (isCurrent()) {
-        toast.add({
-          description: reasonOf(error),
-          title: failed,
-          type: "error",
-        });
+        reportFailure(failed, error);
       }
     }
   };
@@ -836,11 +823,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
     try {
       await openLinkedFile(live.current.path, href);
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not open file",
-        type: "error",
-      });
+      reportFailure("could not open file", error);
     }
   };
 
@@ -854,11 +837,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
     try {
       await openExternalFile(live.current.path, href);
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not open file",
-        type: "error",
-      });
+      reportFailure("could not open file", error);
     }
   };
 
@@ -1030,7 +1009,7 @@ function SessionBuffer({ active, file, stash, tab }: SessionBufferProps) {
         : editorRef.current;
 
       if (surface === null) {
-        throw new Error("Leave Markdown source first");
+        throw new ExpectedError("Leave Markdown source first");
       }
 
       return await exportRevealed(

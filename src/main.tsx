@@ -1,3 +1,6 @@
+// First, so an error while a later import loads is logged: `./app` awaits the
+// window's code as it loads, and a failure there stops this file's body.
+import "@/lib/uncaught-errors";
 import "./styles.css";
 import { CSPProvider } from "@base-ui/react/csp-provider";
 import loadMarkdownReader from "@notras/markdown";

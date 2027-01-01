@@ -650,6 +650,15 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 struct StartupFailed;
 
 fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    // A logged stack holds positions in one build's code, so the log has to
+    // say which build wrote it.
+    log::info!(
+        "notras {} on {} {}",
+        app.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+
     let Err(error) = init(app) else {
         return Ok(());
     };
@@ -683,8 +692,23 @@ fn setup(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A panic quits a release build at once, so the log takes its thread, place
+/// and message first. The hook that was there still writes to the terminal.
+fn log_panics() {
+    let previous = std::panic::take_hook();
+
+    std::panic::set_hook(Box::new(move |panic| {
+        let thread = std::thread::current();
+
+        log::error!("thread '{}' {panic}", thread.name().unwrap_or("<unnamed>"));
+        previous(panic);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    log_panics();
+
     #[cfg(target_os = "linux")]
     if let Some(mut restart) = appimage_restart() {
         let error = std::os::unix::process::CommandExt::exec(&mut restart);
@@ -733,6 +757,10 @@ pub fn run() {
     builder = builder
         .plugin(
             tauri_plugin_log::Builder::new()
+                // The plugin's own limit is 40 KB, and it deletes a full log. A
+                // burst of missing images reaches that and takes a crash with it.
+                .max_file_size(1_000_000)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(1))
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::LogDir {
                         file_name: Some("notras".into()),
@@ -1149,6 +1177,48 @@ mod tests {
         assert_eq!(
             background_for(Theme::TokyoNight, tauri::Theme::Light),
             TOKYO_NIGHT_LIGHT
+        );
+    }
+
+    static LOGGED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    struct KeepsLines;
+
+    impl log::Log for KeepsLines {
+        fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+            true
+        }
+
+        fn log(&self, record: &log::Record<'_>) {
+            LOGGED.lock().unwrap().push(record.args().to_string());
+        }
+
+        fn flush(&self) {}
+    }
+
+    #[test]
+    fn should_log_a_panic_with_its_thread_place_and_message() {
+        log::set_logger(&KeepsLines).unwrap();
+        log::set_max_level(log::LevelFilter::Error);
+        log_panics();
+
+        let panicked = std::thread::Builder::new()
+            .name("indexer".into())
+            .spawn(|| panic!("the index lost a row"))
+            .unwrap()
+            .join();
+
+        assert!(panicked.is_err());
+
+        let logged = LOGGED.lock().unwrap();
+
+        assert!(
+            logged.iter().any(|line| {
+                line.starts_with("thread 'indexer' panicked at ")
+                    && line.contains("lib.rs:")
+                    && line.ends_with("the index lost a row")
+            }),
+            "{logged:?}"
         );
     }
 }

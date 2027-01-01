@@ -1,4 +1,4 @@
-import { hasMessage } from "@/core/errors";
+import { nativeCommand } from "@/data/native-command";
 import { commands } from "@/server/adapters/bindings";
 import type { ClipboardSource_Serialize as ClipboardSource } from "@/server/adapters/bindings";
 
@@ -14,13 +14,7 @@ export type ReadClipboardText = () => Promise<string | null>;
 export async function readClipboardSource(
   text: string
 ): Promise<ClipboardSource | null> {
-  try {
-    return await commands.readClipboardSource(text);
-  } catch (error) {
-    if (hasMessage(error)) {
-      throw new Error(error.message, { cause: error });
-    }
-
-    throw error;
-  }
+  return await nativeCommand(
+    async () => await commands.readClipboardSource(text)
+  );
 }

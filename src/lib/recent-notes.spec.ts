@@ -83,14 +83,10 @@ describe("recent notes", () => {
       expect([...readVisits("/notes").keys()]).toStrictEqual([]);
 
       await waitFor(() => {
-        expect(logged).toMatchObject([
-          {
-            args: {
-              message: "could not read recent notes: Storage access is denied",
-            },
-            command: "plugin:log|log",
-          },
-        ]);
+        expect(logged).toMatchObject([{ command: "plugin:log|log" }]);
+        expect(JSON.stringify(logged)).toContain(
+          "could not read recent notes: SecurityError: Storage access is denied"
+        );
       });
     }
   );

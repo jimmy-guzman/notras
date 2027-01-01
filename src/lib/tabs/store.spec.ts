@@ -124,12 +124,10 @@ describe("store", () => {
       expect(restoreTabs()).toBeFalsy();
 
       await waitFor(() => {
-        expect(logged).toMatchObject([
-          {
-            args: { message: "could not read tabs: Storage access is denied" },
-            command: "plugin:log|log",
-          },
-        ]);
+        expect(logged).toMatchObject([{ command: "plugin:log|log" }]);
+        expect(JSON.stringify(logged)).toContain(
+          "could not read tabs: SecurityError: Storage access is denied"
+        );
       });
     });
 
@@ -869,7 +867,7 @@ describe(changeNoteMetadata, () => {
       "added",
     ]);
 
-    held.reject(new Error("disk full"));
+    held.reject(Object.assign(new Error("disk full"), { kind: "failed" }));
 
     await expect(changing).rejects.toThrow("disk full");
     expect(parseNote(note.store.state.content).frontmatter.tags).toStrictEqual([

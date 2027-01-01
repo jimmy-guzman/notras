@@ -1,8 +1,13 @@
-import type { render } from "pele";
+import type { PeleError, render } from "pele";
 
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected } from "@/lib/ui/failure";
 
-type Engine = { reason: string } | { render: typeof render };
+interface Pele {
+  PeleError: typeof PeleError;
+  render: typeof render;
+}
+
+type Engine = Pele | { reason: string };
 
 let engine: Engine | undefined;
 
@@ -11,11 +16,10 @@ let engine: Engine | undefined;
 export const mermaidSettled = (async () => {
   try {
     const pele = await import("pele");
-    engine = { render: pele.render };
+    engine = { PeleError: pele.PeleError, render: pele.render };
   } catch (error) {
-    engine = {
-      reason: reasonOf(error) ?? "The diagram renderer did not load",
-    };
+    logIfUnexpected("could not load the diagram renderer", error);
+    engine = { reason: "The diagram renderer did not load" };
   }
 })();
 
@@ -24,12 +28,12 @@ function firstLine(reason: string) {
   return reason.replace(/\n[\s\S]*$/u, "").replace(/:$/u, "");
 }
 
-function draw(engineRender: typeof render, code: string) {
+function draw(pele: Pele, code: string) {
   const root = getComputedStyle(document.documentElement);
 
   try {
     return {
-      svg: engineRender(code, {
+      svg: pele.render(code, {
         fontFamily: root.getPropertyValue("--font-sans").trim(),
         fontFamilyMono: root.getPropertyValue("--font-mono").trim(),
         images: false,
@@ -38,9 +42,15 @@ function draw(engineRender: typeof render, code: string) {
       }).svg,
     };
   } catch (error) {
-    return {
-      reason: firstLine(reasonOf(error) ?? "The diagram could not be drawn"),
-    };
+    // The renderer throws its own error for a diagram it cannot read, and its
+    // message is written for whoever wrote the diagram.
+    if (error instanceof pele.PeleError) {
+      return { reason: firstLine(error.message) };
+    }
+
+    logIfUnexpected("could not draw a diagram", error);
+
+    return { reason: "The diagram could not be drawn" };
   }
 }
 
@@ -81,7 +91,7 @@ export function drawMermaid(code: string): HTMLElement | undefined {
     return reasonLine(engine.reason);
   }
 
-  const drawn = draw(engine.render, code);
+  const drawn = draw(engine, code);
 
   if (drawn.reason !== undefined) {
     return reasonLine(drawn.reason);

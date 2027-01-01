@@ -20,7 +20,6 @@ import { NoteLabel } from "@/components/notes/note-label";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -39,7 +38,7 @@ import {
 } from "@/lib/tabs/store";
 import type { Tab } from "@/lib/tabs/tab";
 import { BAR_GLYPH } from "@/lib/ui/bar";
-import { reasonOf } from "@/lib/ui/failure";
+import { reasonOf, reportFailure } from "@/lib/ui/failure";
 import { isImeKey } from "@/lib/ui/ime-keys";
 import {
   closeNotePanel,
@@ -227,11 +226,7 @@ function Tags({ id, path }: { id: string; path: string }) {
         tags: [...new Set(current.tags).symmetricDifference(new Set([tag]))],
       }));
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update tags",
-        type: "error",
-      });
+      reportFailure("could not update tags", error);
     }
   };
 

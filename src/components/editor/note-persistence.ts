@@ -3,13 +3,14 @@ import { createStore } from "@tanstack/react-store";
 import pLimit from "p-limit";
 
 import { FileError } from "@/core/errors";
+import { ExpectedError } from "@/core/expected-error";
 import { composeNote, parseNote, updateFrontmatter } from "@/core/frontmatter";
 import type { FrontmatterEdit } from "@/core/frontmatter";
 import { mergeDocuments } from "@/core/merge";
 import { resolveTitle } from "@/core/notes";
 import { FILE_SETTLE_MS } from "@/core/settle";
 import type { ConflictStash } from "@/data/conflict-stash";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf } from "@/lib/ui/failure";
 import type { SaveName } from "@/server/adapters/bindings";
 
 import { createNoteDocument } from "./note-document";
@@ -92,7 +93,7 @@ type DocumentListener = (
 ) => void;
 
 function refused() {
-  return new Error("This note needs review before it can move");
+  return new ExpectedError("This note needs review before it can move");
 }
 
 /** A session's document and ordered writes; save receipts never edit its history. */
@@ -260,6 +261,7 @@ export function createNotePersistence(
 
       return true;
     } catch (error) {
+      logIfUnexpected("could not keep a copy of the edits", error);
       state.setState((previous) => ({
         ...previous,
         reason: reasonOf(error),
@@ -374,6 +376,7 @@ export function createNotePersistence(
       }));
       await clearStash();
     } catch (error) {
+      logIfUnexpected("could not save the note", error);
       state.setState((previous) => ({
         ...previous,
         reason: reasonOf(error),
@@ -441,7 +444,7 @@ export function createNotePersistence(
     const run = async () => {
       try {
         if (state.state.missing) {
-          throw new Error("No such file");
+          throw new ExpectedError("No such file");
         }
 
         if (inConflict()) {
@@ -645,6 +648,8 @@ export function createNotePersistence(
     try {
       return { file: await ports.read(path), kind: "file" } as const;
     } catch (error) {
+      logIfUnexpected("could not read the note", error);
+
       return error instanceof FileError && error.kind === "not-found"
         ? ({ kind: "missing" } as const)
         : ({ kind: "failed", reason: reasonOf(error) } as const);
@@ -717,7 +722,7 @@ export function createNotePersistence(
     const { theirs } = state.state;
 
     if (!inConflict() || theirs === undefined) {
-      throw new Error("Nothing to review");
+      throw new ExpectedError("Nothing to review");
     }
 
     replaceDocument(content, false);
@@ -747,7 +752,9 @@ export function createNotePersistence(
     );
 
     if (!(await flush())) {
-      throw new Error(state.state.reason ?? "The note could not be saved");
+      throw new ExpectedError(
+        state.state.reason ?? "The note could not be saved"
+      );
     }
   };
 

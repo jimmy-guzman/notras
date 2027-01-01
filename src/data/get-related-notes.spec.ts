@@ -103,11 +103,21 @@ describe("related notes", () => {
   });
 
   it.each([
-    ["has no lines", [], [noteAt("a.md", 0), noteAt("m.md", 0)]],
-    ["names an unknown note", [lineAt(1)], [noteAt("m.md", 0)]],
+    [
+      "has no lines",
+      [],
+      [noteAt("a.md", 0), noteAt("m.md", 0)],
+      "A connection has no source line",
+    ],
+    [
+      "names an unknown note",
+      [lineAt(1)],
+      [noteAt("m.md", 0)],
+      "A connection names a note the graph does not hold",
+    ],
   ])(
-    "should log a connection that %s and fail with a generic message",
-    async (_, lines, notes) => {
+    "should fail on a connection that %s, as a bug for the code that catches it",
+    async (_, lines, notes, bug) => {
       const called: string[] = [];
       mockIPC((command) => {
         called.push(command);
@@ -119,10 +129,8 @@ describe("related notes", () => {
         };
       });
 
-      await expect(getRelatedNotes("m.md")).rejects.toThrow(
-        "An unexpected error"
-      );
-      expect(called).toStrictEqual(["read_connections", "plugin:log|log"]);
+      await expect(getRelatedNotes("m.md")).rejects.toThrow(bug);
+      expect(called).toStrictEqual(["read_connections"]);
     }
   );
 

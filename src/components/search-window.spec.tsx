@@ -589,7 +589,9 @@ describe("floating note search", () => {
           registrations += 1;
 
           if (registrations === 1) {
-            throw new Error("The note listener is unavailable");
+            throw Object.assign(new Error("The note listener is unavailable"), {
+              kind: "failed",
+            });
           }
         }
 

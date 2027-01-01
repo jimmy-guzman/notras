@@ -21,7 +21,7 @@ UI code may access Tauri for events, dialogs, and window control. Note file IO a
 
 Rust owns validation of persisted inputs, metadata, filters, and relationship resolution. The native command registry is the source of both the invoke handler and the generated TypeScript client. Their signatures cannot be maintained independently.
 
-Expected native failures must retain their reason across IPC; the UI owns the action named in the error. Unexpected defects must be logged and presented with a generic message. A logging failure cannot prevent the caller from receiving that failure.
+Expected native failures must retain their reason across IPC; the UI owns the action named in the error. A failure is expected when the code that throws it marks it, when Rust rejects with it, or when the browser refuses an operation. Any other error is a defect: the code that catches it must log it and present generic text. A logging failure cannot prevent the caller from receiving that failure. An error that nothing catches is logged from the window's `error` and `unhandledrejection` events, by a module that loads before the window's own code, and the window shows a toast for it. Each window renders inside an error boundary that shows a screen in its place.
 
 React Compiler owns memoization. Compiler diagnostics cannot be suppressed to hide compilation bailouts.
 

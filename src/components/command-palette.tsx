@@ -1,5 +1,6 @@
 import { detectPlatform } from "@tanstack/react-hotkeys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { appLogDir, join } from "@tauri-apps/api/path";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { cn } from "cn";
 import {
@@ -23,6 +24,7 @@ import {
   PinIcon,
   PlusIcon,
   RefreshCwIcon,
+  ScrollTextIcon,
   SearchIcon,
   SettingsIcon,
   SunIcon,
@@ -46,6 +48,7 @@ import {
 import type { DialogHandle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/components/ui/toast";
+import { ExpectedError } from "@/core/expected-error";
 import { noteFolder } from "@/core/notes";
 import type { NoteMeta } from "@/core/notes";
 import { setAppearance } from "@/data/appearance";
@@ -74,7 +77,7 @@ import {
   useTabState,
 } from "@/lib/tabs/store";
 import { tabFullPath } from "@/lib/tabs/tab";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import { openNoteFind, openSearchResult } from "@/lib/ui/find";
 import {
   showNoteBrowserMode,
@@ -221,11 +224,7 @@ export function CommandPalette({
     mutationFn: setTheme,
     mutationKey: themeQuery.queryKey,
     onError: (error) => {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not change theme",
-        type: "error",
-      });
+      reportFailure("could not change theme", error);
     },
     onSettled: async () => {
       if (queryClient.isMutating({ mutationKey: themeQuery.queryKey }) > 1) {
@@ -370,7 +369,7 @@ export function CommandPalette({
     try {
       await action();
     } catch (error) {
-      toast.add({ description: reasonOf(error), title: what, type: "error" });
+      reportFailure(what, error);
     }
   };
 
@@ -399,7 +398,7 @@ export function CommandPalette({
       const session = getTabHandles(activeId);
 
       if (session?.changePath === undefined) {
-        throw new Error("The note is still opening");
+        throw new ExpectedError("The note is still opening");
       }
 
       await session.changePath({ folder, kind: "move" });
@@ -419,7 +418,7 @@ export function CommandPalette({
       const session = getTabHandles(activeId);
 
       if (session?.changePath === undefined) {
-        throw new Error("The note is still opening");
+        throw new ExpectedError("The note is still opening");
       }
 
       await session.changePath({ kind: "retitle", title: query.trim() });
@@ -790,6 +789,19 @@ export function CommandPalette({
       },
       text: "check for updates…",
       value: "check-for-updates",
+    },
+    {
+      Icon: ScrollTextIcon,
+      label: "reveal log file",
+      needs: "none",
+      onSelect: () => {
+        void runAction("could not reveal the log file", async () => {
+          // Rust names the file where it sets up the log.
+          await revealItemInDir(await join(await appLogDir(), "notras.log"));
+        });
+      },
+      text: "reveal log file",
+      value: "reveal-log-file",
     },
     ...NOTE_BROWSER_BUTTONS.map(
       ({ Icon, label, mode: browserMode }): PaletteAction => ({
