@@ -201,6 +201,11 @@ jobs:
           lipo "$cli" -verify_arch arm64
           lipo "$cli" -verify_arch x86_64
           [ "$("$cli" --version)" = "notras ${TAG#v}" ]
+          # The bundler skips the glass icon without failing when actool is missing or too old.
+          contents="$mount/notras.app/Contents"
+          plutil -extract CFBundleIconName raw "$contents/Info.plist"
+          assetutil --info "$contents/Resources/Assets.car" | grep -c IconImageStack
+          test -f "$contents/Resources/$(plutil -extract CFBundleIconFile raw "$contents/Info.plist")"
 
       - name: 🔍 Verify Linux Bundle Commands
         if: runner.os == 'Linux'

@@ -1,0 +1,7 @@
+<svg height="1024" viewBox="-16.5 -16.5 169 169" width="1024" xmlns="http://www.w3.org/2000/svg">
+  <title>notras</title>
+  <defs>
+    <linearGradient id="sunset" gradientUnits="userSpaceOnUse" x1="0" y1="-16.5" x2="0" y2="152.5"><stop stop-color="#e99ac2" /><stop offset=".5" stop-color="#b5a0d4" /><stop offset="1" stop-color="#83bac7" /></linearGradient>
+  </defs>
+  <rect x="-16.5" y="-16.5" width="169" height="169" fill="url(#sunset)" />
+</svg>

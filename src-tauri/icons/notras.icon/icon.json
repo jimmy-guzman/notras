@@ -1,0 +1,38 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": true,
+          "image-name-specializations": [
+            { "value": "face.svg" },
+            { "appearance": "dark", "value": "face-dark.svg" },
+            { "appearance": "tinted", "value": "face-dark.svg" }
+          ],
+          "name": "face"
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.5 },
+      "specular": true,
+      "translucency": { "enabled": false, "value": 0.5 }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "hidden-specializations": [
+            { "value": false },
+            { "appearance": "dark", "value": true },
+            { "appearance": "tinted", "value": true }
+          ],
+          "image-name": "tile.svg",
+          "name": "tile"
+        }
+      ],
+      "shadow": { "kind": "none", "opacity": 0 },
+      "specular": false,
+      "translucency": { "enabled": false, "value": 0.5 }
+    }
+  ],
+  "supported-platforms": { "squares": "shared" }
+}

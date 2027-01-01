@@ -41,10 +41,9 @@ describe(Mark, () => {
     expect(container.querySelectorAll("path")).toHaveLength(1);
     expect(container.querySelector("path[stroke]")).toHaveAttribute(
       "d",
-      attribute(
-        /display="var\(--lines3\)" d="(?<value>[^"]+)"/u,
-        "the three lines"
-      )
+      attribute(/<path d="(?<value>M18 [^"]+)"/u, "the two lines")
+        .replace("var(--l1)", tier("l1"))
+        .replace("var(--l2)", tier("l2"))
     );
     expect(
       [...container.querySelectorAll("circle")].map((eye) =>
@@ -78,7 +77,7 @@ describe(Mark, () => {
 
     const [eyes, lines] = container.querySelectorAll("path[stroke]");
 
-    expect(eyes).toHaveAttribute("d", "M36 38H48M88 38H100");
+    expect(eyes).toHaveAttribute("d", "M36 40H48M88 40H100");
     expect(eyes).toHaveAttribute("stroke-width", tier("stroke"));
     expect(lines).toHaveAttribute("stroke-width", tier("stroke"));
   });
@@ -92,7 +91,7 @@ describe(Mark, () => {
 
     expect(eyes).toHaveAttribute(
       "d",
-      "M35 25L49 39M49 25L35 39M87 25L101 39M101 25L87 39"
+      "M33.5 25.5L50.5 42.5M50.5 25.5L33.5 42.5M85.5 25.5L102.5 42.5M102.5 25.5L85.5 42.5"
     );
     expect(lines).toHaveAttribute("stroke-width", tier("stroke"));
   });

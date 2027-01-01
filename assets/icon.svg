@@ -9,7 +9,6 @@
     <circle cx="94" cy="var(--eye-y)" r="var(--eye)" />
   </g>
   <g fill="none" stroke="var(--background)" stroke-width="var(--stroke)" stroke-linecap="round">
-    <path display="var(--lines3)" d="M18 68H118M18 92H98M18 116H70" />
-    <path display="var(--lines2)" d="M18 var(--l1)H118M18 var(--l2)H78" />
+    <path d="M18 var(--l1)H118M18 var(--l2)H78" />
   </g>
 </svg>
