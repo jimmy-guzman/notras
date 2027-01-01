@@ -34,11 +34,17 @@ function mockLayoutIpc(
   invoke: Parameters<typeof mockTauriIpc>[0],
   options?: Parameters<typeof mockTauriIpc>[1]
 ) {
-  mockTauriIpc(
-    (command, args) =>
-      command === "take_pending_jots" ? [] : invoke(command, args),
-    options
-  );
+  mockTauriIpc((command, args) => {
+    if (command === "take_pending_jots") {
+      return [];
+    }
+
+    if (command === "take_watch_failure") {
+      return null;
+    }
+
+    return invoke(command, args);
+  }, options);
 }
 
 const fileAt = (path: string) =>

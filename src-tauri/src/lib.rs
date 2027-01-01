@@ -558,12 +558,10 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // notes dir at runtime rather than blanketing $HOME in the config.
     allow_assets(app.handle(), &notes_dir);
 
-    let status_app = app.handle().clone();
+    let library_app = app.handle().clone();
     app.manage(AppState {
-        library: LibraryOwner::new(library, move |status| {
-            if let Err(error) = status.emit(&status_app) {
-                log::error!("could not emit index-status: {error}");
-            }
+        library: LibraryOwner::new(library, move |event| {
+            notes::announce(&library_app, event);
         }),
         watcher: Mutex::new(None),
         quit: QuitHandshake::default(),
@@ -590,14 +588,20 @@ fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     termination::intercept(app.handle());
 
+    app.manage(watcher::WatchFailure::default());
     let state = app.state::<AppState>();
-    *state.watcher() = match watcher::start(app.handle().clone(), notes_dir, 0) {
-        Ok(watcher) => Some(watcher),
+    // Locked before it starts, so the recovery of a failure this early waits for
+    // the watcher it replaces.
+    let mut watcher = state.watcher();
+    *watcher = match watcher::start(app.handle().clone(), notes_dir, 0) {
+        Ok(fresh) => Some(fresh),
         Err(error) => {
             log::error!("could not watch the notes dir: {error}");
+            watcher::report_failure(app.handle(), error);
             None
         }
     };
+    drop(watcher);
 
     app.manage(windows::PendingJots::default());
     app.manage(windows::PendingSearchResults::default());

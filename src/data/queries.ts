@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { NoteFilters } from "@/core/notes";
 import type { NoteSearch } from "@/core/search";
+import { FILE_SETTLE_MS } from "@/core/settle";
 import { commands } from "@/server/adapters/bindings";
 import type { CodeFile, CsvFile, OpenKind } from "@/server/adapters/bindings";
 
@@ -179,6 +180,9 @@ export const csvQuery = (id: string, path: string) => {
       return known;
     },
     queryKey,
+    // A save can leave the file missing or half written for a moment.
+    retry: 1,
+    retryDelay: FILE_SETTLE_MS,
     staleTime: "static",
   });
 };
@@ -203,6 +207,8 @@ export const codeQuery = (id: string, path: string) => {
       return known;
     },
     queryKey,
+    retry: 1,
+    retryDelay: FILE_SETTLE_MS,
     staleTime: "static",
   });
 };

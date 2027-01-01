@@ -18,7 +18,7 @@ mod scan;
 #[cfg(feature = "bindings")]
 mod timestamp;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -42,7 +42,7 @@ pub use queries::{
 };
 pub use relationships::{Connection, ConnectionKind, ConnectionLine, MissingNote, NoteGraph};
 pub use relative_path::host_path;
-pub use scan::Scan;
+pub use scan::{Scan, ScanFailure};
 #[cfg(feature = "bindings")]
 pub use timestamp::UnixMillis;
 
@@ -61,6 +61,9 @@ pub struct Library {
     index_dir: PathBuf,
     conn: rusqlite::Connection,
     index_dirty: Cell<bool>,
+    /// Notes whose last change the index refused. A saved file can share its row's
+    /// mtime, so a scan would skip it until the row is expired.
+    refused: RefCell<Vec<String>>,
 }
 
 impl Library {
@@ -82,6 +85,7 @@ impl Library {
             index_dir,
             conn,
             index_dirty: Cell::new(false),
+            refused: RefCell::new(Vec::new()),
         })
     }
 
@@ -110,7 +114,7 @@ impl Library {
         self.index_dir.join(index::database(index::SCHEMA_VERSION))
     }
 
-    /// Whether indexed reads require a successful forced scan.
+    /// Whether indexed reads require a successful full scan.
     pub fn index_needs_rebuild(&self) -> bool {
         self.index_dirty.get()
     }
@@ -118,13 +122,27 @@ impl Library {
     /// Begin a refresh without dropping usable rows. The host must defer indexed
     /// reads until completion and serialize steps with other operations.
     pub fn begin_scan(&self, force: bool) -> Scan {
-        self.index_dirty.set(false);
+        self.expire_refused();
         Scan::new(&self.notes_dir, force)
     }
 
     /// Begin a debounced observation batch, expanding folder changes to a full scan.
     pub fn begin_observations(&self, paths: Vec<PathBuf>) -> Scan {
         Scan::observed(&self.notes_dir, paths)
+    }
+
+    /// Begin a full scan for an observation batch that arrived while the index
+    /// was incomplete.
+    pub fn begin_full_observations(&self, paths: Vec<PathBuf>) -> Scan {
+        self.expire_refused();
+        Scan::observed(&self.notes_dir, paths).widened()
+    }
+
+    /// Leave the index incomplete for as long as it still refuses a note.
+    fn expire_refused(&self) {
+        let mut refused = self.refused.borrow_mut();
+        refused.retain(|path| index::expire(&self.conn, path).is_err());
+        self.index_dirty.set(!refused.is_empty());
     }
 
     /// Process one traversal entry, note update or cleanup candidate. Returns
@@ -140,14 +158,20 @@ impl Library {
     }
 
     /// Finish a scan, preserving failures from mutations that ran between steps.
-    pub fn finish_scan(&self, scan: Scan) -> Result<Vec<String>, CommandError> {
+    pub fn finish_scan(&self, scan: Scan) -> Result<Vec<String>, ScanFailure> {
         let report = scan.finish();
         if let Some(error) = report.failures.into_iter().next() {
             self.index_dirty.set(true);
-            return Err(error.into());
+            return Err(ScanFailure {
+                error: error.into(),
+                changed: report.changed,
+            });
         }
         if self.index_dirty.get() {
-            return Err(std::io::Error::other("The index is still incomplete").into());
+            return Err(ScanFailure {
+                error: std::io::Error::other("The index is still incomplete").into(),
+                changed: report.changed,
+            });
         }
         Ok(report.changed)
     }

@@ -629,6 +629,7 @@ fn reconcile(core: &Library, paths: &[&str]) -> Vec<MutationWarning> {
     for path in paths {
         if let Err(error) = index::reindex_file(&core.conn, &core.root, path) {
             core.index_dirty.set(true);
+            core.refused.borrow_mut().push((*path).to_owned());
             log::error!("committed {path}, but indexing failed: {error}");
             warnings.push(MutationWarning::Index {
                 path: (*path).to_owned(),
@@ -2301,7 +2302,33 @@ mod tests {
         assert_eq!(core.read_note("a.md".into()).unwrap().content, "# saved");
         assert!(core.read_view().is_err());
         core.conn.execute_batch("PRAGMA query_only = OFF").unwrap();
-        let mut scan = core.begin_scan(true);
+        let path = directory.path().join("a.md");
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        core.conn
+            .execute(
+                "UPDATE note SET updated_at = ?1",
+                [crate::note_file::timestamp_millis(Ok(written)).unwrap()],
+            )
+            .unwrap();
+        let rewrite = |content: &[u8]| {
+            fs::write(&path, content).unwrap();
+            let file = fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(written).unwrap();
+        };
+
+        core.conn.execute_batch("PRAGMA query_only = ON").unwrap();
+        let mut refused = core.begin_full_observations(vec![]);
+        while !core.advance_scan(&mut refused).unwrap() {}
+        assert!(core.finish_scan(refused).is_err());
+        core.conn.execute_batch("PRAGMA query_only = OFF").unwrap();
+
+        rewrite(&[0xff]);
+        let mut unreadable = core.begin_scan(false);
+        while !core.advance_scan(&mut unreadable).unwrap() {}
+        assert!(core.finish_scan(unreadable).is_err());
+
+        rewrite(b"# saved");
+        let mut scan = core.begin_scan(false);
         while !core.advance_scan(&mut scan).unwrap() {}
         core.finish_scan(scan).unwrap();
         assert_eq!(

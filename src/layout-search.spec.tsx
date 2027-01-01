@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
+import { FileError } from "@/core/errors";
 import { createQueryClient } from "@/lib/query-client";
 import { closeTab, getTabState } from "@/lib/tabs/store";
 import { noteFind } from "@/lib/ui/find";
@@ -61,7 +62,8 @@ function mount(
           return [];
         }
 
-        case "read_conflict": {
+        case "read_conflict":
+        case "take_watch_failure": {
           return null;
         }
 
@@ -114,6 +116,180 @@ function mount(
 
   return container;
 }
+
+describe("watch failures", () => {
+  const reason = "The system's file watch limit has been reached";
+
+  it("should say why the notes folder was not watched from launch", async () => {
+    const reasons = [reason];
+
+    mount((command) => {
+      if (command === "take_watch_failure") {
+        return reasons.shift() ?? null;
+      }
+
+      return command === "pending_search_results" ? [] : unhandled;
+    });
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(
+      screen.getByText("could not watch the notes folder")
+    ).toBeInTheDocument();
+  });
+
+  it("should say why watching the notes folder stopped", async () => {
+    const reasons: string[] = [];
+    let takes = 0;
+
+    mount((command) => {
+      if (command === "take_watch_failure") {
+        takes += 1;
+
+        return reasons.shift() ?? null;
+      }
+
+      return command === "pending_search_results" ? [] : unhandled;
+    });
+
+    await waitFor(() => {
+      expect(takes).toBe(1);
+    });
+
+    expect(
+      screen.queryByText("could not watch the notes folder")
+    ).not.toBeInTheDocument();
+
+    reasons.push(reason);
+    await act(async () => {
+      await emit("watch-failed", null);
+    });
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+  });
+
+  it("should say why it could not check whether the notes folder is watched", async () => {
+    mount((command) => {
+      if (command === "take_watch_failure") {
+        throw new FileError({ kind: "failed", message: "Permission denied" });
+      }
+
+      return command === "pending_search_results" ? [] : unhandled;
+    });
+
+    expect(await screen.findByText("Permission denied")).toBeInTheDocument();
+    expect(
+      screen.getByText("could not check the notes folder watcher")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("could not watch the notes folder")
+    ).not.toBeInTheDocument();
+  });
+
+  it("should check again on request when it could not hear of watch failures", async () => {
+    let registrations = 0;
+
+    mount((command, args) => {
+      if (command === "plugin:event|listen") {
+        if (args && "event" in args && args.event === "watch-failed") {
+          registrations += 1;
+
+          if (registrations === 1) {
+            throw new Error("The watch listener is unavailable");
+          }
+        }
+
+        return null;
+      }
+
+      if (command === "take_watch_failure") {
+        return reason;
+      }
+
+      return command === "pending_search_results" ? [] : unhandled;
+    }, false);
+    await screen.findByText("could not check the notes folder watcher");
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "retry" }));
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(
+      screen.getByText("could not watch the notes folder")
+    ).toBeInTheDocument();
+    expect(registrations).toBe(2);
+  });
+
+  it("should offer no retry for a watch failure that follows a failed check", async () => {
+    let takes = 0;
+
+    mount((command) => {
+      if (command === "take_watch_failure") {
+        takes += 1;
+
+        if (takes === 1) {
+          throw new FileError({ kind: "failed", message: "Permission denied" });
+        }
+
+        return reason;
+      }
+
+      return command === "pending_search_results" ? [] : unhandled;
+    });
+    await screen.findByText("Permission denied");
+
+    await act(async () => {
+      await emit("watch-failed", null);
+    });
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", { name: "retry" })
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  it("should drop a watch failure once another folder is open", async () => {
+    const reasons = [reason];
+    let installed = "/old";
+
+    mount((command) => {
+      switch (command) {
+        case "get_notes_dir": {
+          return installed;
+        }
+
+        case "pending_search_results": {
+          return [];
+        }
+
+        case "set_notes_dir": {
+          installed = "/new";
+
+          return { directory: installed, files: [] };
+        }
+
+        case "take_watch_failure": {
+          return reasons.shift() ?? null;
+        }
+
+        default: {
+          return unhandled;
+        }
+      }
+    });
+    await screen.findByText(reason);
+
+    await act(async () => {
+      await emit("notes-dir-chosen", { path: "/new", request: "r1" });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    });
+  });
+});
 
 describe("global search delivery", () => {
   it.each(["startup", "event"])(

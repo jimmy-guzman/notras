@@ -147,6 +147,10 @@ describe("code session", () => {
         kind: "failed",
         message: "This file is too large to show here",
       })
+      .mockRejectedValueOnce({
+        kind: "failed",
+        message: "This file is too large to show here",
+      })
       .mockResolvedValue("const a = 1;\n");
 
     mount(read);
@@ -163,7 +167,7 @@ describe("code session", () => {
       .click(screen.getByRole("button", { name: "retry" }));
 
     expect(await shownText()).toBe("const a = 1;\n");
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
   });
 
   it("should close the tab when the file is gone", async () => {
@@ -177,6 +181,45 @@ describe("code session", () => {
       expect(getTabState().tabs.some((tab) => tab.id === id)).toBeFalsy();
     });
 
+    expect(
+      screen.queryByText("could not read this file")
+    ).not.toBeInTheDocument();
+  });
+
+  it("should keep the tab when a save moves the file away and back", async () => {
+    const { id } = mount(
+      vi
+        .fn<() => Promise<string>>()
+        .mockResolvedValueOnce("const a = 1;\n")
+        .mockRejectedValueOnce({ kind: "not-found", message: "No such file" })
+        .mockResolvedValue("const b = 2;\n")
+    );
+
+    expect(await shownText()).toBe("const a = 1;\n");
+
+    act(() => {
+      refreshTabs((tab) => tab.id === id);
+    });
+
+    await waitFor(() => {
+      expect(shownBlock()?.textContent).toBe("const b = 2;\n");
+    });
+
+    expect(getTabState().tabs.some((tab) => tab.id === id)).toBeTruthy();
+  });
+
+  it("should show a file whose first read found it half written", async () => {
+    mount(
+      vi
+        .fn<() => Promise<string>>()
+        .mockRejectedValueOnce({
+          kind: "failed",
+          message: "This file is not UTF-8 text",
+        })
+        .mockResolvedValue("const a = 1;\n")
+    );
+
+    expect(await shownText()).toBe("const a = 1;\n");
     expect(
       screen.queryByText("could not read this file")
     ).not.toBeInTheDocument();

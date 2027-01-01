@@ -84,6 +84,8 @@ export const commands = {
 	 * saved.
 	 */
 	setShortcuts: (shortcuts: Partial<{ [key in Shortcut]: Chord }>, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_shortcuts", { shortcuts }, options),
+	/** Take the reason once, even if the main webview was loading when watching failed. */
+	takeWatchFailure: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("take_watch_failure", undefined, options),
 	/** Bring up the main window and queue a saved jot for it to open. */
 	continueJot: (jot: JotContinued | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("continue_jot", { jot }, options),
 	dismissSearch: (options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_search", undefined, options),
@@ -123,6 +125,7 @@ export const events = {
 	notesDirSwitch: makeEvent<NotesDirSwitch_Serialize, NotesDirSwitch_Deserialize>("notes-dir-switch"),
 	searchResultQueued: makeEvent<SearchResultQueued, SearchResultQueued>("search-result-queued"),
 	settingChanged: makeEvent<SettingChanged, SettingChanged>("setting-changed"),
+	watchFailed: makeEvent<WatchFailed, WatchFailed>("watch-failed"),
 };
 
 /** Built-in Tauri events */
@@ -561,6 +564,9 @@ export type Theme = "default" | "ayu" | "catppuccin" | "dracula" | "everforest" 
 
 /**  Binding metadata for a Unix timestamp carried as numeric milliseconds. */
 export type UnixMillis = Date;
+
+/**  The notes folder is not fully watched, and `take_watch_failure` says why. */
+export type WatchFailed = null;
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

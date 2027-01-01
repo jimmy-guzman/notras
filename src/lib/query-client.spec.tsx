@@ -18,6 +18,30 @@ function List({ id, read }: { id: string; read: (id: string) => string }) {
 }
 
 describe(createQueryClient, () => {
+  it("should read while the machine is offline", async () => {
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      globalThis.dispatchEvent(new Event("online"));
+      client.clear();
+    });
+
+    const list = (id: string) => (
+      <QueryClientProvider client={client}>
+        <List id={id} read={(shown) => `list ${shown}`} />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(list("a"));
+
+    await screen.findByText("list a");
+
+    globalThis.dispatchEvent(new Event("offline"));
+    rerender(list("b"));
+
+    expect(await screen.findByText("list b")).toBeInTheDocument();
+  });
+
   it("should keep a refetch failure on screen while another shown read with its title still fails", async () => {
     const failing = new Set<string>();
 

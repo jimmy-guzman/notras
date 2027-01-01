@@ -78,5 +78,6 @@ commands.allow = [
   "show_settings",
   "stash_conflict",
   "take_pending_jots",
+  "take_watch_failure",
   "write_external",
 ]

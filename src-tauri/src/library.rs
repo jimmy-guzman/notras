@@ -4,14 +4,22 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, RwLock};
 
 use crate::bindings::IndexStatus;
-use notras_core::{CommandError, ImageList, Library, ReadView, Scan};
+use notras_core::{CommandError, ImageList, Library, ReadView, Scan, ScanFailure};
 
 type Completion = Arc<OnceLock<Result<(), CommandError>>>;
+
+/// When whoever runs a scan tells the window what it found.
+enum Announces {
+    Always,
+    OnSuccess,
+    Never,
+}
 
 struct ActiveScan {
     completion: Completion,
     view: Option<Arc<Mutex<ReadView>>>,
     changed: Vec<String>,
+    announces: Announces,
 }
 
 /// A replacement announced but not installed, holding what its watcher saw so far.
@@ -122,6 +130,12 @@ impl Drop for LibraryGuard<'_> {
     }
 }
 
+/// What the library does that no caller is there to tell the window about.
+pub enum LibraryEvent {
+    Status(IndexStatus),
+    Found(ScanChanges),
+}
+
 /// Serializes native operations, letting queued foreground work precede the
 /// next scan step. Indexed reads share recovery instead of rebuilding under a guard.
 pub struct LibraryOwner {
@@ -129,13 +143,13 @@ pub struct LibraryOwner {
     changed: Condvar,
     waiting: AtomicUsize,
     publication: RwLock<()>,
-    on_status: Box<dyn Fn(IndexStatus) + Send + Sync>,
+    on_event: Box<dyn Fn(LibraryEvent) + Send + Sync>,
     reported: Mutex<u64>,
     closing: AtomicBool,
 }
 
 impl LibraryOwner {
-    pub fn new(library: Library, on_status: impl Fn(IndexStatus) + Send + Sync + 'static) -> Self {
+    pub fn new(library: Library, on_event: impl Fn(LibraryEvent) + Send + Sync + 'static) -> Self {
         Self {
             state: Mutex::new(OwnedLibrary {
                 library,
@@ -149,7 +163,7 @@ impl LibraryOwner {
             changed: Condvar::new(),
             waiting: AtomicUsize::new(0),
             publication: RwLock::new(()),
-            on_status: Box::new(on_status),
+            on_event: Box::new(on_event),
             reported: Mutex::new(0),
             closing: AtomicBool::new(false),
         }
@@ -186,7 +200,7 @@ impl LibraryOwner {
             return;
         }
         *reported = change.revision;
-        (self.on_status)(change.status);
+        (self.on_event)(LibraryEvent::Status(change.status));
     }
 
     pub fn status(&self) -> IndexStatus {
@@ -295,7 +309,8 @@ impl LibraryOwner {
                 return Ok((generation, Arc::new(Mutex::new(state.library.read_view()?))));
             }
             drop(state);
-            self.run_scan(ScanKind::Recovery, Some(generation))?;
+            self.run_scan(ScanKind::Recovery, Some(generation))
+                .map_err(|failure| failure.error)?;
         }
     }
 
@@ -327,7 +342,7 @@ impl LibraryOwner {
         Ok(images)
     }
 
-    fn run_scan(&self, kind: ScanKind, expected: Option<u64>) -> Result<ScanChanges, CommandError> {
+    fn run_scan(&self, kind: ScanKind, expected: Option<u64>) -> Result<ScanChanges, ScanFailure> {
         let mut state = self.foreground();
         let generation = expected.unwrap_or(state.generation);
         while state.active.is_some() && generation == state.generation {
@@ -338,7 +353,10 @@ impl LibraryOwner {
         }
         if generation != state.generation {
             if matches!(kind, ScanKind::Refresh | ScanKind::Rebuild) {
-                return Err(std::io::Error::other("The selected library changed").into());
+                return Err(CommandError::from(std::io::Error::other(
+                    "The selected library changed",
+                ))
+                .into());
             }
             return Ok(ScanChanges {
                 generation,
@@ -346,7 +364,7 @@ impl LibraryOwner {
             });
         }
         if self.closing() {
-            return Err(Self::closing_error());
+            return Err(Self::closing_error().into());
         }
         if matches!(kind, ScanKind::Recovery)
             && state.initialized
@@ -363,13 +381,17 @@ impl LibraryOwner {
         } else {
             None
         };
+        let announces = match &kind {
+            ScanKind::Observed(_) => Announces::Always,
+            ScanKind::Refresh | ScanKind::Rebuild => Announces::OnSuccess,
+            ScanKind::Recovery => Announces::Never,
+        };
         let scan = match kind {
-            ScanKind::Observed(paths) if state.initialized => {
+            ScanKind::Observed(paths) if state.initialized && !dirty => {
                 state.library.begin_observations(paths)
             }
-            _ => state
-                .library
-                .begin_scan(dirty || matches!(kind, ScanKind::Rebuild)),
+            ScanKind::Observed(paths) => state.library.begin_full_observations(paths),
+            _ => state.library.begin_scan(matches!(kind, ScanKind::Rebuild)),
         };
         let completion = Arc::new(OnceLock::new());
         let waiting = view.is_none();
@@ -377,6 +399,7 @@ impl LibraryOwner {
             completion: completion.clone(),
             view,
             changed: Vec::new(),
+            announces,
         });
         let change = waiting.then(|| set_status(&mut state, IndexStatus::Scanning));
         drop(state);
@@ -389,13 +412,16 @@ impl LibraryOwner {
         generation: u64,
         completion: Completion,
         mut scan: Scan,
-    ) -> Result<ScanChanges, CommandError> {
+    ) -> Result<ScanChanges, ScanFailure> {
         // A panicking step poisons state; sleepers must wake to observe it.
         let _notify = NotifyOnDrop(&self.changed);
         loop {
             let mut state = self.background();
             if generation != state.generation {
-                return Err(std::io::Error::other("The selected library changed").into());
+                return Err(CommandError::from(std::io::Error::other(
+                    "The selected library changed",
+                ))
+                .into());
             }
             if self.closing() {
                 state.library.abandon_scan(scan);
@@ -413,25 +439,31 @@ impl LibraryOwner {
                 self.changed.notify_all();
                 drop(state);
                 self.report(change);
-                return Err(error);
+                return Err(error.into());
             }
-            let result = match state.library.advance_scan(&mut scan) {
+            let (mut paths, failure) = match state.library.advance_scan(&mut scan) {
                 Ok(false) => continue,
-                Ok(true) => state.library.finish_scan(scan),
-                Err(error) => Err(error),
+                Ok(true) => match state.library.finish_scan(scan) {
+                    Ok(changed) => (changed, None),
+                    Err(failure) => (failure.changed, Some(failure.error)),
+                },
+                Err(error) => (scan.into_changed(), Some(error)),
             };
-            if result.is_ok() {
+            if failure.is_none() {
                 state.initialized = true;
             }
             completion
-                .set(result.as_ref().map(|_| ()).map_err(Clone::clone))
+                .set(failure.clone().map_or(Ok(()), Err))
                 .expect("a scan completes once");
             let active = state.active.take().expect("a running scan has an owner");
+            paths.extend(active.changed);
+            paths.sort();
+            paths.dedup();
             let change = set_status(
                 &mut state,
-                match &result {
-                    Ok(_) => IndexStatus::Ready,
-                    Err(error) => IndexStatus::Failed {
+                match &failure {
+                    None => IndexStatus::Ready,
+                    Some(error) => IndexStatus::Failed {
                         reason: error.message.clone(),
                     },
                 },
@@ -439,21 +471,35 @@ impl LibraryOwner {
             self.changed.notify_all();
             drop(state);
             self.report(change);
-            return result.map(|mut paths| {
-                paths.extend(active.changed);
-                paths.sort();
-                paths.dedup();
-                ScanChanges { generation, paths }
-            });
+            let announced = match active.announces {
+                Announces::Always => true,
+                Announces::OnSuccess => failure.is_none(),
+                Announces::Never => false,
+            };
+            if !announced && !paths.is_empty() {
+                (self.on_event)(LibraryEvent::Found(ScanChanges {
+                    generation,
+                    paths: std::mem::take(&mut paths),
+                }));
+            }
+            return match failure {
+                None => Ok(ScanChanges { generation, paths }),
+                Some(error) => Err(ScanFailure {
+                    error,
+                    changed: paths,
+                }),
+            };
         }
     }
 
     pub fn scan(&self) -> Result<ScanChanges, CommandError> {
         self.run_scan(ScanKind::Refresh, None)
+            .map_err(|failure| failure.error)
     }
 
     pub fn rebuild(&self) -> Result<ScanChanges, CommandError> {
         self.run_scan(ScanKind::Rebuild, None)
+            .map_err(|failure| failure.error)
     }
 
     /// Reconcile paths a watcher saw, or hold them for a replacement still being prepared.
@@ -461,7 +507,7 @@ impl LibraryOwner {
         &self,
         generation: u64,
         paths: Vec<PathBuf>,
-    ) -> Result<ScanChanges, CommandError> {
+    ) -> Result<ScanChanges, ScanFailure> {
         {
             let mut state = self.foreground();
             if let Some(pending) = state
@@ -508,7 +554,10 @@ impl LibraryOwner {
                 break;
             }
         }
-        library.finish_scan(scan).map(|_| ())
+        library
+            .finish_scan(scan)
+            .map(|_| ())
+            .map_err(|failure| failure.error)
     }
 
     /// Install a fully scanned replacement.
@@ -652,6 +701,68 @@ mod tests {
     }
 
     #[test]
+    fn should_repeat_a_save_invalidation_when_the_scan_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("note.md"), "# Before").unwrap();
+        let owner = LibraryOwner::new(
+            Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
+            |_| {},
+        );
+        owner.scan().unwrap();
+        fs::write(directory.path().join("bad.md"), [0xff]).unwrap();
+        let completion = Arc::new(OnceLock::new());
+        let scan = {
+            let mut state = owner.foreground();
+            state.active = Some(ActiveScan {
+                completion: completion.clone(),
+                view: None,
+                changed: Vec::new(),
+                announces: Announces::Always,
+            });
+            state.library.begin_scan(false)
+        };
+        owner
+            .mutate(|library| {
+                let path = save_current(library, "note.md", "# After")?;
+                Ok(((), vec![path]))
+            })
+            .unwrap();
+
+        let Err(failure) = owner.run_steps(0, completion, scan) else {
+            panic!("a scan must not finish past an unreadable note");
+        };
+
+        assert_eq!(failure.changed, ["note.md"]);
+    }
+
+    #[test]
+    fn should_keep_the_paths_a_scan_found_before_the_index_refused_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = LibraryOwner::new(
+            Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
+            |_| {},
+        );
+        owner.scan().unwrap();
+        let root = owner.read().directory().as_std_path().to_owned();
+        rusqlite::Connection::open(owner.read().index_path())
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER refuse_note BEFORE INSERT ON note
+                 BEGIN SELECT RAISE(FAIL, 'unavailable'); END;",
+            )
+            .unwrap();
+        fs::write(root.join("data.csv"), "city").unwrap();
+        fs::write(root.join("note.md"), "# Note").unwrap();
+
+        let Err(failure) = owner.observe(0, vec![root.join("data.csv"), root.join("note.md")])
+        else {
+            panic!("an index that refuses a note must fail the scan");
+        };
+
+        assert_eq!(failure.changed, ["data.csv"]);
+    }
+
+    #[test]
     fn should_repeat_a_save_invalidation_when_the_scan_finishes() {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("note.md"), "# Before").unwrap();
@@ -667,6 +778,7 @@ mod tests {
                 completion: completion.clone(),
                 view: Some(Arc::new(Mutex::new(state.library.read_view().unwrap()))),
                 changed: Vec::new(),
+                announces: Announces::Always,
             });
             state.library.begin_scan(false)
         };
@@ -721,6 +833,7 @@ mod tests {
                 completion: completion.clone(),
                 view: Some(Arc::new(Mutex::new(state.library.read_view().unwrap()))),
                 changed: Vec::new(),
+                announces: Announces::Always,
             });
             state.library.begin_scan(false)
         };
@@ -823,6 +936,27 @@ mod tests {
     }
 
     #[test]
+    fn should_announce_a_change_that_a_failed_rebuild_indexed() {
+        let directory = tempfile::tempdir().unwrap();
+        let (sender, found) = std::sync::mpsc::channel();
+        let owner = LibraryOwner::new(
+            Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
+            move |event| {
+                if let LibraryEvent::Found(changes) = event {
+                    sender.send(changes.paths).unwrap();
+                }
+            },
+        );
+        owner.scan().unwrap();
+        fs::write(directory.path().join("bad.md"), [0xff]).unwrap();
+        fs::write(directory.path().join("note.md"), "# Note").unwrap();
+
+        assert!(owner.rebuild().is_err());
+
+        assert_eq!(found.try_iter().collect::<Vec<_>>(), [["note.md"]]);
+    }
+
+    #[test]
     fn should_cancel_scan_work_and_events_from_a_replaced_library() {
         let old = tempfile::tempdir().unwrap();
         fs::write(old.path().join("old.md"), "# Old").unwrap();
@@ -837,6 +971,7 @@ mod tests {
                 completion: completion.clone(),
                 view: None,
                 changed: Vec::new(),
+                announces: Announces::Always,
             });
             state.library.begin_scan(false)
         };
@@ -868,7 +1003,11 @@ mod tests {
 
     fn reporting_owner(library: Library) -> (LibraryOwner, std::sync::mpsc::Receiver<IndexStatus>) {
         let (sender, statuses) = std::sync::mpsc::channel();
-        let owner = LibraryOwner::new(library, move |status| sender.send(status).unwrap());
+        let owner = LibraryOwner::new(library, move |event| {
+            if let LibraryEvent::Status(status) = event {
+                sender.send(status).unwrap();
+            }
+        });
         (owner, statuses)
     }
 
@@ -1009,6 +1148,7 @@ mod tests {
                 completion: completion.clone(),
                 view: None,
                 changed: Vec::new(),
+                announces: Announces::Always,
             });
             state.library.begin_scan(false)
         };
@@ -1023,12 +1163,12 @@ mod tests {
         }
         drop(paused);
 
-        let Err(error) = scanning.join().unwrap() else {
+        let Err(failure) = scanning.join().unwrap() else {
             panic!("a scan must not finish after shutdown");
         };
         closing.join().unwrap();
 
-        assert_eq!(error.message, "The library is closing");
+        assert_eq!(failure.error.message, "The library is closing");
         assert!(completion.get().unwrap().is_err());
         assert!(owner.read().index_needs_rebuild());
         let Err(refused) = owner.query(|view| view.list_tags()) else {
@@ -1237,6 +1377,7 @@ mod tests {
                 completion: completion.clone(),
                 view: Some(Arc::new(Mutex::new(state.library.read_view().unwrap()))),
                 changed: Vec::new(),
+                announces: Announces::Always,
             });
             state.library.begin_observations(vec![state
                 .library

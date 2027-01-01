@@ -40,7 +40,8 @@ function closeUnlessShownFailing(client: QueryClient, what: string) {
 }
 
 /**
- * The watcher decides staleness; a failed read surfaces at once. The cache
+ * The watcher decides staleness; a failed read surfaces at once, unless its
+ * query gives the file time to settle. The cache
  * speaks only for a refetch of data already on screen, which would otherwise
  * keep rendering in silence; a first read has a surface of its own. Each
  * query's `meta.what` says whether it speaks, and in what words, and the toast
@@ -51,6 +52,8 @@ export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
     defaultOptions: {
       queries: {
+        // Every read is local, and by default one waits for the network to return.
+        networkMode: "always",
         refetchOnWindowFocus: false,
         retry: false,
         staleTime: Number.POSITIVE_INFINITY,

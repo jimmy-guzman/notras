@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FileError } from "@/core/errors";
+import { FILE_SETTLE_MS } from "@/core/settle";
 
 import { createNotePersistence } from "./note-persistence";
 import { useAutosave } from "./use-autosave";
@@ -62,7 +63,9 @@ function mountAutosave(
     async setOnDisk(present: boolean) {
       onDisk = present;
       await act(async () => {
-        await persistence.refresh();
+        const refreshed = persistence.refresh();
+        await vi.advanceTimersByTimeAsync(FILE_SETTLE_MS);
+        await refreshed;
       });
     },
     async settle() {

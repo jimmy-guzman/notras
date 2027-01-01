@@ -5,6 +5,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_specta::Event;
 
 use crate::bindings::{IndexStatus, MutationWarnings, NotesChanged};
+use crate::library::LibraryEvent;
 use crate::settings::Settings;
 use crate::state::{AppState, PendingOpens};
 use crate::watcher;
@@ -48,6 +49,18 @@ pub(crate) fn emit_changed<R: Runtime>(app: &AppHandle<R>, generation: u64, path
             log::error!("could not emit notes-changed: {error}");
         }
     });
+}
+
+/// Tell the window what the library did on its own.
+pub(crate) fn announce<R: Runtime>(app: &AppHandle<R>, event: LibraryEvent) {
+    match event {
+        LibraryEvent::Status(status) => {
+            if let Err(error) = status.emit(app) {
+                log::error!("could not emit index-status: {error}");
+            }
+        }
+        LibraryEvent::Found(changes) => emit_changed(app, changes.generation, changes.paths),
+    }
 }
 
 /// Read a note from the active library. If supplied, the expected directory
@@ -469,20 +482,6 @@ fn persist_notes_dir<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), C
     app.state::<Settings>().save_notes_dir(path)
 }
 
-fn watch_error(error: notify::Error) -> CommandError {
-    let reason = match &error.kind {
-        notify::ErrorKind::Io(error) => CommandError::io_reason(error),
-        notify::ErrorKind::PathNotFound => "The folder no longer exists".into(),
-        notify::ErrorKind::WatchNotFound => "The folder is no longer being watched".into(),
-        notify::ErrorKind::MaxFilesWatch => "The system's file watch limit has been reached".into(),
-        _ => {
-            log::error!("unexpected folder watcher failure: {error}");
-            "An unexpected error".into()
-        }
-    };
-    CommandError::with_source(reason, error)
-}
-
 #[derive(serde::Serialize, specta::Type)]
 pub struct NotesDirChange {
     pub directory: String,
@@ -518,8 +517,18 @@ fn switch_notes_dir<R: Runtime>(
     };
     // Reopening the current database would create a second writer outside
     // the coordinator while the original library can still save and scan.
-    let replacement = if same_directory {
-        None
+    let (notes_dir, generation, fresh, replacement) = if same_directory {
+        let (notes_dir, generation) = {
+            let library = state.library();
+            (
+                library.directory().as_std_path().to_owned(),
+                library.generation(),
+            )
+        };
+        // Choosing the folder again is how to watch it after its watcher failed.
+        let fresh = watcher::start(app.clone(), notes_dir.clone(), generation)
+            .map_err(watcher::watch_error)?;
+        (notes_dir, generation, fresh, None)
     } else {
         let cache = crate::index_cache(app)
             .map_err(|error| CommandError::with_source("The cache folder is unavailable", error))?;
@@ -532,10 +541,11 @@ fn switch_notes_dir<R: Runtime>(
         // Watched before it is scanned, so a write that lands during the scan
         // reaches the owner, which holds it until the replacement is installed.
         let preparation = state.library.begin_replacement();
-        let fresh = watcher::start(app.clone(), notes_dir.clone(), preparation.generation)
-            .map_err(watch_error)?;
+        let generation = preparation.generation;
+        let fresh = watcher::start(app.clone(), notes_dir.clone(), generation)
+            .map_err(watcher::watch_error)?;
         state.library.prepare(&library)?;
-        Some((library, notes_dir, fresh, preparation))
+        (notes_dir, generation, fresh, Some((library, preparation)))
     };
 
     let change = match &replacement {
@@ -545,24 +555,30 @@ fn switch_notes_dir<R: Runtime>(
 
     persist()?;
 
-    if let Some((library, notes_dir, fresh, preparation)) = replacement {
-        let generation = preparation.generation;
+    // The watcher stays locked until this returns, so a failure of the fresh one is
+    // not reported while the window can still close it as the old folder's.
+    if let Some((library, preparation)) = replacement {
         crate::allow_assets(app, &notes_dir);
         let observed = state.library.replace_scanned(library);
         drop(preparation);
 
         // Dropping the old watcher may join a callback waiting for the library.
         *watcher = Some(fresh);
-        drop(watcher);
         if !observed.is_empty() {
-            if let Err(error) = state.library.observe(generation, observed) {
-                log::error!("could not reconcile paths observed during the switch: {error}");
+            if let Err(failure) = state.library.observe(generation, observed) {
+                log::error!(
+                    "could not reconcile paths observed during the switch: {}",
+                    failure.error
+                );
             }
         }
         emit_changed(app, generation, vec![]);
     } else {
         state.library.respell(Path::new(path))?;
+        *watcher = Some(fresh);
+        watcher::refresh_all(app, &notes_dir, generation);
     }
+    watcher::clear_failure(app);
     Ok(change)
 }
 
@@ -670,6 +686,7 @@ mod tests {
                 watcher: Mutex::new(None),
                 quit: QuitHandshake::default(),
             })
+            .manage(watcher::WatchFailure::default())
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
@@ -819,38 +836,5 @@ mod tests {
             .unwrap();
         let settings: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(settings, json!({"appearance": "light"}));
-    }
-
-    #[test]
-    fn should_report_watcher_reasons_without_marking_a_note_missing() {
-        use std::{error::Error as _, io};
-
-        for (source, reason) in [
-            (
-                notify::Error::io(io::Error::from(io::ErrorKind::PermissionDenied)),
-                "Permission denied",
-            ),
-            (
-                notify::Error::io(io::Error::from(io::ErrorKind::NotFound)),
-                "No such file",
-            ),
-            (
-                notify::Error::path_not_found(),
-                "The folder no longer exists",
-            ),
-            (
-                notify::Error::watch_not_found(),
-                "The folder is no longer being watched",
-            ),
-            (
-                notify::Error::new(notify::ErrorKind::MaxFilesWatch),
-                "The system's file watch limit has been reached",
-            ),
-        ] {
-            let error = watch_error(source);
-            assert_eq!(error.kind, notras_core::ErrorKind::Failed);
-            assert_eq!(error.message, reason);
-            assert!(error.source().unwrap().is::<notify::Error>());
-        }
     }
 }
