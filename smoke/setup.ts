@@ -74,18 +74,20 @@ export async function setup(
           security: {
             capabilities: [
               "default",
+              "search",
               "settings",
               {
                 identifier: "smoke",
                 permissions: [
+                  "core:window:allow-set-focus",
                   "wdio:default",
                   "global-shortcut:allow-is-registered",
                 ],
-                windows: ["main", "capture", "settings"],
+                windows: ["main", "capture", "search", "settings"],
               },
             ],
           },
-          // The README screenshots are dark whatever the system scheme is.
+          // The README screenshots open dark whatever the system scheme is.
           windows: tauriConfig.app.windows.map((window) => ({
             ...window,
             theme: "Dark",

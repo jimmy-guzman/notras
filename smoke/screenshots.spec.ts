@@ -120,6 +120,42 @@ async function spaceEditTimes(library: string) {
   );
 }
 
+/** Posts ⌘⌥P to the system, since a global shortcut never hears an event the page dispatches. */
+async function pressSearchShortcut() {
+  await exec("osascript", [
+    "-l",
+    "JavaScript",
+    "-e",
+    'ObjC.import("CoreGraphics"); for (const down of [true, false]) { const event = $.CGEventCreateKeyboardEvent(null, 35, down); $.CGEventSetFlags(event, $.kCGEventFlagMaskCommand | $.kCGEventFlagMaskAlternate); $.CGEventPost($.kCGHIDEventTap, event); }',
+  ]);
+}
+
+/** Paints the app in a theme and scheme, as the settings window does. */
+async function setLook(
+  browser: Browser,
+  theme: string,
+  appearance: "dark" | "light"
+) {
+  await browser.tauri.execute(
+    async ({ core }, look) => {
+      await core.invoke("set_theme", { theme: look.theme });
+      await core.invoke("set_appearance", { appearance: look.appearance });
+    },
+    { appearance, theme }
+  );
+  await browser.waitUntil(
+    async () =>
+      await browser.execute(
+        (name, scheme) =>
+          document.documentElement.dataset.theme === name &&
+          matchMedia(`(prefers-color-scheme: ${scheme})`).matches,
+        theme,
+        appearance
+      ),
+    { timeout: 10_000, timeoutMsg: `The app never painted ${theme}.` }
+  );
+}
+
 /** The pid of the app the session launched, found by its per-run binary path. */
 async function processId(binary: string) {
   const { stdout } = await exec("pgrep", ["-f", binary]);
@@ -192,7 +228,7 @@ async function capture(browser: Browser, window: number, name: string) {
 }
 
 describe("README screenshots", () => {
-  it("should capture home, the editor, the browser, the note panel, the palette, the review and quick capture", async () => {
+  it("should capture home, the editor, four themes, search, the browser, the note panel, the palette, the review and quick capture", async () => {
     const { artifacts, binary, note } = inject("smoke");
     const library = path.dirname(note);
 
@@ -241,6 +277,16 @@ describe("README screenshots", () => {
       });
       await capture(browser, window, "editor");
 
+      await setLook(browser, "tokyo-night", "dark");
+      await capture(browser, window, "theme-tokyo-night");
+      await setLook(browser, "gruvbox", "dark");
+      await capture(browser, window, "theme-gruvbox");
+      await setLook(browser, "rose-pine", "light");
+      await capture(browser, window, "theme-rose-pine");
+      await setLook(browser, "catppuccin", "light");
+      await capture(browser, window, "theme-catppuccin");
+      await setLook(browser, "default", "dark");
+
       await press(browser, "\\", "Backslash", { meta: true });
       await browser
         .$('[data-note-browser] [aria-current="page"]')
@@ -283,6 +329,25 @@ describe("README screenshots", () => {
         .$('[aria-label="recent notes"] li:first-child button')
         .waitForDisplayed({ timeout: 10_000 });
       await capture(browser, window, "home");
+
+      await pressSearchShortcut();
+
+      await expect
+        .poll(async () => await windowNumber(pid, "search notes"), {
+          timeout: 10_000,
+        })
+        .toBeGreaterThan(0);
+
+      await browser.tauri.switchWindow("search");
+      const search = browser.$('[placeholder="search notes…"]');
+      await search.waitForDisplayed({ timeout: 10_000 });
+      await search.addValue("ethiopian");
+      await browser
+        .$('[role="option"]', { strict: false })
+        .waitForDisplayed({ timeout: 10_000 });
+      await capture(browser, await windowNumber(pid, "search notes"), "search");
+      // Search closes once another window takes focus.
+      await browser.tauri.switchWindow("main");
 
       await press(browser, "1", "Digit1", { meta: true });
       const editor = browser.$('[contenteditable="true"]');
@@ -342,6 +407,9 @@ describe("README screenshots", () => {
       await browser.tauri.switchWindow("capture");
       // WebKit reports no focused element until the switched window is key again.
       await focusWindow(browser);
+      await browser
+        .$('[contenteditable="true"]')
+        .addValue("Ask the roaster when the next Ethiopian lands.");
       await browser.execute(() => {
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
@@ -415,6 +483,11 @@ describe("README screenshots", () => {
         "palette",
         "review",
         "capture",
+        "search",
+        "theme-tokyo-night",
+        "theme-gruvbox",
+        "theme-rose-pine",
+        "theme-catppuccin",
       ].map(async (name) => await stat(path.resolve("assets", `${name}.png`)))
     );
 

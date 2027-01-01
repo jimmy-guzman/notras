@@ -26,7 +26,15 @@
 - **Tags in the file**: a frontmatter `tags:` list rather than a database. `⌘⇧Y` edits them, `#tag` filters search, and the sidebar lists them.
 - **Links you can query**: `[[wikilinks]]` with autocomplete and aliases, the notes that link to or mention this one and the ones it links to in the note panel, and search filters for tags, folders, links and mentions.
 - **Search from the terminal**: `notras search`, `links` and `graph` answer from your files, for you or an agent, with the app open or closed. See [Command line](#command-line).
+- **Themes**: 13 of them, each light and dark, with Catppuccin, GitHub, Gruvbox and Tokyo Night among them. Choose one in settings (`⌘,`) or the action palette.
 - **WYSIWYG markdown**: `⌘E` for the source, a `/` menu, blocks you drag or move with `⌥↑` and `⌥↓`, and autosave.
+
+Search and quick capture, the two windows that open over any app: `⌘⌥P` finds a note and `⌘⇧N` jots one.
+
+<p align="center">
+  <img src="assets/search.png" alt="The search window with ethiopian typed, listing three notes, each with the matching text highlighted" width="49%">
+  <img src="assets/capture.png" alt="The quick capture window with a one-line jot, and Esc saves note in its footer" width="49%">
+</p>
 
 The note browser, with a mode each for folders, tags, history and pinned notes.
 
@@ -52,16 +60,19 @@ The action palette, each action with its shortcut.
   <img src="assets/palette.png" alt="The action palette over a note, each action with its shortcut" width="960">
 </p>
 
-Quick capture, the jot window `⌘⇧N` opens over any app.
-
-<p align="center">
-  <img src="assets/capture.png" alt="The quick capture window, a small jot editor with Esc saves note in its footer" width="560">
-</p>
-
 Home, with the five most recent notes under `⌘1` to `⌘5`.
 
 <p align="center">
   <img src="assets/home.png" alt="Home, with the mark and the five most recent notes under ⌘1 to ⌘5" width="960">
+</p>
+
+One note in four themes: Tokyo Night and Gruvbox in dark, Rosé Pine and Catppuccin in light.
+
+<p align="center">
+  <img src="assets/theme-tokyo-night.png" alt="A note in the Tokyo Night theme, dark" width="49%">
+  <img src="assets/theme-gruvbox.png" alt="The same note in the Gruvbox theme, dark" width="49%">
+  <img src="assets/theme-rose-pine.png" alt="The same note in the Rosé Pine theme, light" width="49%">
+  <img src="assets/theme-catppuccin.png" alt="The same note in the Catppuccin theme, light" width="49%">
 </p>
 
 ## Install
