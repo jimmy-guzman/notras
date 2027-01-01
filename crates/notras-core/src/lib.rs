@@ -141,7 +141,13 @@ impl Library {
     /// Leave the index incomplete for as long as it still refuses a note.
     fn expire_refused(&self) {
         let mut refused = self.refused.borrow_mut();
-        refused.retain(|path| index::expire(&self.conn, path).is_err());
+        refused.retain(|path| match index::expire(&self.conn, path) {
+            Ok(()) => false,
+            Err(error) => {
+                log::error!("could not mark {path} to be read again: {error}");
+                true
+            }
+        });
         self.index_dirty.set(!refused.is_empty());
     }
 

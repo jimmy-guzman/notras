@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use notify::{EventKindMask, RecommendedWatcher, RecursiveMode};
@@ -14,7 +14,12 @@ use crate::bindings::WatchFailed;
 use crate::notes;
 use crate::state::AppState;
 
-pub type NotesWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
+/// A running watcher. Its recovery acts only while `_kept` is held, so dropping
+/// the watcher also calls off a recovery that is still waiting its turn.
+pub struct NotesWatcher {
+    _debouncer: Debouncer<RecommendedWatcher, RecommendedCache>,
+    _kept: Arc<()>,
+}
 
 /// Why changes in the notes folder can go unseen, until the main window takes it.
 #[derive(Default)]
@@ -125,11 +130,12 @@ fn recover<R: Runtime>(
     notes_dir: &Path,
     generation: u64,
     restarted: bool,
+    kept: &Weak<()>,
     error: notify::Error,
 ) {
     let state = app.state::<AppState>();
     let mut watcher = state.watcher();
-    if state.library.closing() || state.library().generation() != generation {
+    if state.library.closing() || kept.strong_count() == 0 {
         return;
     }
     if restarted {
@@ -152,6 +158,7 @@ fn handler<R: Runtime>(
     notes_dir: PathBuf,
     generation: u64,
     restarted: bool,
+    kept: Weak<()>,
 ) -> impl FnMut(DebounceEventResult) + Send + 'static {
     let mut failed = false;
     move |result| match result {
@@ -167,10 +174,11 @@ fn handler<R: Runtime>(
                 failed = true;
                 let recovering = app.clone();
                 let dir = notes_dir.clone();
+                let kept = kept.clone();
                 // A folder switch holds the watcher while it scans, and this
                 // thread has to keep delivering events meanwhile.
                 std::thread::spawn(move || {
-                    recover(&recovering, &dir, generation, restarted, error);
+                    recover(&recovering, &dir, generation, restarted, &kept, error);
                 });
             }
         }
@@ -188,16 +196,26 @@ fn watch<R: Runtime>(
     let config = notify::Config::default()
         .with_event_kinds(EventKindMask::CORE)
         .with_follow_symlinks(false);
+    let kept = Arc::new(());
     let mut debouncer = new_debouncer_opt(
         Config::default()
             .with_timeout(Duration::from_millis(50))
             .with_notify_config(config),
-        handler(app, notes_dir.clone(), generation, restarted),
+        handler(
+            app,
+            notes_dir.clone(),
+            generation,
+            restarted,
+            Arc::downgrade(&kept),
+        ),
         RecommendedCache::new(),
     )?;
     debouncer.watch(&notes_dir, RecursiveMode::Recursive)?;
 
-    Ok(debouncer)
+    Ok(NotesWatcher {
+        _debouncer: debouncer,
+        _kept: kept,
+    })
 }
 
 /// Watch the notes directory for external writers (editors, git, AI agents).
@@ -463,7 +481,14 @@ mod tests {
         let notes_dir = notras_core::canonicalize(directory.path()).unwrap();
         let (app, events) = app_over(&notes_dir);
         fs::write(notes_dir.join("missed.md"), "# Missed").unwrap();
-        let mut failing = handler(app.handle().clone(), notes_dir.clone(), 0, false);
+        let kept = Arc::new(());
+        let mut failing = handler(
+            app.handle().clone(),
+            notes_dir.clone(),
+            0,
+            false,
+            Arc::downgrade(&kept),
+        );
 
         failing(Err(vec![notify::Error::generic("stopped")]));
 
@@ -497,7 +522,14 @@ mod tests {
     fn should_report_one_failure_when_a_restarted_watcher_fails() {
         let directory = tempfile::tempdir().unwrap();
         let (app, events) = app_over(directory.path());
-        let mut failing = handler(app.handle().clone(), directory.path().to_owned(), 0, true);
+        let kept = Arc::new(());
+        let mut failing = handler(
+            app.handle().clone(),
+            directory.path().to_owned(),
+            0,
+            true,
+            Arc::downgrade(&kept),
+        );
         let limit = || notify::Error::new(notify::ErrorKind::MaxFilesWatch);
 
         failing(Err(vec![limit()]));
@@ -522,7 +554,14 @@ mod tests {
         let (app, events) = app_over(&notes_dir);
         let state = app.state::<AppState>();
         *state.watcher() = Some(start(app.handle().clone(), notes_dir.clone(), 0).unwrap());
-        let mut failing = handler(app.handle().clone(), notes_dir.join("gone"), 0, false);
+        let kept = Arc::new(());
+        let mut failing = handler(
+            app.handle().clone(),
+            notes_dir.join("gone"),
+            0,
+            false,
+            Arc::downgrade(&kept),
+        );
 
         failing(Err(vec![notify::Error::generic("stopped")]));
 
@@ -544,16 +583,29 @@ mod tests {
     }
 
     #[test]
-    fn should_leave_a_replaced_folder_alone_when_its_watcher_fails() {
-        let directory = tempfile::tempdir().unwrap();
-        let (app, events) = app_over(directory.path());
-        let mut stale = handler(app.handle().clone(), directory.path().to_owned(), 1, false);
+    fn should_do_nothing_when_a_watcher_fails_as_it_is_replaced() {
+        for restarted in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let (app, events) = app_over(directory.path());
+            let state = app.state::<AppState>();
+            let kept = Arc::new(());
+            let mut failing = handler(
+                app.handle().clone(),
+                directory.path().to_owned(),
+                0,
+                restarted,
+                Arc::downgrade(&kept),
+            );
 
-        stale(Err(vec![notify::Error::generic("stopped")]));
+            let replacing = state.watcher();
+            failing(Err(vec![notify::Error::generic("stopped")]));
+            drop(kept);
+            drop(replacing);
 
-        assert!(events.recv_timeout(Duration::from_secs(1)).is_err());
-        assert!(app.state::<AppState>().watcher().is_none());
-        assert_eq!(held_failure(&app), None);
+            assert!(events.recv_timeout(Duration::from_secs(1)).is_err());
+            assert!(state.watcher().is_none());
+            assert_eq!(held_failure(&app), None);
+        }
     }
 
     #[test]
@@ -561,7 +613,14 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let (app, events) = app_over(directory.path());
         app.state::<AppState>().library.shutdown();
-        let mut failing = handler(app.handle().clone(), directory.path().to_owned(), 0, false);
+        let kept = Arc::new(());
+        let mut failing = handler(
+            app.handle().clone(),
+            directory.path().to_owned(),
+            0,
+            false,
+            Arc::downgrade(&kept),
+        );
 
         failing(Err(vec![notify::Error::generic("stopped")]));
 
