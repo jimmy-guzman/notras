@@ -384,7 +384,7 @@ mod platform {
     use gtk::gdk::{self, keys::constants as keys};
     use gtk::prelude::*;
     use tauri::plugin::TauriPlugin;
-    use tauri::{Manager as _, Runtime, Window};
+    use tauri::{Manager as _, RunEvent, Runtime, Window};
 
     /// The active layout's place among the configured ones. GDK tells it only
     /// through key events.
@@ -422,9 +422,23 @@ mod platform {
         Ok(())
     }
 
-    /// Tells the windows when a key press shows that the active layout changed.
+    /// Tells the windows when the active layout changes: when a key press shows
+    /// another of the configured ones, or when the system replaces them, which
+    /// can leave the group as it was. Replacements are followed from `Ready` on,
+    /// because one reported before the app mounts its events panics.
     pub fn follow_active_layout<R: Runtime>() -> TauriPlugin<R> {
         tauri::plugin::Builder::new("keyboard-layout")
+            .on_event(|app, event| {
+                if matches!(event, RunEvent::Ready) {
+                    let app = app.clone();
+                    match keymap() {
+                        Some(keymap) => {
+                            keymap.connect_keys_changed(move |_| super::report_switch(&app));
+                        }
+                        None => log::error!("GTK reports no keyboard layout to follow"),
+                    }
+                }
+            })
             .on_window_ready(|window| {
                 let followed = window.clone();
                 if let Err(error) = window.run_on_main_thread(move || {
@@ -507,11 +521,15 @@ mod tests {
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn should_name_the_key_left_of_return_by_what_the_active_layout_types() {
+    fn should_follow_the_keyboard_layout_of_the_display() {
         use std::io::{BufRead, BufReader};
         use std::process::{Child, Command, Stdio};
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
 
-        use gtk::gdk;
+        use gtk::{gdk, glib};
+        use tauri::plugin::Plugin as _;
+        use tauri::{Listener as _, RunEvent};
 
         struct Server(Child);
 
@@ -535,11 +553,14 @@ mod tests {
             .read_line(&mut number)
             .unwrap();
         let name = format!(":{}", number.trim());
-        let configured = Command::new("setxkbmap")
-            .args(["-display", &name, "-layout", "us,de,pt"])
-            .status()
-            .expect("setxkbmap is installed");
-        assert!(configured.success());
+        let configure = |layouts| {
+            let configured = Command::new("setxkbmap")
+                .args(["-display", &name, "-layout", layouts])
+                .status()
+                .expect("setxkbmap is installed");
+            assert!(configured.success());
+        };
+        configure("us,de,pt");
 
         // SAFETY: this is the only test that uses GDK, so this thread is the
         // one that owns it.
@@ -564,6 +585,30 @@ mod tests {
         assert!(platform::shows_switch(&keymap, backslash, 0, 1));
         assert!(!platform::shows_switch(&keymap, backslash, 1, 1));
         assert!(!platform::shows_switch(&keymap, shift, 0, 1));
+
+        gdk::DisplayManager::get().set_default_display(&display);
+        crate::bindings::tests::assert_every_window_reads_the_keyboard_layout();
+
+        let app = tauri::test::mock_app();
+        let (sender, switches) = mpsc::channel();
+        app.listen("keyboard-layout-changed", move |_| sender.send(()).unwrap());
+        crate::bindings::builder().mount_events(&app).unwrap();
+        let mut plugin = platform::follow_active_layout();
+        plugin
+            .initialize(app.handle(), serde_json::Value::Null)
+            .unwrap();
+        plugin.on_event(app.handle(), &RunEvent::Ready);
+        let events = glib::MainContext::default();
+        while events.iteration(false) {}
+        while switches.try_recv().is_ok() {}
+
+        configure("de");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while switches.try_recv().is_err() {
+            assert!(Instant::now() < deadline, "no switch was reported");
+            events.iteration(false);
+        }
+        assert_eq!(keyboard_layout().unwrap().get("Backslash").unwrap(), "#");
     }
 
     #[cfg(target_os = "macos")]

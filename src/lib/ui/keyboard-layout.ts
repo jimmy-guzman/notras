@@ -25,7 +25,7 @@ function readAgain() {
   void readKeyboardLayout();
 }
 
-async function reportSubscriptionFailure(subscription: Promise<() => void>) {
+async function readOnceSubscribed(subscription: Promise<() => void>) {
   try {
     await subscription;
   } catch (error) {
@@ -35,23 +35,24 @@ async function reportSubscriptionFailure(subscription: Promise<() => void>) {
       type: "error",
     });
   }
+
+  await readKeyboardLayout();
 }
 
 /**
  * Labels chords bound to a key's position by what that key types on the
  * system's layout, which WebKit's missing Keyboard API leaves at the US key
  * cap. The layout is read again whenever the window regains focus or Rust
- * reports a switch.
+ * reports a switch. The first read waits for the subscription, since a switch
+ * before it reaches no listener.
  *
  * @returns A function that stops reading.
  */
 export function followKeyboardLayout(): () => void {
-  void readKeyboardLayout();
-
   const subscription = events.keyboardLayoutChanged.listen(readAgain);
   const stopListening = disposeLater(subscription);
 
-  void reportSubscriptionFailure(subscription);
+  void readOnceSubscribed(subscription);
 
   globalThis.addEventListener("focus", readAgain);
 

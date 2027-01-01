@@ -40,6 +40,33 @@ describe("keyboard layout", () => {
     });
   });
 
+  it("should name the layout active once switches can be heard", async ({
+    onTestFinished,
+  }) => {
+    let typed = "\\";
+    mockIPC((command) => {
+      if (command === "plugin:event|listen") {
+        typed = "#";
+
+        return 1;
+      }
+
+      return command === "keyboard_layout" ? { Backslash: typed } : null;
+    });
+
+    onTestFinished(() => {
+      clearMocks();
+      getKeyboardLayoutStore().setState(() => null);
+    });
+    renderHook(() => {
+      useEffect(followKeyboardLayout, []);
+    });
+
+    await waitFor(() => {
+      expect(getKeyboardLayoutStore().state?.get("Backslash")).toBe("#");
+    });
+  });
+
   it("should say why the layout could not be read", async ({
     onTestFinished,
   }) => {

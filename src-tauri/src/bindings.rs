@@ -189,7 +189,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::sync::{mpsc, Mutex};
 
@@ -227,14 +227,12 @@ mod tests {
         .map(|body| body.deserialize().unwrap())
     }
 
-    #[test]
-    fn should_allow_every_window_to_read_the_keyboard_layout() {
-        // Tauri checks the permission first, so the handler only has to answer.
+    /// Linux calls this from the one test that can use GDK, which needs a
+    /// display and stays on the thread that opened it.
+    pub(crate) fn assert_every_window_reads_the_keyboard_layout() {
+        let contract = builder::<tauri::test::MockRuntime>();
         let app = tauri::test::mock_builder()
-            .invoke_handler(|invoke| {
-                invoke.resolver.resolve(());
-                true
-            })
+            .invoke_handler(contract.invoke_handler())
             .build(tauri::generate_context!(test = true))
             .unwrap();
 
@@ -242,12 +240,19 @@ mod tests {
             let window = tauri::WebviewWindowBuilder::new(&app, label, Default::default())
                 .build()
                 .unwrap();
-            assert_eq!(
-                invoke(&window, "keyboard_layout", json!({})),
-                Ok(Value::Null),
-                "{label}"
+            let read = invoke(&window, "keyboard_layout", json!({}));
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|typed| typed["Backslash"].is_string()),
+                "{label}: {read:?}"
             );
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn should_let_every_window_read_the_keyboard_layout() {
+        assert_every_window_reads_the_keyboard_layout();
     }
 
     #[test]
