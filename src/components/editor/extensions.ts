@@ -7,8 +7,10 @@ import type {
   JSONContent,
 } from "@tiptap/core";
 import {
+  commands as coreCommands,
   Extension,
   findChildren,
+  findChildrenInRange,
   getMarkType,
   InputRule,
   markInputRule,
@@ -31,11 +33,11 @@ import { TableKit } from "@tiptap/extension-table";
 import { Placeholder, UndoRedo } from "@tiptap/extensions";
 import { Markdown, MarkdownManager } from "@tiptap/markdown";
 import { DOMSerializer, Fragment, Slice } from "@tiptap/pm/model";
-import type { Node } from "@tiptap/pm/model";
+import type { Node, NodeType, ResolvedPos } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
-import { isInTable } from "@tiptap/pm/tables";
-import { canSplit, Mapping, StepMap } from "@tiptap/pm/transform";
+import { cellAround, isInTable } from "@tiptap/pm/tables";
+import { canSplit, liftTarget, Mapping, StepMap } from "@tiptap/pm/transform";
 import { ReactNodeViewRenderer } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { encode } from "mdurl";
@@ -373,7 +375,7 @@ const TYPED_HEADING = /(?<=^|\n)#{1,6}\s$/u;
  * A paragraph's text with one character for each position in it, and a `\n` for
  * each line break outside code.
  */
-function linesOf(paragraph: Node) {
+function textWithBreaks(paragraph: Node) {
   return paragraph.children
     .map((child) => {
       if (child.type.name === "hardBreak") {
@@ -388,39 +390,51 @@ function linesOf(paragraph: Node) {
     .join("");
 }
 
+/** Whether a position is in a paragraph whose container can hold another. */
+function canPart($pos: ResolvedPos) {
+  return $pos.parent.type.name === "paragraph" && canSplit($pos.doc, $pos.pos);
+}
+
 /**
  * Put a paragraph's selected lines in one of their own, where its container can
  * hold another. The blank lines beside them go, since the blocks are apart.
  */
 function isolateSelectedLines(tr: Transaction) {
-  const { $from, $to } = tr.selection;
+  const { doc, selection } = tr;
 
-  if (
-    $from.parent.type.name !== "paragraph" ||
-    $to.parent.type.name !== "paragraph" ||
-    !canSplit(tr.doc, $from.pos) ||
-    !canSplit(tr.doc, $to.pos)
-  ) {
-    return;
-  }
+  // An inline tag's text is a node of its own inside the paragraph.
+  const $from = selection.$from.parent.isInline
+    ? doc.resolve(selection.$from.before())
+    : selection.$from;
 
-  const above = /(?<breaks>\n+)[^\n]*$/u.exec(
-    linesOf($from.parent).slice(0, $from.parentOffset)
-  );
+  const $to = selection.$to.parent.isInline
+    ? doc.resolve(selection.$to.after())
+    : selection.$to;
 
-  const below = /^[^\n]*(?<breaks>\n+)/u.exec(
-    linesOf($to.parent).slice($to.parentOffset)
-  );
+  const above = canPart($from)
+    ? /(?<breaks>\n+)[^\n]*$/u.exec(
+        textWithBreaks($from.parent).slice(0, $from.parentOffset)
+      )
+    : null;
+
+  const below = canPart($to)
+    ? /^[^\n]*(?<breaks>\n+)/u.exec(
+        textWithBreaks($to.parent).slice($to.parentOffset)
+      )
+    : null;
 
   if (below?.groups?.breaks !== undefined) {
-    const selected = tr.selection.getBookmark();
+    const selected = selection.getBookmark();
     const to = $to.pos + below[0].length;
     const from = to - below.groups.breaks.length;
 
-    tr.delete(from, to);
+    // Split first, so undoing a typed heading leaves the caret on its line.
+    tr.split(from);
 
     if (to < $to.end()) {
-      tr.split(from);
+      tr.delete(from + 2, to + 2);
+    } else {
+      tr.delete(from + 1, to + 3);
     }
 
     // A caret at the end of its line would map into the block below.
@@ -438,6 +452,98 @@ function isolateSelectedLines(tr: Transaction) {
   }
 }
 
+/** The selected textblocks, and whether each can take a type where it is. */
+function selectedBlocks({ doc, selection }: Transaction, type: NodeType) {
+  return findChildrenInRange(doc, selection, (node) => node.isTextblock).map(
+    ({ node, pos }) => {
+      const $pos = doc.resolve(pos);
+
+      return {
+        $pos,
+        fits: $pos.parent.canReplaceWith($pos.index(), $pos.index() + 1, type),
+        node,
+      };
+    }
+  );
+}
+
+/**
+ * Lift the block at a position out of each container that lets it go. What
+ * follows it in the same list item comes along when it cannot stay without it.
+ */
+function liftOut(tr: Transaction, pos: number, size: number) {
+  const $pos = tr.doc.resolve(pos);
+
+  const lift = [pos + size, $pos.end()]
+    .flatMap((end) => {
+      const range = $pos.blockRange(tr.doc.resolve(end));
+      const depth = range && liftTarget(range);
+
+      return range && depth !== null ? [{ depth, range }] : [];
+    })
+    .at(0);
+
+  if (lift) {
+    const steps = tr.mapping.maps.length;
+
+    tr.lift(lift.range, lift.depth);
+    liftOut(tr, tr.mapping.slice(steps).map(pos), size);
+  }
+}
+
+/**
+ * Lift the selected blocks out of each top-level block holding a line that
+ * cannot take a type where it is, as a list item's first line cannot. A quote
+ * whose lines all fit stays, and nothing leaves a table cell.
+ */
+function liftMisfits(tr: Transaction, type: NodeType) {
+  const { doc, selection } = tr;
+
+  const holders = new Set(
+    selectedBlocks(tr, type).flatMap(({ $pos, fits }) =>
+      fits || cellAround($pos) ? [] : [$pos.index(0)]
+    )
+  );
+
+  const blocks = findChildrenInRange(
+    doc,
+    selection,
+    (node) =>
+      node.isTextblock ||
+      (node.isBlock && node.isAtom) ||
+      node.type.spec.tableRole === "table"
+  );
+
+  // Last first, so the blocks above keep their positions.
+  for (const { node, pos } of blocks.toReversed()) {
+    if (holders.has(doc.resolve(pos).index(0))) {
+      liftOut(tr, pos, node.nodeSize);
+    }
+  }
+}
+
+/**
+ * TipTap clears before setting a block that does not fit. When every line
+ * is in a table cell, nothing fits after it either, and it would lift the table.
+ */
+const ClearNodes = Extension.create({
+  addCommands() {
+    return {
+      clearNodes: () => (props) => {
+        const { doc, selection } = props.tr;
+
+        return cellAround(selection.$from) &&
+          findChildrenInRange(doc, selection, (node) => node.isTextblock).every(
+            ({ pos }) => cellAround(doc.resolve(pos))
+          )
+          ? false
+          : coreCommands.clearNodes()(props);
+      },
+    };
+  },
+  name: "clearNodes",
+});
+
 /**
  * A `#` heading is one line of Markdown, so it holds no line break.
  * `Mod-Alt-1` to `Mod-Alt-4` are the app's browse chords, and both would run.
@@ -447,21 +553,36 @@ const NoteHeading = Heading.extend({
     return {
       setHeading:
         (attributes) =>
-        ({ commands, dispatch, tr }) => {
+        ({ chain, dispatch, tr }) => {
           if (dispatch) {
             isolateSelectedLines(tr);
           }
 
-          return commands.setNode(this.name, attributes);
+          // `commands` would read the document from before the split.
+          return chain().setNode(this.name, attributes).run();
         },
       toggleHeading:
         (attributes) =>
-        ({ commands, dispatch, tr }) => {
+        ({ chain, dispatch, tr }) => {
           if (dispatch) {
             isolateSelectedLines(tr);
+
+            // TipTap skips the blocks that do not fit when any other does.
+            liftMisfits(tr, this.type);
           }
 
-          return commands.toggleNode(this.name, "paragraph", attributes);
+          const blocks = selectedBlocks(tr, this.type).filter(
+            ({ fits }) => fits
+          );
+
+          // `toggleNode` misses a heading in a quote beside one outside it.
+          const active = blocks.every(({ node }) =>
+            node.hasMarkup(this.type, attributes)
+          );
+
+          return active
+            ? chain().setNode("paragraph").run()
+            : chain().setNode(this.name, attributes).run();
         },
     };
   },
@@ -497,7 +618,7 @@ const NoteHeading = Heading.extend({
       "Mod-Alt-6": () => this.editor.commands.toggleHeading({ level: 6 }),
     };
   },
-  // A paste or a selection over several lines can bring a line break in.
+  // A paste or a change of block type can bring a line break in.
   addProseMirrorPlugins() {
     return [
       new Plugin({
@@ -2579,6 +2700,7 @@ export function createEditorExtensions(
       openOnClick: false,
       shouldAutoLink: (value) => AUTOLINK.test(value),
     }),
+    ClearNodes,
     NoteParagraph,
     NoteHeading,
     NoteBlockquote,
