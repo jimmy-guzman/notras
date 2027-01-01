@@ -50,9 +50,10 @@ function closeUnlessShownFailing(client: QueryClient, what: string) {
  */
 export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
+    // Every read and write is local, and by default both wait for the network to return.
     defaultOptions: {
+      mutations: { networkMode: "always" },
       queries: {
-        // Every read is local, and by default one waits for the network to return.
         networkMode: "always",
         refetchOnWindowFocus: false,
         retry: false,
