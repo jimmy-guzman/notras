@@ -3,7 +3,7 @@ use specta_typescript::semantic::{Configuration, Transform};
 use tauri::Runtime;
 
 use crate::state::Ending;
-use crate::{clipboard, notes, pdf, shortcuts, windows};
+use crate::{clipboard, notes, pdf, shortcuts, watcher, windows};
 use notras_core::{MutationWarning, UnixMillis};
 
 /// The main and capture windows flush their unsaved buffers and answer
@@ -91,6 +91,10 @@ pub enum IndexStatus {
     Failed { reason: String },
 }
 
+/// The notes folder is not fully watched, and `take_watch_failure` says why.
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
+pub struct WatchFailed;
+
 pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
@@ -145,6 +149,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             pdf::pdf_layout_width,
             shortcuts::get_shortcuts::<R>,
             shortcuts::set_shortcuts::<R>,
+            watcher::take_watch_failure::<R>,
             windows::continue_jot::<R>,
             windows::dismiss_search::<R>,
             windows::get_appearance::<R>,
@@ -166,7 +171,8 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             SearchResultQueued,
             SettingChanged,
             NotesDirChosen,
-            NotesDirSwitch
+            NotesDirSwitch,
+            WatchFailed
         ])
         .constant(
             "SHORTCUTS_ANYWHERE",
@@ -756,6 +762,7 @@ mod tests {
                 watcher: Mutex::new(None),
                 quit: QuitHandshake::default(),
             })
+            .manage(watcher::WatchFailure::default())
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
@@ -813,7 +820,7 @@ mod tests {
                 "files": [{"kind": "note", "path": "external.md"}],
             })
         );
-        assert!(changes.try_recv().is_err());
+        assert_eq!(changes.try_recv().unwrap(), json!({"paths": []}));
         fs::write(
             std::path::Path::new(active.as_str().unwrap()).join("after.md"),
             "# still watched",
@@ -966,6 +973,7 @@ mod tests {
                 watcher: Mutex::new(None),
                 quit: QuitHandshake::default(),
             })
+            .manage(watcher::WatchFailure::default())
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
@@ -1051,9 +1059,11 @@ mod tests {
                 watcher: Mutex::new(None),
                 quit: QuitHandshake::default(),
             })
+            .manage(watcher::WatchFailure::default())
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
+        contract.mount_events(&app).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -1067,6 +1077,64 @@ mod tests {
         assert_eq!(naming(), [true, true]);
         invoke(&window, "set_notes_dir", json!({"path": real})).unwrap();
         assert_eq!(naming(), [false, true]);
+        *app.state::<AppState>().watcher() = None;
+    }
+
+    #[test]
+    fn should_watch_the_folder_already_open_when_it_is_chosen_again() {
+        let directory = tempfile::tempdir().unwrap();
+        let notes = directory.path().join("notes");
+        fs::create_dir(&notes).unwrap();
+        let contract = builder::<tauri::test::MockRuntime>();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        let settings = directory.path().join("settings");
+        context.config_mut().identifier = settings.to_string_lossy().into();
+        let app = tauri::test::mock_builder()
+            .manage(crate::settings::Settings::load(settings.join("settings.json")).unwrap())
+            .manage(AppState {
+                library: crate::library::LibraryOwner::new(
+                    Library::open(&notes, &directory.path().join(".index")).unwrap(),
+                    |_| {},
+                ),
+                watcher: Mutex::new(None),
+                quit: QuitHandshake::default(),
+            })
+            .manage(watcher::WatchFailure::default())
+            .invoke_handler(contract.invoke_handler())
+            .build(context)
+            .unwrap();
+        contract.mount_events(&app).unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        app.state::<AppState>().library.scan().unwrap();
+        let (sender, changes) = mpsc::channel();
+        app.listen("notes-changed", move |event| {
+            sender
+                .send(serde_json::from_str::<Value>(event.payload()).unwrap())
+                .unwrap();
+        });
+        fs::write(notes.join("missed.md"), "# Missed").unwrap();
+        watcher::report_failure(app.handle(), notify::Error::generic("stopped"));
+
+        invoke(&window, "set_notes_dir", json!({"path": notes})).unwrap();
+
+        assert_eq!(
+            invoke(&window, "take_watch_failure", json!({})).unwrap(),
+            Value::Null
+        );
+
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(changes.recv_timeout(wait).unwrap(), json!({"paths": []}));
+        let listed = invoke(&window, "list_notes", json!({"filters": {}})).unwrap();
+        assert_eq!(listed[0]["path"], "missed.md");
+
+        fs::write(notes.join("later.md"), "# Later").unwrap();
+        assert_eq!(
+            changes.recv_timeout(wait).unwrap(),
+            json!({"paths": ["later.md"]})
+        );
+        *app.state::<AppState>().watcher() = None;
     }
 
     #[test]
@@ -1090,6 +1158,7 @@ mod tests {
                 quit: QuitHandshake::default(),
             })
             .manage(windows::PendingSearchResults::default())
+            .manage(watcher::WatchFailure::default())
             .invoke_handler(contract.invoke_handler())
             .build(context)
             .unwrap();
@@ -1304,9 +1373,38 @@ mod tests {
     }
 
     #[test]
-    fn should_serve_index_status_through_the_production_registry() {
-        use tauri_specta::Event as _;
+    fn should_give_a_watch_failure_once_and_only_to_the_main_window() {
+        let directory = tempfile::tempdir().unwrap();
+        let contract = builder::<tauri::test::MockRuntime>();
+        let mut context = tauri::generate_context!(test = true);
+        context.config_mut().identifier =
+            directory.path().join("settings").to_string_lossy().into();
+        let app = tauri::test::mock_builder()
+            .manage(watcher::WatchFailure::default())
+            .invoke_handler(contract.invoke_handler())
+            .build(context)
+            .unwrap();
+        contract.mount_events(&app).unwrap();
+        let [main, capture] = ["main", "capture"].map(|label| {
+            tauri::WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap()
+        });
+        watcher::report_failure(app.handle(), notify::Error::path_not_found());
 
+        assert!(invoke(&capture, "take_watch_failure", json!({})).is_err());
+        assert_eq!(
+            invoke(&main, "take_watch_failure", json!({})).unwrap(),
+            json!("The folder no longer exists")
+        );
+        assert_eq!(
+            invoke(&main, "take_watch_failure", json!({})).unwrap(),
+            json!(null)
+        );
+    }
+
+    #[test]
+    fn should_serve_index_status_through_the_production_registry() {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("note.md"), "# Note").unwrap();
         let contract = builder::<tauri::test::MockRuntime>();
@@ -1319,7 +1417,7 @@ mod tests {
         app.manage(AppState {
             library: crate::library::LibraryOwner::new(
                 Library::open(directory.path(), &directory.path().join(".index")).unwrap(),
-                move |status| status.emit(&status_app).unwrap(),
+                move |event| notes::announce(&status_app, event),
             ),
             watcher: Mutex::new(None),
             quit: QuitHandshake::default(),

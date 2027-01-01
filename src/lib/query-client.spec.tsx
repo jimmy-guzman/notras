@@ -1,5 +1,15 @@
-import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+} from "@tanstack/react-query";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -18,6 +28,65 @@ function List({ id, read }: { id: string; read: (id: string) => string }) {
 }
 
 describe(createQueryClient, () => {
+  it("should read while the machine is offline", async () => {
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      globalThis.dispatchEvent(new Event("online"));
+      client.clear();
+    });
+
+    const list = (id: string) => (
+      <QueryClientProvider client={client}>
+        <List id={id} read={(shown) => `list ${shown}`} />
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(list("a"));
+
+    await screen.findByText("list a");
+
+    globalThis.dispatchEvent(new Event("offline"));
+    rerender(list("b"));
+
+    expect(await screen.findByText("list b")).toBeInTheDocument();
+  });
+
+  it("should save a setting while the machine is offline", async () => {
+    const client = createQueryClient();
+    const saved: string[] = [];
+
+    onTestFinished(() => {
+      globalThis.dispatchEvent(new Event("online"));
+      client.clear();
+    });
+
+    const { result } = renderHook(
+      () =>
+        useMutation({
+          mutationFn: async (theme: string) => {
+            saved.push(theme);
+          },
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+
+    globalThis.dispatchEvent(new Event("offline"));
+    act(() => {
+      result.current.mutate("sunset");
+    });
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBeTruthy();
+    });
+
+    expect(saved).toStrictEqual(["sunset"]);
+  });
+
   it("should keep a refetch failure on screen while another shown read with its title still fails", async () => {
     const failing = new Set<string>();
 

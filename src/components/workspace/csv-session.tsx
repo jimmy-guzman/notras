@@ -495,7 +495,8 @@ export function CsvSession({ active, tab }: CsvSessionProps) {
   }, [active, reason, viewport]);
 
   // A page is refused once the file moved on, which reading the file settles
-  // with no word to the user. The same revision means the page itself failed.
+  // with no word to the user. The same revision means the page itself failed,
+  // unless the file was missing for a moment and is back, so the page is read again.
   const recoverPage = async (failed: Error) => {
     const { data, error: unread, errorUpdateCount: errors } = await refetch();
 
@@ -504,7 +505,11 @@ export function CsvSession({ active, tab }: CsvSessionProps) {
       data !== undefined &&
       data.revision === file?.revision
     ) {
-      setPageFailure({ errors, failed, revision: data.revision });
+      if (failed instanceof FileError && failed.kind === "not-found") {
+        setPageAttempt((attempt) => attempt + 1);
+      } else {
+        setPageFailure({ errors, failed, revision: data.revision });
+      }
     }
   };
 

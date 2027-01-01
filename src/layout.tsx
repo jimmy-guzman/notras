@@ -307,6 +307,87 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
   }, [queryClient, setPaletteOpen]);
 }
 
+const WATCH_FAILURE_TOAST_ID = "watch-failure";
+
+const WATCH_CHECK_TOAST_ID = "watch-check";
+
+/** Says why changes in the notes folder can go unseen, including a failure from before this window loaded. */
+function useWatchFailures() {
+  useEffect(() => {
+    let listening: Promise<() => void> | undefined;
+    let disposed = false;
+
+    async function takeFailure() {
+      if (disposed) {
+        return;
+      }
+
+      let registered = false;
+
+      try {
+        listening ??= nativeCommand(
+          async () =>
+            await events.watchFailed.listen(() => {
+              void takeFailure();
+            })
+        );
+        // A failure before the listener is ready is held for the take below.
+        await listening;
+        registered = true;
+
+        const reason = await nativeCommand(
+          async () => await commands.takeWatchFailure()
+        );
+
+        toast.close(WATCH_CHECK_TOAST_ID);
+
+        if (reason !== null) {
+          toast.add({
+            description: reason,
+            id: WATCH_FAILURE_TOAST_ID,
+            timeout: 0,
+            title: "could not watch the notes folder",
+            type: "error",
+          });
+        }
+      } catch (error) {
+        if (disposed) {
+          return;
+        }
+
+        if (!registered) {
+          listening = undefined;
+        }
+
+        toast.add({
+          actionProps: {
+            children: "retry",
+            onClick: () => {
+              toast.close(WATCH_CHECK_TOAST_ID);
+              void takeFailure();
+            },
+          },
+          description: reasonOf(error),
+          id: WATCH_CHECK_TOAST_ID,
+          timeout: 0,
+          title: "could not check the notes folder watcher",
+          type: "error",
+        });
+      }
+    }
+
+    void takeFailure();
+
+    return () => {
+      disposed = true;
+
+      if (listening !== undefined) {
+        disposeLater(listening)();
+      }
+    };
+  }, []);
+}
+
 /**
  * Send the settings window an answer. One that cannot be sent offers to send
  * it again, since settings waits on it and the switch it reports is over.
@@ -357,6 +438,8 @@ async function switchNotesDir(
       async (paths) => await setNotesDir(path, paths)
     );
 
+    // A switch starts a new watcher, even for the folder already open.
+    toast.close(WATCH_FAILURE_TOAST_ID);
     queryClient.setQueryData(notesDirQuery.queryKey, current);
 
     // A different folder invalidates every read the old one answered.
@@ -474,6 +557,7 @@ function MainWindow() {
   usePendingJots();
   usePendingSearchResults(setPaletteOpen);
   useSettingChanges();
+  useWatchFailures();
   const switching = useNotesDirRequests(notesDir, closePalette);
 
   const handlePaletteOpenChange = (next: boolean) => {

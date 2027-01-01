@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { FileError } from "@/core/errors";
 
@@ -1731,7 +1731,189 @@ describe("note persistence", () => {
     expect(closed).toBeFalsy();
   });
 
+  it("should show an outside change at once when nothing is unsaved", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const note = createNotePersistence(initial, {
+      changePath: () => {
+        throw new Error("no move requested");
+      },
+      clearStash: async () => {},
+      onPathChanged: () => {},
+      read: async () => ({
+        content: "# Errands\n\nfrom disk",
+        revision: "r1",
+        updatedAt: new Date(1),
+      }),
+      stash: async () => {},
+      write: () => {
+        throw new Error("no write requested");
+      },
+    });
+
+    void note.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(note.store.state.content).toBe("# Errands\n\nfrom disk");
+  });
+
+  it.each([
+    { title: "right after typing", typedFor: 0 },
+    { title: "when an autosave falls due in the pause", typedFor: 700 },
+  ])(
+    "should combine unsaved typing with the whole of a write that pauses, $title",
+    async ({ typedFor }) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const reviews: unknown[] = [];
+      const writes: string[] = [];
+      let disk: DiskFile = initial;
+
+      const note = createNotePersistence(initial, {
+        changePath: () => {
+          throw new Error("no move requested");
+        },
+        clearStash: async () => {},
+        onPathChanged: () => {},
+        read: async () => disk,
+        stash: async (_path, stash) => {
+          reviews.push(stash);
+        },
+        write: async (path, content, _name, revision) => {
+          if (revision !== disk.revision) {
+            return { file: disk, kind: "conflict" };
+          }
+
+          writes.push(content);
+          disk = { content, revision: "ours", updatedAt: new Date(3) };
+
+          return {
+            kind: "committed",
+            receipt: { path, revision: "ours", updatedAt: new Date(3) },
+          };
+        },
+      });
+
+      note.edit({ content: "# Errands\n\nbody\n\nmine", mode: "body" });
+      await vi.advanceTimersByTimeAsync(typedFor);
+      disk = {
+        content: "# Chores\n\nbo",
+        revision: "partial",
+        updatedAt: new Date(1),
+      };
+      void note.refresh();
+      await vi.advanceTimersByTimeAsync(200);
+      disk = {
+        content: "# Chores\n\nbody",
+        revision: "whole",
+        updatedAt: new Date(2),
+      };
+      void note.refresh();
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(reviews).toStrictEqual([]);
+      expect(writes).toStrictEqual(["# Chores\n\nbody\n\nmine"]);
+      expect(note.store.state.status).toBe("saved");
+    }
+  );
+
+  it("should still combine unsaved typing with a file that never stops changing", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let disk: DiskFile = initial;
+
+    const note = createNotePersistence(initial, {
+      changePath: () => {
+        throw new Error("no move requested");
+      },
+      clearStash: async () => {},
+      onPathChanged: () => {},
+      read: async () => disk,
+      stash: async () => {},
+      write: async () => ({ file: disk, kind: "conflict" }),
+    });
+
+    note.edit({ content: "# Errands\n\nbody\n\nmine", mode: "body" });
+
+    let change = 0;
+
+    const writer = setInterval(() => {
+      change += 1;
+      disk = {
+        content: `# Errands ${change}\n\nbody`,
+        revision: `r${change}`,
+        updatedAt: new Date(change),
+      };
+      void note.refresh();
+    }, 200);
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    clearInterval(writer);
+
+    expect(note.store.state.content).toMatch(
+      /^# Errands \d+\n\nbody\n\nmine$/u
+    );
+  });
+
+  it("should keep a note open when a save moves the file away and back", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let closed = false;
+    let missing = true;
+
+    const note = createNotePersistence(initial, {
+      changePath: () => {
+        throw new Error("no move requested");
+      },
+      clearStash: async () => {},
+      onCleanFileMissing: () => {
+        closed = true;
+      },
+      onPathChanged: () => {},
+      read: async () => {
+        if (missing) {
+          throw new FileError({ kind: "not-found", message: "No such file" });
+        }
+
+        return {
+          content: "# Errands\n\nsaved elsewhere",
+          revision: "r1",
+          updatedAt: new Date(1),
+        };
+      },
+      stash: async () => {},
+      write: () => {
+        throw new Error("no write requested");
+      },
+    });
+
+    void note.refresh();
+    await vi.advanceTimersByTimeAsync(200);
+    missing = false;
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(closed).toBeFalsy();
+    expect(note.store.state).toMatchObject({
+      content: "# Errands\n\nsaved elsewhere",
+      missing: false,
+    });
+  });
+
   it("should apply only the newest of overlapping reads", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const reads: PromiseWithResolvers<DiskFile>[] = [];
     let closed = false;
 
@@ -1759,6 +1941,10 @@ describe("note persistence", () => {
     const older = note.refresh();
     const newer = note.refresh();
     reads[1]?.reject(
+      new FileError({ kind: "not-found", message: "No such file" })
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    reads[2]?.reject(
       new FileError({ kind: "not-found", message: "No such file" })
     );
     await newer;

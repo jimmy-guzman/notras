@@ -7,6 +7,7 @@ use cap_fs_ext::DirExt;
 use cap_std::fs::{Dir, ReadDir};
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::application::CommandError;
 use crate::index::{self, IndexError, ScanReport};
 use crate::relative_path::{host_path, join, RelativePath};
 
@@ -28,6 +29,22 @@ fn reported_folder_path(relative: &str) -> String {
         join(relative, "")
     } else {
         relative.to_owned()
+    }
+}
+
+/// Why a scan left the index incomplete, and the paths it still found changed.
+#[derive(Debug)]
+pub struct ScanFailure {
+    pub error: CommandError,
+    pub changed: Vec<String>,
+}
+
+impl From<CommandError> for ScanFailure {
+    fn from(error: CommandError) -> Self {
+        Self {
+            error,
+            changed: Vec::new(),
+        }
     }
 }
 
@@ -96,6 +113,16 @@ impl Scan {
                 failures: Vec::new(),
             },
             ..Self::new(root, false)
+        }
+    }
+
+    /// Walk the whole library in place of the observed entries, and keep the paths
+    /// reported up front, since a walk does not find a changed file with no row.
+    pub(crate) fn widened(self) -> Self {
+        Self {
+            entries: vec![Entry::Root],
+            full: true,
+            ..self
         }
     }
 
@@ -330,6 +357,11 @@ impl Scan {
         Ok(false)
     }
 
+    /// The paths an unfinished scan already found changed.
+    pub fn into_changed(self) -> Vec<String> {
+        self.finish().changed
+    }
+
     /// A path can be reported up front and again by the walk, so each lands once.
     pub(crate) fn finish(mut self) -> ScanReport {
         self.report.changed.sort_unstable();
@@ -386,7 +418,7 @@ mod tests {
             .join("work")
             .join("broken.md");
         assert_eq!(
-            library.finish_scan(scan).unwrap_err().message,
+            library.finish_scan(scan).unwrap_err().error.message,
             format!("This file is not UTF-8 text: {}", broken.display())
         );
     }
@@ -410,7 +442,7 @@ mod tests {
 
         if blocked {
             assert_eq!(
-                finished.unwrap_err().message,
+                finished.unwrap_err().error.message,
                 format!(
                     "Permission denied: {}",
                     library.directory().as_std_path().join("locked").display()

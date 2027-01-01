@@ -7,6 +7,7 @@ import { composeNote, parseNote, updateFrontmatter } from "@/core/frontmatter";
 import type { FrontmatterEdit } from "@/core/frontmatter";
 import { mergeDocuments } from "@/core/merge";
 import { resolveTitle } from "@/core/notes";
+import { FILE_SETTLE_MS } from "@/core/settle";
 import type { ConflictStash } from "@/data/conflict-stash";
 import { reasonOf } from "@/lib/ui/failure";
 import type { SaveName } from "@/server/adapters/bindings";
@@ -179,6 +180,7 @@ export function createNotePersistence(
   // Every read takes a ticket, and a path change or disposal takes one too, so
   // only the newest read of the current path is ever reconciled.
   let latest = 0;
+  let settling = 0;
   let owners = 0;
   let edits = resumed === undefined ? 0 : 1;
   let savedEdits = 0;
@@ -649,8 +651,26 @@ export function createNotePersistence(
     }
   };
 
+  const settle = async () => {
+    // An autosave refused mid-write would combine with what it found. Put off
+    // once per run of changes, so a file that never rests cannot hold it back.
+    if (settling === 0 && state.state.status === "dirty") {
+      debouncer.maybeExecute();
+    }
+
+    const settled = Promise.withResolvers<undefined>();
+    settling += 1;
+    setTimeout(settled.resolve, FILE_SETTLE_MS);
+    await settled.promise;
+    settling -= 1;
+  };
+
+  /**
+   * Take in what is on disk now. Unsaved edits and a missing file wait for the
+   * file to settle first, and a later refresh starts that wait over.
+   */
   const refresh = async () => {
-    const { path } = state.state;
+    const { path, status } = state.state;
 
     if (path === "") {
       return;
@@ -658,7 +678,23 @@ export function createNotePersistence(
 
     latest += 1;
     const ticket = latest;
-    const read = await observe(path);
+    const early = status === "saved" ? await observe(path) : undefined;
+
+    if (ticket !== latest) {
+      return;
+    }
+
+    const unsettled = early === undefined || early.kind === "missing";
+
+    if (unsettled) {
+      await settle();
+    }
+
+    if (ticket !== latest) {
+      return;
+    }
+
+    const read = unsettled ? await observe(path) : early;
 
     if (ticket !== latest) {
       return;

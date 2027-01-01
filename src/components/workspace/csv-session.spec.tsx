@@ -299,6 +299,7 @@ describe("csv session", () => {
     const read = vi
       .fn<() => Promise<string[][]>>()
       .mockRejectedValueOnce({ kind: "failed", message: "Permission denied" })
+      .mockRejectedValueOnce({ kind: "failed", message: "Permission denied" })
       .mockResolvedValue([["city"], ["Lima"]]);
 
     mount(read);
@@ -315,8 +316,8 @@ describe("csv session", () => {
     expect(
       await screen.findByRole("cell", { name: "Lima" })
     ).toBeInTheDocument();
-    // The file once more, then its first page.
-    expect(read).toHaveBeenCalledTimes(3);
+    // The file twice before it failed, once more, then its first page.
+    expect(read).toHaveBeenCalledTimes(4);
   });
 
   it("should close the tab when the file is gone", async () => {
@@ -335,11 +336,36 @@ describe("csv session", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("should keep the tab when a save moves the file away and back", async () => {
+    const { id } = mount(
+      vi
+        .fn<() => Promise<string[][]>>()
+        .mockResolvedValueOnce([["city"], ["Lima"]])
+        .mockResolvedValueOnce([["city"], ["Lima"]])
+        .mockRejectedValueOnce({ kind: "not-found", message: "No such file" })
+        .mockResolvedValue([["city"], ["Quito"]])
+    );
+
+    expect(
+      await screen.findByRole("cell", { name: "Lima" })
+    ).toBeInTheDocument();
+
+    act(() => {
+      refreshTabs((tab) => tab.id === id);
+    });
+
+    expect(
+      await screen.findByRole("cell", { name: "Quito" })
+    ).toBeInTheDocument();
+    expect(getTabState().tabs.some((tab) => tab.id === id)).toBeTruthy();
+  });
+
   it("should read the file afresh for a tab reopened on a path whose last read failed", async () => {
     const read = vi
       .fn<() => Promise<string[][]>>()
       .mockResolvedValueOnce([["city"], ["Lima"]])
       .mockResolvedValueOnce([["city"], ["Lima"]])
+      .mockRejectedValueOnce({ kind: "not-found", message: "No such file" })
       .mockRejectedValueOnce({ kind: "not-found", message: "No such file" })
       .mockResolvedValue([["city"], ["Quito"]]);
 
@@ -371,6 +397,25 @@ describe("csv session", () => {
       await screen.findByRole("cell", { name: "Quito" })
     ).toBeInTheDocument();
     expect(getTabState().tabs.some((tab) => tab.id === reopened)).toBeTruthy();
+  });
+
+  it("should show a file whose first read found it half written", async () => {
+    mount(
+      vi
+        .fn<() => Promise<string[][]>>()
+        .mockRejectedValueOnce({
+          kind: "failed",
+          message: "This file is not UTF-8 text",
+        })
+        .mockResolvedValue([["city"], ["Lima"]])
+    );
+
+    expect(
+      await screen.findByRole("cell", { name: "Lima" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("could not read this file")
+    ).not.toBeInTheDocument();
   });
 
   it("should re-read a tab in the background when its refresher runs", async () => {
@@ -453,6 +498,50 @@ describe("csv session", () => {
     expect(
       screen.queryByText("could not read this file")
     ).not.toBeInTheDocument();
+  });
+
+  it("should read a page again when its file was missing for a moment", async () => {
+    const page = vi
+      .fn<() => Promise<string[][]>>()
+      .mockRejectedValueOnce({ kind: "not-found", message: "No such file" })
+      .mockResolvedValue([["Lima"]]);
+
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    mockIPC(async (command) =>
+      command === "read_csv_if_moved"
+        ? csvFile([["city"], ["Lima"]])
+        : await page()
+    );
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    openTab("csv", "/Users/me/data.csv", true);
+    const id = getTabState().activeId;
+    onTestFinished(() => {
+      closeTab(id);
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <CsvSession
+          active
+          tab={{ id, kind: "csv", path: "/Users/me/data.csv" }}
+        />
+      </QueryClientProvider>
+    );
+
+    expect(
+      await screen.findByRole("cell", { name: "Lima" })
+    ).toBeInTheDocument();
+    expect(getTabState().tabs.some((tab) => tab.id === id)).toBeTruthy();
   });
 
   it("should say why a page failed and read it again on request", async () => {
@@ -918,7 +1007,7 @@ describe("csv session", () => {
           return csvFile([["city"], ["Lima"]]);
         }
 
-        return fileReads === 3 ? await failure() : null;
+        return fileReads === 3 || fileReads === 4 ? await failure() : null;
       }
 
       pageReads += 1;
@@ -989,7 +1078,7 @@ describe("csv session", () => {
           return csvFile([["city"], ["Lima"]]);
         }
 
-        return fileReads === 3 ? await failure() : null;
+        return fileReads === 3 || fileReads === 4 ? await failure() : null;
       }
 
       pageReads += 1;
@@ -1119,7 +1208,7 @@ describe("csv session", () => {
           return csvFile([["city"], ["Lima"]]);
         }
 
-        return fileReads === 2 ? await failure() : null;
+        return fileReads === 2 || fileReads === 3 ? await failure() : null;
       }
 
       return [["Lima"]];
@@ -1244,7 +1333,7 @@ describe("csv session", () => {
   ])(
     "should leave focus where the user put it when a tab that arrived on $arrival fills",
     async ({ first, shown }) => {
-      let fileReads = 0;
+      let filled = false;
 
       const failure = vi
         .fn<() => Promise<never>>()
@@ -1258,11 +1347,9 @@ describe("csv session", () => {
       });
       mockIPC(async (command) => {
         if (command === "read_csv_if_moved") {
-          fileReads += 1;
-
-          return fileReads === 1
-            ? await first(failure)
-            : csvFile([["city"], ["Lima"]], "r1");
+          return filled
+            ? csvFile([["city"], ["Lima"]], "r1")
+            : await first(failure);
         }
 
         return [["Lima"]];
@@ -1296,6 +1383,7 @@ describe("csv session", () => {
       const search = screen.getByRole("textbox", { name: "search" });
 
       await userEvent.setup().click(search);
+      filled = true;
       act(() => {
         refreshTabs(() => true);
       });

@@ -111,6 +111,10 @@ function mount(
       return null;
     }
 
+    if (command === "take_watch_failure") {
+      return null;
+    }
+
     if (
       [
         "list_tags",

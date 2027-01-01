@@ -193,6 +193,15 @@ pub fn is_note_folder(rel_path: &str) -> bool {
     rel_path.split('/').next() != Some(ATTACHMENTS)
 }
 
+/// Make the next scan read a note again, even when its file shares its row's mtime.
+pub fn expire(conn: &Connection, rel_path: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE note SET updated_at = -1 WHERE path = ?1",
+        [rel_path],
+    )?;
+    Ok(())
+}
+
 /// Record a folder, answering whether it is new to the index.
 pub fn record_folder(conn: &Connection, rel_path: &str) -> rusqlite::Result<bool> {
     Ok(conn.execute(
