@@ -72,6 +72,11 @@ const typeAt = (editor: Editor, text: string) => {
   }
 };
 
+const pressBackspace = (editor: Editor) =>
+  editor.view.someProp("handleKeyDown", (handle) =>
+    handle(editor.view, new KeyboardEvent("keydown", { key: "Backspace" }))
+  );
+
 const typeInto = (text: string) => {
   const editor = new Editor({
     content: "",
@@ -226,23 +231,70 @@ describe("a heading's one line", () => {
     expect(serializeMarkdown(editor)).toBe("# he\n\n# xt");
   });
 
-  it("should turn a line break into a space when its paragraph becomes a heading", ({
+  it.each<[string, string, number, string]>([
+    ["the line above text", "\\\ntext", 1, "# X\n\ntext"],
+    ["the first of two blank lines", "\\\n\\\ntext", 1, "# X\n\ntext"],
+    ["a line with text", "one  \ntwo", 1, "# Xone\n\ntwo"],
+    ["a line that wraps in the file", "one\ntwo", 1, "# Xone\n\ntwo"],
+    ["the second of two blank lines", "\\\n\\\ntext", 2, "# X\n\ntext"],
+    ["a blank line between text", "a  \n\\\nb", 3, "a\n\n# X\n\nb"],
+    ["the last line", "one  \ntwo", 5, "one\n\n# Xtwo"],
+    ["the last line of a wrap", "one\ntwo", 5, "one\n\n# Xtwo"],
+    ["the last line in a list item", "- a  \n  b", 5, "- a\n  # Xb"],
+    ["a line in a quote", "> one  \n> two", 2, "> # Xone\n>\n> two"],
+  ])(
+    "should take only its own line when typed on %s",
+    (_name, markdown, at, expected) => {
+      const editor = new Editor({
+        content: markdown,
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection(at);
+      typeAt(editor, "# X");
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each<[string, string, number, string]>([
+    ["after text on its line", "one  \ntwo", 8, "one  \ntwo# X"],
+    [
+      "on a line in a table cell",
+      "| a |\n| - |\n| b<br>c |",
+      13,
+      "| a         |\n| --------- |\n| b<br># Xc |",
+    ],
+  ])("should stay text when typed %s", (_name, markdown, at, expected) => {
+    const editor = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    editor.commands.setTextSelection(at);
+    typeAt(editor, "# X");
+
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe(expected);
+  });
+
+  it("should give the paragraph back when a typed heading is undone with Backspace", ({
     onTestFinished,
   }) => {
     const editor = new Editor({
-      content: {
-        content: [
-          {
-            content: [
-              { text: "a", type: "text" },
-              { type: "hardBreak" },
-              { text: "b", type: "text" },
-            ],
-            type: "paragraph",
-          },
-        ],
-        type: "doc",
-      },
+      content: "one  \n\\\ntwo",
+      contentType: "markdown",
       element: document.createElement("div"),
       extensions: createEditorExtensions({}),
     });
@@ -251,10 +303,323 @@ describe("a heading's one line", () => {
       editor.destroy();
     });
 
+    editor.commands.setTextSelection(5);
+    typeAt(editor, "# ");
+
+    expect(editor.state.doc.childCount).toBe(3);
+
+    pressBackspace(editor);
+    typeAt(editor, "X");
+
+    expect(serializeMarkdown(editor)).toBe("one  \n\\# X  \ntwo");
+  });
+
+  it("should take its level from the markers typed", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "one  \ntwo",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection(5);
+    typeAt(editor, "### ");
+
+    expect(serializeMarkdown(editor)).toBe("one\n\n### two");
+  });
+
+  it.each<[string, number, string]>([
+    ["first", 2, "## Xone\n\ntwo  \nthree"],
+    ["middle", 6, "one\n\n## Xtwo\n\nthree"],
+    ["last", 10, "one  \ntwo\n\n## Xthree"],
+  ])(
+    "should take only the %s line when the caret is on it",
+    (_name, at, expected) => {
+      const editor = new Editor({
+        content: "one  \ntwo  \nthree",
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection(at);
+      editor.commands.toggleHeading({ level: 2 });
+      editor.commands.insertContentAt(
+        editor.state.selection.$from.start(),
+        "X"
+      );
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it.each<[string, string, { from: number; to: number }, string]>([
+    [
+      "the caret's line beside an inline tag's text",
+      "one  \ntwo <kbd>x</kbd> z  \nlast",
+      { from: 15, to: 15 },
+      "one\n\n## two <kbd>x</kbd> z\n\nlast",
+    ],
+    [
+      "the caret's line after a code span that wraps",
+      "`one\ntwo` z  \nlast",
+      { from: 9, to: 9 },
+      "## `one two` z\n\nlast",
+    ],
+    [
+      "the caret's line in a list item",
+      "1. a  \n   b\n2. c",
+      { from: 5, to: 5 },
+      "1. a\n   ## b\n2. c",
+    ],
+    [
+      "each selected line out of a list whose next item cannot start with a heading",
+      "1. a  \n   b\n2. c",
+      { from: 5, to: 11 },
+      "1. a\n\n## b\n\n## c",
+    ],
+    [
+      "a callout's line in place and the list line below it out of its list",
+      "> [!NOTE]\n> a\n\n- b",
+      { from: 2, to: 9 },
+      "> [!NOTE]\n>\n> ## a\n\n## b",
+    ],
+    [
+      "a quoted line in place and the list lines on both sides out of their lists",
+      "- a\n- b\n\n> c\n\n- d\n\ne",
+      { from: 3, to: 21 },
+      "## a\n\n## b\n\n> ## c\n\n## d\n\ne",
+    ],
+    [
+      "nested list lines above a sibling that is not selected",
+      "- a\n  - b\n  - c\n\nd",
+      { from: 3, to: 8 },
+      "## a\n\n## b\n\n- c\n\nd",
+    ],
+    [
+      "the caret's list line and leave the list nested under it",
+      "- a\n  - b",
+      { from: 3, to: 3 },
+      "## a\n\n- b",
+    ],
+    [
+      "the first paragraph of a list item and leave the second in the list",
+      "- a\n\n  b",
+      { from: 3, to: 3 },
+      "## a\n\n- b",
+    ],
+    [
+      "a quoted line in place when the selection ends in a table in its quote",
+      "> a\n>\n> | b   |\n> | --- |",
+      { from: 2, to: 9 },
+      "> ## a\n>\n> | b   |\n> | --- |",
+    ],
+    [
+      "quoted list lines and the divider between them",
+      "> - a\n>\n> ---\n>\n> - b",
+      { from: 4, to: 13 },
+      "## a\n\n---\n\n## b",
+    ],
+    [
+      "quoted list lines and the table between them",
+      "> - a\n>\n> | b   |\n> | --- |\n>\n> - c",
+      { from: 4, to: 21 },
+      "## a\n\n| b   |\n| --- |\n\n## c",
+    ],
+    [
+      "a list line above a divider in its item",
+      "- a\n\n  ---\n\nb",
+      { from: 3, to: 10 },
+      "## a\n\n---\n\n## b",
+    ],
+    [
+      "a list line above a table in its item",
+      "- a\n\n  | b   |\n  | --- |\n\nc",
+      { from: 3, to: 18 },
+      "## a\n\n| b   |\n| --- |\n\n## c",
+    ],
+    [
+      "the selected line of a quoted list and leave the line above it",
+      "> - a\n> - b\n\nc",
+      { from: 9, to: 16 },
+      "> - a\n\n## b\n\n## c",
+    ],
+    [
+      "a line without moving the quoted table the selection ends in",
+      "a\n\n> | b   |\n> | --- |\n> | c   |",
+      { from: 1, to: 9 },
+      "## a\n\n> | b   |\n> | --- |\n> | c   |",
+    ],
+    [
+      "a quoted line in place when the selection ends in a table cell",
+      "> a\n\n| b   |\n| --- |\n| c   |",
+      { from: 2, to: 10 },
+      "> ## a\n\n| b   |\n| --- |\n| c   |",
+    ],
+    [
+      "the selected line above a selected heading",
+      "one  \ntwo\n\n# head",
+      { from: 5, to: 12 },
+      "one\n\n## two\n\n## head",
+    ],
+    [
+      "the selected line below a selected heading",
+      "# head\n\none  \ntwo",
+      { from: 2, to: 9 },
+      "## head\n\n## one\n\ntwo",
+    ],
+    [
+      "the selected line and the whole code block below it",
+      "one  \ntwo\n\n```\na\nb\n```",
+      { from: 5, to: 11 },
+      "one\n\n## two\n\n## a b",
+    ],
+  ])("should take %s", (_name, markdown, selection, expected) => {
+    const editor = new Editor({
+      content: markdown,
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    editor.commands.setTextSelection(selection);
     editor.commands.toggleHeading({ level: 2 });
 
-    expect(editor.state.doc.firstChild?.type.name).toBe("heading");
-    expect(editor.state.doc.firstChild?.textContent).toBe("a b");
+    const saved = serializeMarkdown(editor);
+
+    editor.destroy();
+
+    expect(saved.trimEnd()).toBe(expected);
+  });
+
+  it.each<[string, string, { from: number; to: number }, string]>([
+    ["list lines", "1. a  \n   b\n2. c", { from: 5, to: 11 }, "1. a\n\nb\n\nc"],
+    [
+      "a callout's line and the list line below it",
+      "> [!NOTE]\n> a\n\n- b",
+      { from: 2, to: 9 },
+      "> [!NOTE]\n> a\n\nb",
+    ],
+    [
+      "a quoted line above a table the selection ends in",
+      "> a\n\n| b   |\n| --- |",
+      { from: 2, to: 10 },
+      "> a\n\n| b   |\n| --- |",
+    ],
+    [
+      "a quoted line above a list item that holds another list",
+      "> a\n\n- b\n  - c",
+      { from: 2, to: 9 },
+      "> a\n\nb\n\n- c",
+    ],
+  ])(
+    "should turn %s back to text on a second toggle",
+    (_name, markdown, selection, expected) => {
+      const editor = new Editor({
+        content: markdown,
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection(selection);
+      editor.commands.toggleHeading({ level: 2 });
+      editor.commands.toggleHeading({ level: 2 });
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      expect(saved.trimEnd()).toBe(expected);
+    }
+  );
+
+  it("should turn headings on both sides of a quote's edge back to text", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: "> ## a\n\n## b",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 2, to: 7 });
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("> a\n\nb");
+  });
+
+  it("should leave no empty paragraph for a break that ends the line", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: "<p>one<br><br></p><p>two</p>",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection(2);
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(
+      editor.state.doc.children.map((node) => [node.type.name, node.childCount])
+    ).toStrictEqual([
+      ["heading", 1],
+      ["paragraph", 1],
+    ]);
+  });
+
+  it("should take a whole code block", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "```\none\ntwo\n```",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection(2);
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("## one two");
+  });
+
+  it("should join the selected lines with a space", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "one  \ntwo  \nthree",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 2, to: 6 });
+    editor.commands.toggleHeading({ level: 2 });
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("## one two\n\nthree");
   });
 });
 
@@ -326,6 +691,127 @@ describe("a table cell's one paragraph", () => {
 
     expect(ran).toBeFalsy();
     expect(saved).toBe("| a   | b   |\n| --- | --- |\n| c   | d   |");
+  });
+});
+
+describe("a selected divider", () => {
+  it("should leave its quote when made a paragraph", ({ onTestFinished }) => {
+    const editor = new Editor({
+      content: "> a\n>\n> ---",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setNodeSelection(4);
+    editor.commands.setParagraph();
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("> a\n\n---");
+  });
+});
+
+describe("block shortcuts around a table", () => {
+  it("should make a list between two tables paragraphs", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: "| a   |\n| --- |\n\n- b\n\n| c   |\n| --- |",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 4, to: 21 });
+
+    expect(editor.state.selection.$from.node(-1).type.name).toBe("tableHeader");
+    expect(editor.state.selection.$to.node(-1).type.name).toBe("tableHeader");
+
+    editor.commands.setParagraph();
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe(
+      "| a   |\n| --- |\n\nb\n\n| c   |\n| --- |"
+    );
+  });
+
+  it("should not keep a line above it in a list when both are made paragraphs", ({
+    onTestFinished,
+  }) => {
+    const editor = new Editor({
+      content: "- a\n\n| b   |\n| --- |",
+      contentType: "markdown",
+      element: document.createElement("div"),
+      extensions: createEditorExtensions({}),
+    });
+
+    onTestFinished(() => {
+      editor.destroy();
+    });
+
+    editor.commands.setTextSelection({ from: 3, to: 12 });
+
+    expect(editor.state.selection.$to.node(-1).type.name).toBe("tableHeader");
+
+    editor.commands.setParagraph();
+
+    expect(serializeMarkdown(editor).trimEnd()).toBe("a\n\n| b   |\n| --- |");
+  });
+
+  it.each<[string, KeyboardEventInit]>([
+    ["paragraph", { altKey: true, key: "0" }],
+    ["heading", { altKey: true, key: "5" }],
+    ["code block", { altKey: true, key: "c" }],
+    ["numbered list", { key: "7", shiftKey: true }],
+    ["bullet list", { key: "8", shiftKey: true }],
+    ["task list", { key: "9", shiftKey: true }],
+  ])("should keep it in its quote or list on the %s shortcut", (_name, key) => {
+    const press = (markdown: string, from: number, to = from) => {
+      const editor = new Editor({
+        content: markdown,
+        contentType: "markdown",
+        element: document.createElement("div"),
+        extensions: createEditorExtensions({}),
+      });
+
+      editor.commands.setTextSelection({ from, to });
+
+      const cell = editor.state.selection.$to.node(-1).type.name;
+
+      editor.view.someProp("handleKeyDown", (handle) =>
+        handle(
+          editor.view,
+          new KeyboardEvent("keydown", { ...key, ctrlKey: true })
+        )
+      );
+
+      const saved = serializeMarkdown(editor);
+
+      editor.destroy();
+
+      return [cell, saved];
+    };
+
+    expect(press("> | b   |\n> | --- |", 5)).toStrictEqual([
+      "tableHeader",
+      "> | b   |\n> | --- |",
+    ]);
+    expect(press("- a\n  | b   |\n  | --- |", 9)).toStrictEqual([
+      "tableHeader",
+      "- a\n  | b   |\n  | --- |",
+    ]);
+    expect(
+      press("> | a   |\n> | --- |\n\n| b   |\n| --- |", 5, 16)
+    ).toStrictEqual([
+      "tableHeader",
+      "> | a   |\n> | --- |\n\n| b   |\n| --- |",
+    ]);
   });
 });
 
@@ -474,11 +960,6 @@ describe("strike input rule", () => {
     expect(typeInto("~5 minutes ~")).toBe("~5 minutes ~");
   });
 });
-
-const pressBackspace = (editor: Editor) =>
-  editor.view.someProp("handleKeyDown", (handle) =>
-    handle(editor.view, new KeyboardEvent("keydown", { key: "Backspace" }))
-  );
 
 describe("callouts", () => {
   it("should render a callout's type above its body", () => {

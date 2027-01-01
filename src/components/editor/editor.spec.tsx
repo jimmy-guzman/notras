@@ -3403,6 +3403,36 @@ describe("slash menu", () => {
     expect(handle.getContent().trimEnd()).toBe("> [!NOTE]\n> body");
   });
 
+  it("should make a heading of the blank line above text and leave the text", async () => {
+    const { editor, handle } = await mount({ initialContent: "\\\ntext" });
+    const user = userEvent.setup();
+
+    act(() => {
+      editor.commands.focus("start");
+    });
+    await user.keyboard("/h1{Enter}");
+    act(() => {
+      editor.commands.insertContent("title");
+    });
+
+    expect(handle.getContent().trimEnd()).toBe("# title\n\ntext");
+  });
+
+  it("should keep a heading picked on a list item's second line in the item", async () => {
+    const { editor, handle } = await mount({
+      initialContent: "1. a  \n   b\n2. c",
+    });
+
+    const user = userEvent.setup();
+
+    act(() => {
+      editor.commands.focus(5);
+    });
+    await user.keyboard("/h1{Enter}");
+
+    expect(handle.getContent().trimEnd()).toBe("1. a\n   # b\n2. c");
+  });
+
   it("should close the slash menu on escape and keep the typed text", async () => {
     const { editor, handle } = await mount({ initialContent: "" });
     const user = userEvent.setup();

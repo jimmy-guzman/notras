@@ -21,36 +21,21 @@ const SLASH_COMMANDS: SlashCommand[] = [
     hint: "h1",
     label: "heading 1",
     run: (editor, range) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setNode("heading", { level: 1 })
-        .run();
+      editor.chain().focus().deleteRange(range).setHeading({ level: 1 }).run();
     },
   },
   {
     hint: "h2",
     label: "heading 2",
     run: (editor, range) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setNode("heading", { level: 2 })
-        .run();
+      editor.chain().focus().deleteRange(range).setHeading({ level: 2 }).run();
     },
   },
   {
     hint: "h3",
     label: "heading 3",
     run: (editor, range) => {
-      editor
-        .chain()
-        .focus()
-        .deleteRange(range)
-        .setNode("heading", { level: 3 })
-        .run();
+      editor.chain().focus().deleteRange(range).setHeading({ level: 3 }).run();
     },
   },
   {
