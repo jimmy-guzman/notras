@@ -3,7 +3,7 @@ use specta_typescript::semantic::{Configuration, Transform};
 use tauri::Runtime;
 
 use crate::state::Ending;
-use crate::{clipboard, notes, pdf, shortcuts, watcher, windows};
+use crate::{clipboard, keyboard_layout, notes, pdf, shortcuts, watcher, windows};
 use notras_core::{MutationWarning, UnixMillis};
 
 /// The main and capture windows flush their unsaved buffers and answer
@@ -38,6 +38,10 @@ pub struct JotQueued;
 
 #[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct SearchResultQueued;
+
+/// The system's active keyboard layout changed.
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
+pub struct KeyboardLayoutChanged;
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +113,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             clipboard::read_clipboard_source,
             clipboard::read_clipboard_text,
+            keyboard_layout::keyboard_layout,
             notes::attach_file::<R>,
             notes::attach_image::<R>,
             notes::cancel_quit::<R>,
@@ -168,6 +173,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             MutationWarnings,
             IndexStatus,
             JotQueued,
+            KeyboardLayoutChanged,
             SearchResultQueued,
             SettingChanged,
             NotesDirChosen,
@@ -219,6 +225,29 @@ mod tests {
             },
         )
         .map(|body| body.deserialize().unwrap())
+    }
+
+    #[test]
+    fn should_allow_every_window_to_read_the_keyboard_layout() {
+        // Tauri checks the permission first, so the handler only has to answer.
+        let app = tauri::test::mock_builder()
+            .invoke_handler(|invoke| {
+                invoke.resolver.resolve(());
+                true
+            })
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+
+        for label in ["main", "capture", "search", "settings"] {
+            let window = tauri::WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap();
+            assert_eq!(
+                invoke(&window, "keyboard_layout", json!({})),
+                Ok(Value::Null),
+                "{label}"
+            );
+        }
     }
 
     #[test]

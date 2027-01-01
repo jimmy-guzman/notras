@@ -64,8 +64,8 @@ tauri-plugin-updater = "2"
 
 # Already in the tree through tao and wry; named here to reach
 # prefersCompactControlSizeMetrics, which is what keeps the window buttons at
-# their pre-Tahoe size, the print operation that writes a note as a PDF, and the
-# reply to a quit macOS is holding.
+# their pre-Tahoe size, the print operation that writes a note as a PDF, the
+# reply to a quit macOS is holding, and the keyboard layout and its changes.
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = "0.3"
 objc2 = "0.6"
@@ -80,12 +80,31 @@ objc2-app-kit = { version = "0.3", features = [
   "NSView",
   "NSWindow",
 ] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "CFArray",
+  "CFData",
+  "CFDictionary",
+  "CFNotificationCenter",
+  "CFString",
+  "std",
+] }
 objc2-foundation = "0.3"
 objc2-web-kit = { version = "0.3", default-features = false, features = [
   "WKWebView",
   "objc2-app-kit",
   "std",
 ] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+# Already in the tree through tao and wry, for the keymap the system layout is
+# read from and the key events that tell which layout is active.
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+gtk = "0.19"
 
 [dev-dependencies]
 rusqlite.workspace = true

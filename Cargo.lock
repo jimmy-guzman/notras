@@ -2699,12 +2699,14 @@ dependencies = [
  "clap",
  "dirs 7.0.0",
  "dispatch2",
+ "gtk",
  "log",
  "notify",
  "notify-debouncer-full",
  "notras-core",
  "objc2",
  "objc2-app-kit",
+ "objc2-core-foundation",
  "objc2-foundation",
  "objc2-web-kit",
  "rusqlite",
@@ -2725,6 +2727,7 @@ dependencies = [
  "tauri-plugin-wdio-webdriver",
  "tauri-specta",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
