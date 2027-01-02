@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.1](https://github.com/jimmy-guzman/notras/compare/v0.13.0...v0.13.1) (2027-01-02)
+
+
+### Features
+
+* **editor:** ✨ widen notes & enlarge their text ([#694](https://github.com/jimmy-guzman/notras/issues/694)) ([42b621f](https://github.com/jimmy-guzman/notras/commit/42b621f4b37caaf06ac225c277b93f51d98c05c4))
+* **icon:** ✨ draw a two-line icon, as liquid glass on macos ([#685](https://github.com/jimmy-guzman/notras/issues/685)) ([e8acc5c](https://github.com/jimmy-guzman/notras/commit/e8acc5cbdc72de81b1fdb607f4cc533974ca7b30))
+
+
+### Bug Fixes
+
+* **editor:** 🐛 keep the text around a new heading as text ([#690](https://github.com/jimmy-guzman/notras/issues/690)) ([f10cfe4](https://github.com/jimmy-guzman/notras/commit/f10cfe4a9342c44d9ba11a5aa66aaf9e90c45637))
+* **notes:** 🐛 put a note first when you search its path ([#695](https://github.com/jimmy-guzman/notras/issues/695)) ([a10e4c6](https://github.com/jimmy-guzman/notras/commit/a10e4c6a06b694b93fa146efa41a9d5c54dc9905))
+* **notes:** 🐛 show outside changes right away ([#691](https://github.com/jimmy-guzman/notras/issues/691)) ([47b6a9d](https://github.com/jimmy-guzman/notras/commit/47b6a9d11d9307b673187c7101927382c0b403ca))
+
 ## [0.13.0](https://github.com/jimmy-guzman/notras/compare/v0.12.13...v0.13.0) (2026-12-31)
 
 
