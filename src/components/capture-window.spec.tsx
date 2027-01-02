@@ -3,17 +3,27 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Editor as TiptapEditor } from "@tiptap/core";
-import { createElement } from "react";
+import { Fragment, createElement } from "react";
 import { object, parse, string } from "valibot";
 import { describe, expect, it, vi } from "vitest";
 
 import { SENTINEL } from "@/components/editor/sentinel";
+import { Toaster } from "@/components/ui/toast";
 
 import { CaptureWindow } from "./capture-window";
 
 async function mountCapture() {
   mockWindows("capture");
-  const { container } = render(createElement(CaptureWindow));
+
+  const { container } = render(
+    createElement(
+      Fragment,
+      null,
+      createElement(CaptureWindow),
+      createElement(Toaster)
+    )
+  );
+
   await waitFor(() => {
     expect(container.querySelector(".ProseMirror")).toBeInTheDocument();
   });

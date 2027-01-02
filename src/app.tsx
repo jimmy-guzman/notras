@@ -95,10 +95,6 @@ export function App() {
     tellOfUncaughtErrors(showUncaughtError);
   }, []);
 
-  if (windowKind === "capture") {
-    return <Window />;
-  }
-
   return (
     <QueryClientProvider client={queryClient}>
       <Window />

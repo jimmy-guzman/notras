@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EditorHandle } from "@/components/editor/editor";
 import { Editor } from "@/components/editor/editor";
 import type { FindHandle } from "@/components/editor/find";
-import { Toaster, toast } from "@/components/ui/toast";
+import { toast } from "@/components/ui/toast";
 import { ExpectedError } from "@/core/expected-error";
 import { createNote } from "@/data/create-note";
 import { disposeLater } from "@/lib/dispose-later";
@@ -333,8 +333,6 @@ function Capture() {
           <Chord hotkey="Mod+O" /> opens notras
         </span>
       </footer>
-      {/* This window bypasses the router, so it needs its own Toaster. */}
-      <Toaster />
     </div>
   );
 }
