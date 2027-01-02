@@ -915,7 +915,13 @@ function Settings() {
 
 export function SettingsWindow() {
   return (
-    <WindowErrorBoundary title="could not load settings">
+    <WindowErrorBoundary
+      onError={() => {
+        // The window opens hidden, and the effect that shows it is gone.
+        void showSettings();
+      }}
+      title="could not load settings"
+    >
       <Settings />
     </WindowErrorBoundary>
   );

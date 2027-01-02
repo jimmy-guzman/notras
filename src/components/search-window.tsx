@@ -18,7 +18,7 @@ import { getNotesDir } from "@/data/notes-dir";
 import { noteQueries, notesDirQuery } from "@/data/queries";
 import { disposeLater } from "@/lib/dispose-later";
 import { createQueryClient } from "@/lib/query-client";
-import { reasonOf, reportFailure } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf, reportFailure } from "@/lib/ui/failure";
 import { commands, events } from "@/server/adapters/bindings";
 
 import { CommandFailure } from "./command-failure";
@@ -234,6 +234,7 @@ function Search() {
           setDirectoryRevision((revision) => Math.max(revision, 1));
         }
       } catch (error) {
+        logIfUnexpected("could not receive search updates", error);
         notes = undefined;
 
         if (!disposed) {

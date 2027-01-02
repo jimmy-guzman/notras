@@ -1210,7 +1210,8 @@ mod tests {
 
         assert!(panicked.is_err());
 
-        let logged = LOGGED.lock().unwrap();
+        // A copy, since a failed assertion panics into the logger, which locks this.
+        let logged = LOGGED.lock().unwrap().clone();
 
         assert!(
             logged.iter().any(|line| {

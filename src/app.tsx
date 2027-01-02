@@ -49,7 +49,7 @@ async function importWindow() {
 
 const Window = await importWindow();
 
-tellOfUncaughtErrors(() => {
+function showUncaughtError() {
   // One id, so a second error updates the toast in place.
   toast.add({
     description: "The log has the details",
@@ -57,7 +57,7 @@ tellOfUncaughtErrors(() => {
     title: "something went wrong",
     type: "error",
   });
-});
+}
 
 function listenForWarnings() {
   let disposed = false;
@@ -89,6 +89,11 @@ function listenForWarnings() {
 
 export function App() {
   useEffect(() => (windowKind === null ? listenForWarnings() : undefined), []);
+
+  // In an effect, because a toast added before the toaster mounts is lost.
+  useEffect(() => {
+    tellOfUncaughtErrors(showUncaughtError);
+  }, []);
 
   if (windowKind === "capture") {
     return <Window />;

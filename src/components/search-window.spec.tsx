@@ -628,6 +628,36 @@ describe("floating note search", () => {
     expect(directoryReads).toBe(1);
   });
 
+  it("should log a bug in the folder subscription and show generic text for it", async () => {
+    const messages: unknown[] = [];
+    mount((command, args): IpcReply => {
+      if (command === "plugin:event|listen") {
+        throw Object.assign(new TypeError("no such block"), {
+          stack: "listen@app.js:1:37",
+        });
+      }
+
+      if (command === "plugin:log|log" && args && "message" in args) {
+        messages.push(args.message);
+
+        return null;
+      }
+
+      return unhandled;
+    }, false);
+
+    expect(
+      await screen.findByText("could not receive search updates")
+    ).toBeVisible();
+    expect(screen.getByText("An unexpected error")).toBeVisible();
+
+    await waitFor(() => {
+      expect(messages).toStrictEqual([
+        "could not receive search updates: TypeError: no such block\nlisten@app.js:1:37",
+      ]);
+    });
+  });
+
   it("should refresh a list when an update arrives during its first read", async () => {
     let calls = 0;
     const first = Promise.withResolvers<object[]>();

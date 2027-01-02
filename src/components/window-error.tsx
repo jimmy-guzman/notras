@@ -113,13 +113,16 @@ function windowErrorTitled(title: string) {
 /**
  * Shows a screen in place of a window whose content could not render, titled
  * with what failed. An expected failure gives its reason and renders again on
- * request. Anything else is a bug, which is logged.
+ * request. Anything else is a bug, which is logged. `onError` runs once the
+ * screen is up.
  */
 export function WindowErrorBoundary({
   children,
+  onError,
   title,
 }: {
   children: ReactNode;
+  onError?: () => void;
   title: string;
 }) {
   return (
@@ -129,6 +132,7 @@ export function WindowErrorBoundary({
           fallbackRender={windowErrorTitled(title)}
           onError={(error) => {
             logIfUnexpected(title, error);
+            onError?.();
           }}
           onReset={reset}
         >

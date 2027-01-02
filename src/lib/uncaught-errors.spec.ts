@@ -15,7 +15,9 @@ function logMessages() {
   return messages;
 }
 
-function reject(reason: string | Error | undefined) {
+function reject(
+  reason: string | { kind?: string; message: string } | undefined
+) {
   globalThis.dispatchEvent(
     Object.assign(new Event("unhandledrejection"), { reason })
   );
@@ -85,6 +87,50 @@ describe("uncaught errors", () => {
     });
   });
 
+  it("should log a thrown value that is no error with its place", async () => {
+    const messages = logMessages();
+
+    globalThis.dispatchEvent(
+      new ErrorEvent("error", {
+        colno: 37,
+        error: null,
+        filename: "app.js",
+        lineno: 1,
+        message: "null",
+      })
+    );
+
+    await vi.waitFor(() => {
+      expect(messages).toStrictEqual(["uncaught error: null at app.js:1:37"]);
+    });
+  });
+
+  it("should log two native failures that arrive together", async () => {
+    const messages = logMessages();
+
+    reject({ kind: "failed", message: "Permission denied" });
+    reject({ kind: "failed", message: "The disk is full" });
+
+    await vi.waitFor(() => {
+      expect(messages).toStrictEqual([
+        "unhandled rejection: Permission denied",
+        "unhandled rejection: The disk is full",
+      ]);
+    });
+  });
+
+  it("should log a failure that cannot turn into a string", async () => {
+    const messages = logMessages();
+
+    const failure = { message: "read failed" };
+    Object.setPrototypeOf(failure, null);
+    reject(failure);
+
+    await vi.waitFor(() => {
+      expect(messages).toStrictEqual(["unhandled rejection: read failed"]);
+    });
+  });
+
   it("should log a repeated error once until a second passes without it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(10_000);
@@ -112,6 +158,8 @@ describe("uncaught errors", () => {
     logMessages();
     const told = vi.fn<() => void>();
     tellOfUncaughtErrors(told);
+    // The tests above leave an error that nobody was told of.
+    told.mockClear();
 
     globalThis.dispatchEvent(
       new ErrorEvent("error", {
