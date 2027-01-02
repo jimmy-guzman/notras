@@ -405,11 +405,17 @@ fn named_notes(
     conn: &Connection,
     text: &TextMatch,
 ) -> Result<HashMap<String, NamedNote>, CommandError> {
-    let wanted: Vec<&str> = [Some(&text.typed), text.title.as_ref()]
-        .into_iter()
-        .flatten()
-        .map(String::as_str)
-        .collect();
+    let named_by = |wanted: &str, path: &str, title: &str| {
+        let part = named_part(path, wanted);
+        let titled = fold(wanted) == fold(title);
+        let rank = match &part {
+            Some(part) if part.start == 0 => 0,
+            _ if titled => 1,
+            Some(_) => 2,
+            None => return None,
+        };
+        Some((rank, part.filter(|_| !titled)))
+    };
     let mut statement = conn.prepare("SELECT path, title FROM note")?;
     let notes = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -417,19 +423,23 @@ fn named_notes(
     Ok(notes
         .into_iter()
         .filter_map(|(path, title)| {
-            let part = wanted.iter().find_map(|wanted| named_part(&path, wanted));
-            let titled = wanted.iter().any(|wanted| fold(wanted) == fold(&title));
-            let rank = match &part {
-                Some(part) if part.start == 0 => 0,
-                _ if titled => 1,
-                Some(_) => 2,
-                None => return None,
+            let whole = named_by(&text.typed, &path, &title);
+            let note = match whole {
+                Some((rank, part)) => NamedNote {
+                    part,
+                    rank,
+                    whole: true,
+                },
+                None => {
+                    let (rank, part) = named_by(text.title.as_ref()?, &path, &title)?;
+                    NamedNote {
+                        part,
+                        rank: rank + 3,
+                        whole: false,
+                    }
+                }
             };
-            let whole =
-                fold(&text.typed) == fold(&title) || named_part(&path, &text.typed).is_some();
-            let rank = if whole { rank } else { rank + 3 };
-            let part = part.filter(|_| !titled);
-            Some((path, NamedNote { part, rank, whole }))
+            Some((path, note))
         })
         .collect())
 }
@@ -910,11 +920,22 @@ impl ReadView {
         let Some(at) = PhraseSearch::new(&[], &self.roots).path_after_root(unquoted) else {
             return text_match(text);
         };
+        let typed = unquoted[at..].to_owned();
+        if typed.is_empty() {
+            return None;
+        }
         // With its separator, a path that opens with a dash leaves nothing out.
-        let words = text_match(&unquoted[at - 1..])?;
-        Some(TextMatch {
-            typed: unquoted[at..].to_owned(),
-            ..words
+        Some(match text_match(&unquoted[at - 1..]) {
+            Some(words) => TextMatch { typed, ..words },
+            // A filename can be all symbols. The empty phrase matches no text,
+            // so only a note with that name is found.
+            None => TextMatch {
+                asked: Some("\"\"".into()),
+                left_out: None,
+                marks: None,
+                title: None,
+                typed,
+            },
         })
     }
 
@@ -2035,6 +2056,49 @@ mod tests {
         assert_eq!(
             found_paths(&core, "draft -old"),
             ["work/titled.md", "draft.md"]
+        );
+    }
+
+    #[test]
+    fn should_order_notes_by_what_the_whole_text_names_before_its_bare_words() {
+        let (_directory, core) = library();
+        save(&core, "plan.md", "# Plan -later\nbody", 9);
+        save(&core, "plan -later.md", "# Roadmap\nbody", 1);
+
+        assert_eq!(
+            found_paths(&core, "plan -later"),
+            ["plan -later.md", "plan.md"]
+        );
+    }
+
+    #[test]
+    fn should_show_the_path_that_keeps_a_note_titled_by_the_bare_words_alone() {
+        let (_directory, core) = library();
+        save(&core, "plan -later.md", "# Plan\nbody", 1);
+        let notes = found(&core, "plan -later");
+
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            notes[0].matched_path.as_deref(),
+            Some("\u{1}plan -later\u{2}.md")
+        );
+        assert_eq!(notes[0].snippet, None);
+    }
+
+    #[test]
+    fn should_find_only_the_note_at_a_full_path_whose_filename_is_all_symbols() {
+        let (_directory, core) = library();
+        save(&core, "+.md", "# Plus\nbody", 1);
+        save(&core, "other.md", "# Other\nbody", 9);
+        let folder = core.notes_dir.to_string();
+
+        for query in [format!("{folder}/+"), format!("{folder}/+.md")] {
+            assert_eq!(found_paths(&core, &query), ["+.md"], "{query}");
+        }
+        assert!(found_paths(&core, &format!("{folder}/?")).is_empty());
+        assert_eq!(
+            found_paths(&core, &format!("{folder}/")),
+            ["other.md", "+.md"]
         );
     }
 
