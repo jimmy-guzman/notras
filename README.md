@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  A keyboard-driven notes app. Your notes are markdown files in a folder you own.
+  Yet another notes app. Your notes are markdown files you own.
 </p>
 
 <p align="center">
