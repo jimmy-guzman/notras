@@ -127,7 +127,7 @@ function SessionAlerts({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl shrink-0 flex-col gap-4 px-6 pt-6">
+    <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-4 px-6 pt-6">
       {missing ? (
         <Alert variant="destructive">
           <AlertTitle>this file is gone</AlertTitle>

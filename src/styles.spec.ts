@@ -722,16 +722,25 @@ describe("shown embeds", () => {
 });
 
 describe("reading typography", () => {
-  it("should use 16px prose with the existing reading line-height", () => {
-    expect(notePreset).toContain("--typeset-size: 1rem;");
+  it("should use 18px prose with the existing reading line-height", () => {
+    expect(notePreset).toContain("--typeset-size: 1.125rem;");
     expect(notePreset).toContain("font-size: var(--typeset-size);");
     expect(notePreset).toContain("--typeset-leading: 1.65;");
   });
 
-  it("should keep the same prose size across window widths and print", () => {
+  it("should keep the same prose size across window widths", () => {
     expect(source.match(/--typeset-size:\s*[^;]+;/gu)).toStrictEqual([
+      "--typeset-size: 1.125rem;",
       "--typeset-size: 1rem;",
     ]);
+  });
+
+  it("should measure and print paper at 16px", () => {
+    const screen = source.slice(0, source.indexOf("@media print"));
+
+    expect(blockOf(screen, ".print-sheet .typeset-note")).toContain(
+      "--typeset-size: 1rem;"
+    );
   });
 
   it("should use the same 14px code size in fences and source mode", () => {

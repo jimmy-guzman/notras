@@ -19,7 +19,7 @@ mod native {
 
     /// An inch above and below, in PostScript points.
     const BLOCK_MARGIN: f64 = 72.0;
-    /// The note surface's `max-w-2xl`, 42rem at 96dpi, in points. The side
+    /// The print sheet's column, 42rem at 96dpi, in points. The side
     /// margins are whatever the paper has left after it, so the text block
     /// and the tables fitted to it are the same width on Letter and A4, and
     /// the surface's own 24px side padding puts the text an inch in on Letter.

@@ -1087,7 +1087,7 @@ body.dragging .ProseMirror .selected-text,
   --typeset-font-body: var(--font-sans);
   --typeset-font-heading: var(--font-sans);
   --typeset-font-mono: var(--font-mono);
-  --typeset-size: 1rem;
+  --typeset-size: 1.125rem;
   --typeset-leading: 1.65;
   --typeset-flow: 1.65em;
   --typeset-rule: color-mix(in oklch, var(--foreground) 16%, transparent);
@@ -1178,6 +1178,10 @@ body.dragging .ProseMirror .selected-text,
   width: var(--print-width);
   pointer-events: none;
   visibility: hidden;
+}
+/* Paper keeps its own size, since its column does not widen with the screen's. */
+.print-sheet .typeset-note {
+  --typeset-size: 1rem;
 }
 .print-sheet .ProseMirror {
   padding-block: 0;
