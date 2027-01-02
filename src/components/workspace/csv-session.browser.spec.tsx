@@ -146,7 +146,9 @@ describe("csv sheet in a real layout", () => {
     const rows = 1000;
     const { viewport } = await mountSheet(rows);
 
-    const row = viewport.querySelector("tr[data-index='1']");
+    // A row still loading is drawn at the estimate, so it would always match.
+    const cell = await screen.findByRole("cell", { name: "r1" });
+    const row = cell.closest("tr");
     const body = viewport.querySelector("table:not([aria-hidden]) tbody");
 
     expect(body?.getBoundingClientRect().height).toBeCloseTo(
