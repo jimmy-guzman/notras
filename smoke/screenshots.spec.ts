@@ -393,6 +393,11 @@ describe("README screenshots", () => {
         if (document.activeElement instanceof HTMLElement) {
           document.activeElement.blur();
         }
+
+        // The review runs past the window, and its resolve button is last.
+        document
+          .querySelector('[aria-label="review overlapping edits"]')
+          ?.scrollTo({ behavior: "instant", top: Number.MAX_SAFE_INTEGER });
       });
       await capture(browser, window, "review");
 

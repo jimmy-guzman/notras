@@ -72,7 +72,7 @@ export const commands = {
 	exportPdf: (path: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_pdf", { path, title }, options),
 	/**
 	 * How wide in CSS pixels the default paper lays a printed note out, the
-	 * width the copy that prints is measured at: the surface's 672px, or less
+	 * width the copy that prints is measured at: the print sheet's 672px, or less
 	 * on a paper narrower than 8in.
 	 */
 	pdfLayoutWidth: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("pdf_layout_width", undefined, options),

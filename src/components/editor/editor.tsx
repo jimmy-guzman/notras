@@ -1023,7 +1023,7 @@ export function Editor(mountProps: EditorProps) {
         autocapitalize: "off",
         autocorrect: "off",
         class:
-          "typeset typeset-note mx-auto w-full max-w-2xl px-6 py-6 focus:outline-none",
+          "typeset typeset-note mx-auto w-full max-w-3xl px-6 py-6 focus:outline-none",
         spellcheck: "true",
       },
       clipboardTextSerializer: (slice, view) =>

@@ -722,16 +722,25 @@ describe("shown embeds", () => {
 });
 
 describe("reading typography", () => {
-  it("should use 16px prose with the existing reading line-height", () => {
-    expect(notePreset).toContain("--typeset-size: 1rem;");
+  it("should use 18px prose with the existing reading line-height", () => {
+    expect(notePreset).toContain("--typeset-size: 1.125rem;");
     expect(notePreset).toContain("font-size: var(--typeset-size);");
     expect(notePreset).toContain("--typeset-leading: 1.65;");
   });
 
-  it("should keep the same prose size across window widths and print", () => {
+  it("should keep the same prose size across window widths", () => {
     expect(source.match(/--typeset-size:\s*[^;]+;/gu)).toStrictEqual([
+      "--typeset-size: 1.125rem;",
       "--typeset-size: 1rem;",
     ]);
+  });
+
+  it("should measure and print paper at 16px", () => {
+    const screen = source.slice(0, source.indexOf("@media print"));
+
+    expect(blockOf(screen, ".print-sheet .typeset-note")).toContain(
+      "--typeset-size: 1rem;"
+    );
   });
 
   it("should use the same 14px code size in fences and source mode", () => {
@@ -781,13 +790,12 @@ describe("task list ladder", () => {
 });
 
 /**
- * Two node views put a wrapper between a list item and its content: a task
- * item's own content div, and `.code-block-wrapper` around a fence. Either one
- * hides Typeset's `li > ul` and `li > pre` steps, so a block that should sit on
- * the list's tighter rhythm takes the gap that separates top-level blocks
- * instead. `src/styles.css` restates both values. A re-fetch through
- * `scripts/update-typeset.sh` that moves either step would leave the
- * restatement behind at the old number, with nothing else reading both files.
+ * A task item's own content div sits between the item and its content, which
+ * hides Typeset's `li > ul` step, so a block that should sit on the list's
+ * tighter rhythm takes the gap that separates top-level blocks instead.
+ * `src/styles.css` restates the value. A re-fetch through
+ * `scripts/update-typeset.sh` that moves the step would leave the restatement
+ * behind at the old number, with nothing else reading both files.
  *
  * A list nested under a task row is the exception and is held against the
  * nested task list beside it instead. Typeset calibrated its step against a
@@ -812,9 +820,6 @@ const TYPESET_ITEM_STEP =
 const LIST_AFTER_LIST =
   /\+ :is\(ul, ol\) \{\s*margin-block-start:\s*(?<value>[\d.]+em)/u;
 
-const TYPESET_NESTED_FENCE =
-  /li > pre\) \{[^}]*?margin-block-start:\s*(?<value>calc\([^)]*\))/u;
-
 describe("nested block rhythm", () => {
   it("should restate typeset's nested step for a quote under a task row", () => {
     expect(
@@ -832,12 +837,6 @@ describe("nested block rhythm", () => {
     expect(
       firstMatch(LIST_AFTER_LIST, source, "the list after a list step")
     ).toBe(firstMatch(TYPESET_ITEM_STEP, typeset, "typeset's item step"));
-  });
-
-  it("should restate typeset's nested step for a fence in a list item", () => {
-    expect(source).toContain(
-      `margin-block-start: ${firstMatch(TYPESET_NESTED_FENCE, typeset, "typeset's nested fence step")};`
-    );
   });
 });
 

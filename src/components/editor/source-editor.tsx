@@ -61,7 +61,7 @@ export function SourceEditor({
             "aria-labelledby": config.labelledBy,
             autocapitalize: "off",
             autocorrect: "off",
-            class: "mx-auto w-full max-w-2xl px-6 py-6 focus:outline-none",
+            class: "mx-auto w-full max-w-3xl px-6 py-6 focus:outline-none",
             spellcheck: "false",
           },
         },

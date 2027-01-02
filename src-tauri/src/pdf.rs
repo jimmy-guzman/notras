@@ -19,7 +19,7 @@ mod native {
 
     /// An inch above and below, in PostScript points.
     const BLOCK_MARGIN: f64 = 72.0;
-    /// The note surface's `max-w-2xl`, 42rem at 96dpi, in points. The side
+    /// The print sheet's column, 42rem at 96dpi, in points. The side
     /// margins are whatever the paper has left after it, so the text block
     /// and the tables fitted to it are the same width on Letter and A4, and
     /// the surface's own 24px side padding puts the text an inch in on Letter.
@@ -32,7 +32,7 @@ mod native {
     /// sheet's `zoom` in `styles.css` brings its content back to this rate.
     const POINTS_PER_PIXEL: f64 = 0.75;
 
-    /// The column a paper `width` points wide prints: the surface's, or what
+    /// The column a paper `width` points wide prints: the sheet's, or what
     /// a paper too narrow for it holds between half-inch margins.
     fn printed_column(width: f64) -> f64 {
         (width - 2.0 * MIN_INLINE_MARGIN).min(COLUMN)
@@ -174,7 +174,7 @@ mod native {
 }
 
 /// How wide in CSS pixels the default paper lays a printed note out, the
-/// width the copy that prints is measured at: the surface's 672px, or less
+/// width the copy that prints is measured at: the print sheet's 672px, or less
 /// on a paper narrower than 8in.
 #[tauri::command]
 pub fn pdf_layout_width() -> Result<f64, CommandError> {
