@@ -23,6 +23,27 @@ describe(NoteLabel, () => {
     expect(screen.getByLabelText("pinned")).toBeInTheDocument();
   });
 
+  it("should leave the folder to the matched path", () => {
+    render(
+      <NoteLabel
+        note={{
+          createdAt: new Date(0),
+          folder: "work",
+          matchedPath: "work/\u0001plan.md\u0002",
+          path: "work/plan.md",
+          pinned: false,
+          snippet: null,
+          tags: [],
+          title: "Atlas",
+          updatedAt: new Date(0),
+        }}
+      />
+    );
+
+    expect(screen.getByText("Atlas")).toBeInTheDocument();
+    expect(screen.queryByText("work")).not.toBeInTheDocument();
+  });
+
   it("should highlight the matched text in the title", () => {
     render(
       <NoteLabel

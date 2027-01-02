@@ -6,6 +6,7 @@ import { parseNote } from "./frontmatter";
 export interface NoteMeta {
   createdAt: Date;
   folder: string;
+  matchedPath?: string;
   path: string;
   pinned: boolean;
   snippet: null | string;

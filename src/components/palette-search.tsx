@@ -56,6 +56,8 @@ interface NoteItemProps {
 }
 
 function NoteItem({ disabled, note, onSelect }: NoteItemProps) {
+  const context = note.matchedPath ?? note.snippet;
+
   const select = () => {
     if (!disabled) {
       onSelect(note);
@@ -71,9 +73,9 @@ function NoteItem({ disabled, note, onSelect }: NoteItemProps) {
             <CommandDetail>{tagLabel(note.tags)}</CommandDetail>
           )}
         </NoteLabel>
-        {note.snippet === null ? null : (
+        {context === null ? null : (
           <CommandDetail>
-            <Highlighted text={note.snippet} />
+            <Highlighted text={context} />
           </CommandDetail>
         )}
       </div>

@@ -1,16 +1,17 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use camino::Utf8Path;
 use cap_std::{ambient_authority, fs::Dir};
 use regex::Regex;
-use rusqlite::{Connection, OpenFlags, ToSql};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
 
 use crate::application::CommandError;
 use crate::index;
-use crate::markdown::{fold, Phrase, PhraseSearch};
+use crate::markdown::{fold, title_of, Phrase, PhraseSearch};
 use crate::relationships::{self, file_phrases, NoteGraph, NoteLink};
 use crate::scan::Scan;
 use crate::Library;
@@ -113,7 +114,7 @@ impl ReadView {
     }
 }
 
-/// One indexed note. In a search result, `title` and `snippet` wrap matched tokens in U+0001 and U+0002, which no markdown file carries.
+/// One indexed note. In a search result, `title`, `snippet` and `matched_path` wrap matched text in U+0001 and U+0002, which no markdown file carries. `matched_path` takes the place of the snippet where the note's path is why it was found.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +122,8 @@ pub struct NoteMeta {
     #[cfg_attr(feature = "bindings", specta(type = crate::UnixMillis))]
     pub created_at: i64,
     pub folder: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched_path: Option<String>,
     pub path: String,
     pub pinned: bool,
     pub snippet: Option<String>,
@@ -281,8 +284,10 @@ fn next_part(text: &str) -> (Part<'_>, &str) {
 }
 
 /// Read search text: `OR` splits the whole search, `"two words"` is a phrase of
-/// whole words, and `-word` leaves notes out of every side. A quote still open runs to the
-/// end and its last word matches from its start, so typing keeps answering.
+/// whole words, and `-word` leaves notes out of every side. Words joined by
+/// punctuation, like `budget-q3`, have to stand side by side. A quote still
+/// open runs to the end and its last word matches from its start, so typing
+/// keeps answering.
 /// `None` when no part holds a letter or digit.
 fn text_match(text: &str) -> Option<TextMatch> {
     let mut left_out = Vec::new();
@@ -311,12 +316,7 @@ fn text_match(text: &str) -> Option<TextMatch> {
         }
         let side = sides.last_mut().expect("a search has a side");
         side.typed.push(part.typed);
-        if part.quoted {
-            side.asked.push(phrase);
-        } else {
-            side.asked
-                .extend(found.iter().map(|word| format!("\"{word}\"*")));
-        }
+        side.asked.push(phrase);
     }
 
     let only_or = sides.len() > 1 && left_out.is_empty();
@@ -356,7 +356,92 @@ pub fn has_search_words(text: &str) -> bool {
 
 struct RankedNote {
     id: i64,
+    /// The part of `path` the whole search text names, where its title is not
+    /// that text.
+    named: Option<Range<usize>>,
     path: String,
+}
+
+/// A note whose path, title or filename is the whole search text.
+struct NamedNote {
+    /// The part of its path that is named, where its title is not.
+    part: Option<Range<usize>>,
+    /// 0 for a path, 1 for a title and 2 for a filename, and 3 more where only
+    /// the text without its quotes or left-out words names it.
+    rank: u8,
+    /// Whether the text as typed names it, left-out words included.
+    whole: bool,
+}
+
+/// Where the extension of the note at `path` starts.
+fn extension_at(path: &str) -> usize {
+    let name_at = path.rfind('/').map_or(0, |at| at + 1);
+    name_at + title_of(path).len()
+}
+
+/// The part of `path` that `wanted` names: the whole path or its filename,
+/// without the extension or with as much of it as is typed.
+fn named_part(path: &str, wanted: &str) -> Option<Range<usize>> {
+    let wanted = if cfg!(windows) {
+        fold(&wanted.replace('\\', "/"))
+    } else {
+        fold(wanted)
+    };
+    let stem_end = extension_at(path);
+    file_phrases(path).find_map(|file| {
+        let start = path.len() - file.text().len();
+        let stem = fold(&path[start..stem_end]);
+        if wanted == stem {
+            return Some(start..stem_end);
+        }
+        let types_extension =
+            wanted.starts_with(&stem) && fold(&path[start..]).starts_with(&wanted);
+        types_extension.then_some(start..path.len())
+    })
+}
+
+/// Each note that the whole of `text` names, by path.
+fn named_notes(
+    conn: &Connection,
+    text: &TextMatch,
+) -> Result<HashMap<String, NamedNote>, CommandError> {
+    let named_by = |wanted: &str, path: &str, title: &str| {
+        let part = named_part(path, wanted);
+        let titled = fold(wanted) == fold(title);
+        let rank = match &part {
+            Some(part) if part.start == 0 => 0,
+            _ if titled => 1,
+            Some(_) => 2,
+            None => return None,
+        };
+        Some((rank, part.filter(|_| !titled)))
+    };
+    let mut statement = conn.prepare("SELECT path, title FROM note")?;
+    let notes = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+    Ok(notes
+        .into_iter()
+        .filter_map(|(path, title)| {
+            let whole = named_by(&text.typed, &path, &title);
+            let note = match whole {
+                Some((rank, part)) => NamedNote {
+                    part,
+                    rank,
+                    whole: true,
+                },
+                None => {
+                    let (rank, part) = named_by(text.title.as_ref()?, &path, &title)?;
+                    NamedNote {
+                        part,
+                        rank: rank + 3,
+                        whole: false,
+                    }
+                }
+            };
+            Some((path, note))
+        })
+        .collect())
 }
 
 /// Every note that passes `filters` and `matches`, best first, before any limit.
@@ -371,52 +456,66 @@ fn rank_notes(
     let order = if newest_first {
         "note.updated_at DESC, note.path"
     } else {
-        "lower(note.title) IN (lower(:title), lower(:typed)) DESC, hit.titled DESC,
-         note.pinned DESC, hit.relevance, note.updated_at DESC, note.path"
+        r#"named.value NULLS LAST,
+         note.id IN (SELECT rowid FROM note_fts WHERE note_fts MATCH coalesce(:titled, '""')) DESC,
+         note.pinned DESC, hit.relevance, note.updated_at DESC, note.path"#
     };
-    // bm25 is negative on a hit and 0 without one, so weighting only the
-    // title column makes a title-hit tier. MATCH fails on NULL and on an empty
-    // expression, while an empty phrase finds nothing.
+    // MATCH fails on NULL and on an empty expression, while an empty phrase
+    // finds nothing.
     let sql = format!(
         r#"WITH hit AS MATERIALIZED (
-           SELECT rowid AS id, bm25(note_fts) AS relevance,
-                  bm25(note_fts, 0, 1, 0, 0, 0) < 0 AS titled
+           SELECT rowid AS id, bm25(note_fts) AS relevance
            FROM note_fts WHERE note_fts MATCH coalesce(:asked, '""')
          )
          SELECT note.id, note.path
          FROM note LEFT JOIN hit ON hit.id = note.id
+         LEFT JOIN json_each(:named) AS named ON named.key = note.path
          WHERE (:folder IS NULL OR note.folder = :folder)
          AND (:pinned = 0 OR note.pinned = 1)
          AND (:tag IS NULL OR note.path IN (SELECT path FROM note_tag WHERE tag = :tag))
          AND (:since IS NULL OR note.updated_at >= :since)
-         AND (:asked IS NULL OR hit.id IS NOT NULL)
-         AND note.id NOT IN (
+         AND (:asked IS NULL OR hit.id IS NOT NULL OR named.value IS NOT NULL)
+         AND (note.path IN (SELECT value FROM json_each(:whole)) OR note.id NOT IN (
            SELECT rowid FROM note_fts WHERE note_fts MATCH coalesce(:left_out, '""')
-         )
+         ))
          ORDER BY {order}"#
     );
+    let mut named = match text {
+        Some(text) => named_notes(conn, text)?,
+        None => HashMap::new(),
+    };
+    let ranks: HashMap<&String, u8> = named.iter().map(|(path, note)| (path, note.rank)).collect();
+    let ranks = serde_json::json!(ranks).to_string();
+    let whole: Vec<&String> = named
+        .iter()
+        .filter(|(_, note)| note.whole)
+        .map(|(path, _)| path)
+        .collect();
+    let whole = serde_json::json!(whole).to_string();
     let asked = text.and_then(|text| text.asked.as_ref());
+    let titled = asked.map(|asked| format!("{{title}} : ({asked})"));
     let left_out = text.and_then(|text| text.left_out.as_ref());
-    let title = text.and_then(|text| text.title.as_ref());
-    let typed = text.map(|text| &text.typed);
     let pinned_only = filters.pinned_only.unwrap_or(false);
     let mut params: Vec<(&str, &dyn ToSql)> = vec![
         (":asked", &asked),
         (":folder", &filters.folder),
         (":left_out", &left_out),
+        (":named", &ranks),
         (":pinned", &pinned_only),
         (":since", &since),
         (":tag", &filters.tag),
+        (":whole", &whole),
     ];
     if !newest_first {
-        params.push((":title", &title));
-        params.push((":typed", &typed));
+        params.push((":titled", &titled));
     }
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(params.as_slice(), |row| {
+        let path: String = row.get(1)?;
         Ok(RankedNote {
             id: row.get(0)?,
-            path: row.get(1)?,
+            named: named.remove(&path).and_then(|note| note.part),
+            path,
         })
     })?;
     rows.filter(|row| match row {
@@ -444,16 +543,43 @@ fn read_notes(
     // in the window or starts it at a sentence, so 8 keeps the mark visible.
     let mut snippet = conn.prepare(
         "SELECT snippet(note_fts, 2, char(1), char(2), '...', 8),
-                highlight(note_fts, 1, char(1), char(2))
+                highlight(note_fts, 1, char(1), char(2)),
+                highlight(note_fts, 4, char(1), char(2))
          FROM note_fts WHERE note_fts MATCH ?1 AND rowid = ?2",
     )?;
+    let mut found_by_text =
+        conn.prepare("SELECT 1 FROM note_fts WHERE note_fts MATCH ?1 AND rowid = ?2")?;
+    let in_text = text
+        .and_then(|text| text.asked.as_ref())
+        .map(|asked| format!("{{title text}} : ({asked})"));
     ranked
         .iter()
-        .map(|RankedNote { id, path }| {
-            let (context, marked_title) = match marks {
-                Some(query) => {
-                    snippet.query_row((query, id), |row| Ok((row.get(0)?, Some(row.get(1)?))))?
+        .map(|RankedNote { id, named, path }| {
+            // A note named as a file can hold none of the words.
+            let marked: Option<(Option<String>, String, String)> = match marks {
+                Some(query) => snippet
+                    .query_row((query, id), |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })
+                    .optional()?,
+                None => None,
+            };
+            let matched_path = match (text, named, &marked) {
+                (Some(_), Some(part), _) => Some(format!(
+                    "{}\u{1}{}\u{2}{}",
+                    &path[..part.start],
+                    &path[part.clone()],
+                    &path[part.end..]
+                )),
+                (_, None, Some((_, _, name)))
+                    if name.contains('\u{1}') && !found_by_text.exists((&in_text, id))? =>
+                {
+                    Some(format!("{name}{}", &path[extension_at(path)..]))
                 }
+                _ => None,
+            };
+            let (context, marked_title) = match marked {
+                Some((context, title, _)) => (context, Some(title)),
                 None => (
                     matches
                         .iter()
@@ -461,10 +587,11 @@ fn read_notes(
                     None,
                 ),
             };
+            let context = context.filter(|_| matched_path.is_none());
             let note_tags = tags
                 .query_map([path], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?;
-            let context = if context.is_none() && include_preview {
+            let context = if context.is_none() && matched_path.is_none() && include_preview {
                 let body: String = preview.query_row([id], |row| row.get(0))?;
                 crate::markdown::body_title(&body).and_then(|title| {
                     let remaining = body
@@ -481,6 +608,7 @@ fn read_notes(
                 Ok(NoteMeta {
                     created_at: row.get(0)?,
                     folder: row.get(1)?,
+                    matched_path,
                     path: row.get(2)?,
                     pinned: row.get(3)?,
                     snippet: context,
@@ -495,28 +623,37 @@ fn read_notes(
 }
 
 fn select_notes(
-    conn: &Connection,
+    view: &ReadView,
     filters: &NoteFilters,
     matches: &[HashMap<String, Option<String>>],
 ) -> Result<Vec<NoteMeta>, CommandError> {
-    let text = filters.query.as_deref().and_then(text_match);
-    let mut ranked = rank_notes(conn, filters, text.as_ref(), matches, None, false)?;
+    let text = filters
+        .query
+        .as_deref()
+        .and_then(|query| view.text_match(query));
+    let mut ranked = rank_notes(&view.conn, filters, text.as_ref(), matches, None, false)?;
     if let Some(limit) = filters.limit {
         ranked.truncate(limit as usize);
     }
     let include_preview = filters.include_preview == Some(true);
-    read_notes(conn, &ranked, text.as_ref(), matches, include_preview)
+    read_notes(&view.conn, &ranked, text.as_ref(), matches, include_preview)
 }
 
 /// The lines of the note at `id` that hold a word `marks` matches.
 fn marked_lines(conn: &Connection, id: i64, marks: &str) -> Result<Vec<FoundLine>, CommandError> {
-    let (content, text, above): (String, String, usize) = conn.query_row(
-        "SELECT content, highlight(note_fts, 2, char(1), char(2)), lines_above_body
+    let highlighted: Option<(String, String, usize)> = conn
+        .query_row(
+            "SELECT content, highlight(note_fts, 2, char(1), char(2)), lines_above_body
          FROM note_fts JOIN note ON note.id = note_fts.rowid
          WHERE note_fts MATCH ?1 AND note_fts.rowid = ?2",
-        (marks, id),
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
+            (marks, id),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    // A note named as a file can hold none of the words.
+    let Some((content, text, above)) = highlighted else {
+        return Ok(Vec::new());
+    };
     let numbers = crate::markdown::search_text_lines(&content);
     // One pair of marks holds a whole phrase, which can run over several lines.
     let mut inside = false;
@@ -720,7 +857,7 @@ fn filter_lines(
         lines
     }
 
-    let notes = select_notes(&view.conn, &NoteFilters::default(), &[])?;
+    let notes = select_notes(view, &NoteFilters::default(), &[])?;
     let links = select_links(&view.conn, true)?;
     let mut kept = Vec::new();
     for filter in &search.filters {
@@ -770,8 +907,40 @@ fn filter_lines(
 }
 
 impl ReadView {
+    /// Read search text, where a path that opens with the library folder is a
+    /// path in the library. Windows copies a path in quotes, so one pair around
+    /// it is left out.
+    fn text_match(&self, text: &str) -> Option<TextMatch> {
+        let unquoted = text.trim();
+        let unquoted = unquoted
+            .strip_prefix('"')
+            .and_then(|opened| opened.strip_suffix('"'))
+            .filter(|inner| !inner.contains('"'))
+            .unwrap_or(unquoted);
+        let Some(at) = PhraseSearch::new(&[], &self.roots).path_after_root(unquoted) else {
+            return text_match(text);
+        };
+        let typed = unquoted[at..].to_owned();
+        if typed.is_empty() {
+            return None;
+        }
+        // With its separator, a path that opens with a dash leaves nothing out.
+        Some(match text_match(&unquoted[at - 1..]) {
+            Some(words) => TextMatch { typed, ..words },
+            // A filename can be all symbols. The empty phrase matches no text,
+            // so only a note with that name is found.
+            None => TextMatch {
+                asked: Some("\"\"".into()),
+                left_out: None,
+                marks: None,
+                title: None,
+                typed,
+            },
+        })
+    }
+
     pub fn list_notes(&self, filters: &NoteFilters) -> Result<Vec<NoteMeta>, CommandError> {
-        select_notes(&self.conn, filters, &[])
+        select_notes(self, filters, &[])
     }
 
     /// Every folder a note could be filed in, empty ones included, by path.
@@ -796,7 +965,7 @@ impl ReadView {
 
     /// How the whole library connects.
     pub fn graph(&self) -> Result<NoteGraph, CommandError> {
-        let notes = select_notes(&self.conn, &NoteFilters::default(), &[])?;
+        let notes = select_notes(self, &NoteFilters::default(), &[])?;
         let links = select_links(&self.conn, false)?;
         let mentions = select_mentions(self, &notes)?;
         Ok(relationships::graph(&notes, &links, &mentions))
@@ -812,9 +981,9 @@ impl ReadView {
             ..Default::default()
         };
         if search.filters.is_empty() {
-            return select_notes(&self.conn, &filters, &[]);
+            return select_notes(self, &filters, &[]);
         }
-        let notes = select_notes(&self.conn, &NoteFilters::default(), &[])?;
+        let notes = select_notes(self, &NoteFilters::default(), &[])?;
         let links = if search.filters.iter().any(|filter| {
             matches!(
                 filter,
@@ -830,7 +999,7 @@ impl ReadView {
             .iter()
             .map(|filter| filter_matches(self, filter, &notes, &links))
             .collect::<Result<Vec<_>, _>>()?;
-        select_notes(&self.conn, &filters, &matches)
+        select_notes(self, &filters, &matches)
     }
 
     /// When a day like `2026-12-28` starts where the reader is, in Unix
@@ -865,7 +1034,7 @@ impl ReadView {
     /// Search with every matching line and the count before the limit. Titles
     /// and lines carry no marks.
     pub fn search(&self, search: &LibrarySearch) -> Result<Found, CommandError> {
-        let text = text_match(&search.text);
+        let text = self.text_match(&search.text);
         let kept = filter_lines(self, search)?;
         let matches: Vec<HashMap<String, Option<String>>> = kept
             .iter()
@@ -887,7 +1056,7 @@ impl ReadView {
         let notes = read_notes(&self.conn, &ranked, None, &[], false)?
             .into_iter()
             .zip(&ranked)
-            .map(|(note, RankedNote { id, path })| {
+            .map(|(note, RankedNote { id, path, .. })| {
                 let mut lines = match marks {
                     Some(marks) => marked_lines(&self.conn, *id, marks)?,
                     None => Vec::new(),
@@ -1179,7 +1348,8 @@ mod tests {
                 "é 中 Ⅳ ١ x_y",
                 Some("\"é\"* AND \"中\"* AND \"Ⅳ\"* AND \"١\"* AND \"x_y\"*"),
             ),
-            ("a\u{85}b\u{feff}c", Some("\"a\"* AND \"b\"* AND \"c\"*")),
+            ("a\u{85}b\u{feff}c", Some("\"a\"* AND \"b c\"*")),
+            ("budget-q3 plan", Some("\"budget q3\"* AND \"plan\"*")),
             ("a\u{301} \u{345}", Some("\"a\u{301}\"*")),
             ("nai\u{308}ve", Some("\"nai\u{308}ve\"*")),
             ("-- ! :", None),
@@ -1256,7 +1426,12 @@ mod tests {
         for case in cases {
             let text = case["text"].as_str().unwrap();
             // Lowercase, so an `OR` among the bare words is a word.
-            let bare = words(text).join(" ").to_lowercase();
+            let bare = text
+                .split_whitespace()
+                .map(|part| words(part).join("-"))
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
             assert_eq!(
                 read(text) != read(&bare),
                 case["syntax"].as_bool().unwrap(),
@@ -1634,6 +1809,348 @@ mod tests {
         for query in ["md", "markdown"] {
             assert!(palette(query).is_empty(), "{query}");
             assert!(browser(query).is_empty(), "{query}");
+        }
+    }
+
+    fn found(core: &Library, query: &str) -> Vec<NoteMeta> {
+        core.read_view()
+            .unwrap()
+            .search_notes(NoteSearch {
+                filters: vec![],
+                incomplete: false,
+                query: query.into(),
+            })
+            .unwrap()
+    }
+
+    fn found_paths(core: &Library, query: &str) -> Vec<String> {
+        found(core, query)
+            .into_iter()
+            .map(|note| note.path)
+            .collect()
+    }
+
+    #[test]
+    fn should_rank_a_title_with_every_word_above_a_title_with_some() {
+        let (_directory, core) = library();
+        save(
+            &core,
+            "some.md",
+            "---\npinned: true\n---\n# Window the note browser\na test to end all",
+            9,
+        );
+        save(
+            &core,
+            "every.md",
+            &format!(
+                "# The test note to end all notes\n{}",
+                "filler ".repeat(500)
+            ),
+            1,
+        );
+
+        assert_eq!(
+            found_paths(&core, "test note to end all"),
+            ["every.md", "some.md"]
+        );
+    }
+
+    #[test]
+    fn should_match_words_joined_by_punctuation_only_side_by_side() {
+        let (_directory, core) = library();
+        save(&core, "joined.md", "# A\nthe settings window opens", 2);
+        save(&core, "apart.md", "# B\na window for settings", 1);
+
+        assert_eq!(found_paths(&core, "settings-window"), ["joined.md"]);
+        assert_eq!(found_paths(&core, "settings-win"), ["joined.md"]);
+        assert_eq!(
+            found_paths(&core, "settings window"),
+            ["joined.md", "apart.md"]
+        );
+    }
+
+    #[test]
+    fn should_put_the_note_a_filename_or_path_names_first() {
+        let (_directory, core) = library();
+        save(&core, "work/Budget Q3.md", "# Spending\nnumbers", 1);
+        save(
+            &core,
+            "log.md",
+            "---\npinned: true\n---\n# Budget Q3.md and work/budget q3.md\nread it",
+            9,
+        );
+        save(&core, "apart.md", "# Q3\nbudget for md work", 9);
+        let full = core.notes_dir.join("work/Budget Q3.md").to_string();
+
+        for query in [
+            "budget q3",
+            "Budget Q3.",
+            "Budget Q3.m",
+            "Budget Q3.md",
+            "work/budget q3",
+            "work/Budget Q3.md",
+            full.trim_end_matches(".md"),
+            &full,
+            &format!("\"{full}\""),
+        ] {
+            assert_eq!(found_paths(&core, query)[0], "work/Budget Q3.md", "{query}");
+        }
+    }
+
+    #[test]
+    fn should_order_notes_the_text_names_by_path_then_title_then_filename() {
+        let (_directory, core) = library();
+        save(&core, "plan.md", "# Plan\nbody", 1);
+        save(&core, "other.md", "# Plan\nbody", 2);
+        save(
+            &core,
+            "work/plan.md",
+            "---\npinned: true\n---\n# Plan for work\nbody",
+            9,
+        );
+        let full = core.notes_dir.join("plan.md").to_string();
+
+        assert_eq!(
+            found_paths(&core, "plan"),
+            ["plan.md", "other.md", "work/plan.md"]
+        );
+        for query in ["plan.md", full.trim_end_matches(".md"), &full] {
+            assert_eq!(found_paths(&core, query)[0], "plan.md", "{query}");
+        }
+    }
+
+    #[test]
+    fn should_put_a_named_note_first_whatever_the_case_of_its_letters() {
+        let (_directory, core) = library();
+        save(&core, "über.md", "# Über\nbody", 1);
+        save(&core, "émile.md", "# Someone\nbody", 1);
+        save(&core, "title.md", "# Öl\nbody", 1);
+        save(
+            &core,
+            "log.md",
+            "---\npinned: true\n---\n# Über rides, Émile and Öl\nbody",
+            9,
+        );
+
+        for (query, expected) in [
+            ("über", "über.md"),
+            ("Über", "über.md"),
+            ("Émile", "émile.md"),
+            ("öl", "title.md"),
+        ] {
+            assert_eq!(found_paths(&core, query)[0], expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn should_put_a_note_first_when_its_path_holds_quotes_or_symbols() {
+        let (_directory, core) = library();
+        save(&core, "work/it's [a] 100% plan.md", "# Atlas\nbody", 1);
+        save(
+            &core,
+            "log.md",
+            "---\npinned: true\n---\n# work/it's [a] 100% plan.md\nbody",
+            9,
+        );
+
+        assert_eq!(
+            found_paths(&core, "work/it's [a] 100% plan.md")[0],
+            "work/it's [a] 100% plan.md"
+        );
+    }
+
+    #[test]
+    fn should_put_a_title_that_opens_with_a_slash_ahead_of_a_filename_without_it() {
+        let (_directory, core) = library();
+        save(&core, "work/commands.md", "# /loop\nbody", 1);
+        save(&core, "loop.md", "# Repeat\nbody", 9);
+
+        assert_eq!(found_paths(&core, "/loop")[0], "work/commands.md");
+    }
+
+    #[test]
+    fn should_find_a_note_by_its_full_path_when_its_filename_starts_with_a_dash() {
+        let (_directory, core) = library();
+        save(&core, "-draft.md", "# Atlas\nbody", 1);
+        save(&core, "log.md", "# Log\nbody", 9);
+        let full = core.notes_dir.join("-draft.md").to_string();
+
+        for query in [full.trim_end_matches(".md"), &full, &format!("\"{full}\"")] {
+            assert_eq!(found_paths(&core, query), ["-draft.md"], "{query}");
+        }
+    }
+
+    #[test]
+    fn should_read_a_quoted_path_beside_another_phrase_as_two_phrases() {
+        let (_directory, core) = library();
+        save(&core, "work/a.md", "# A\nbody", 1);
+        save(&core, "b.md", "# B plan\nbody", 1);
+        let query = format!("\"{}\" OR \"plan\"", core.notes_dir.join("work"));
+
+        assert_eq!(found_paths(&core, &query), ["b.md"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_find_a_note_by_its_path_in_the_library_written_with_backslashes() {
+        let (_directory, core) = library();
+        save(&core, "work/plan.md", "# Atlas\nbody", 1);
+
+        assert_eq!(found_paths(&core, r"work\plan.md"), ["work/plan.md"]);
+    }
+
+    #[test]
+    fn should_find_only_the_note_at_a_path_no_other_note_writes() {
+        let (_directory, core) = library();
+        save(&core, "tests/the-note.md", "# Something else\nbody", 1);
+        save(&core, "other.md", "# The tests\nthis note is not md", 9);
+        let folder = core.notes_dir.to_string();
+
+        for query in [
+            "the-note.md".to_owned(),
+            "the-note".to_owned(),
+            "tests/the-note.md".to_owned(),
+            format!("{folder}/tests/the-note.md"),
+            format!("{folder}/tests/the-no"),
+        ] {
+            assert_eq!(found_paths(&core, &query), ["tests/the-note.md"], "{query}");
+        }
+    }
+
+    #[test]
+    fn should_keep_a_note_whose_whole_name_is_typed_whatever_dashes_it_holds() {
+        let (_directory, core) = library();
+        save(&core, "work/plan -later.md", "# Atlas\nbody", 1);
+        save(&core, "draft.md", "# Pour over -Édité\nbody", 1);
+        save(&core, "audit.md", "# -changes family audit\nbody", 1);
+        save(&core, "-solo.md", "# Alone\nbody", 1);
+        let full = core.notes_dir.join("work/plan -later").to_string();
+
+        for (query, expected) in [
+            ("plan -later", "work/plan -later.md"),
+            ("plan -later.md", "work/plan -later.md"),
+            ("work/plan -later", "work/plan -later.md"),
+            (&full, "work/plan -later.md"),
+            ("pour over -édité", "draft.md"),
+            ("-changes family audit", "audit.md"),
+        ] {
+            assert_eq!(found_paths(&core, query), [expected], "{query}");
+        }
+        let solo = found(&core, "-solo");
+        assert_eq!(solo[0].path, "-solo.md");
+        assert_eq!(solo[0].matched_path.as_deref(), Some("\u{1}-solo\u{2}.md"));
+    }
+
+    #[test]
+    fn should_put_a_note_the_whole_text_names_ahead_of_one_part_of_it_names() {
+        let (_directory, core) = library();
+        save(&core, "work/plan -later.md", "# Atlas\nbody", 1);
+        save(&core, "plan.md", "# Roadmap\nbody", 9);
+        save(&core, "work/titled.md", "# Draft -old\nbody", 1);
+        save(&core, "draft.md", "# Other\nbody", 9);
+
+        assert_eq!(
+            found_paths(&core, "plan -later"),
+            ["work/plan -later.md", "plan.md"]
+        );
+        assert_eq!(
+            found_paths(&core, "draft -old"),
+            ["work/titled.md", "draft.md"]
+        );
+    }
+
+    #[test]
+    fn should_order_notes_by_what_the_whole_text_names_before_its_bare_words() {
+        let (_directory, core) = library();
+        save(&core, "plan.md", "# Plan -later\nbody", 9);
+        save(&core, "plan -later.md", "# Roadmap\nbody", 1);
+
+        assert_eq!(
+            found_paths(&core, "plan -later"),
+            ["plan -later.md", "plan.md"]
+        );
+    }
+
+    #[test]
+    fn should_show_the_path_that_keeps_a_note_titled_by_the_bare_words_alone() {
+        let (_directory, core) = library();
+        save(&core, "plan -later.md", "# Plan\nbody", 1);
+        let notes = found(&core, "plan -later");
+
+        assert_eq!(notes.len(), 1);
+        assert_eq!(
+            notes[0].matched_path.as_deref(),
+            Some("\u{1}plan -later\u{2}.md")
+        );
+        assert_eq!(notes[0].snippet, None);
+    }
+
+    #[test]
+    fn should_find_only_the_note_at_a_full_path_whose_filename_is_all_symbols() {
+        let (_directory, core) = library();
+        save(&core, "+.md", "# Plus\nbody", 1);
+        save(&core, "other.md", "# Other\nbody", 9);
+        let folder = core.notes_dir.to_string();
+
+        for query in [format!("{folder}/+"), format!("{folder}/+.md")] {
+            assert_eq!(found_paths(&core, &query), ["+.md"], "{query}");
+        }
+        assert!(found_paths(&core, &format!("{folder}/?")).is_empty());
+        assert_eq!(
+            found_paths(&core, &format!("{folder}/")),
+            ["other.md", "+.md"]
+        );
+    }
+
+    #[test]
+    fn should_leave_out_a_note_named_only_by_the_words_before_a_left_out_one() {
+        let (_directory, core) = library();
+        save(&core, "plan.md", "# Atlas\nnot later", 1);
+        save(&core, "titled.md", "# Plan\nnot later", 1);
+        save(&core, "kept.md", "# The plan\nnow", 1);
+
+        assert_eq!(found_paths(&core, "plan -later"), ["kept.md"]);
+    }
+
+    #[test]
+    fn should_leave_a_note_named_as_a_file_out_of_what_another_filter_drops() {
+        let (_directory, core) = library();
+        save(&core, "work/plan.md", "# Atlas\nbody", 1);
+        let notes = core.read_view().unwrap().search_notes(NoteSearch {
+            filters: vec![SearchFilter::Folder("home".into())],
+            incomplete: false,
+            query: "plan.md".into(),
+        });
+
+        assert!(notes.unwrap().is_empty());
+    }
+
+    #[test]
+    fn should_show_the_marked_path_in_place_of_the_snippet_where_the_path_matched() {
+        let (_directory, core) = library();
+        save(&core, "work/budget-q3.md", "# Spending\nnumbers", 1);
+        save(&core, "tea.md", "# Tea\nleaves", 1);
+
+        for (query, expected) in [
+            ("budget-q3.md", "work/\u{1}budget-q3.md\u{2}"),
+            ("budget-q3", "work/\u{1}budget-q3\u{2}.md"),
+            ("work/budget-q3.md", "\u{1}work/budget-q3.md\u{2}"),
+            ("budget", "work/\u{1}budget\u{2}-q3.md"),
+            ("work numbers", "\u{1}work\u{2}/budget-q3.md"),
+            ("tea.md", "\u{1}tea.md\u{2}"),
+        ] {
+            let notes = found(&core, query);
+            assert_eq!(notes[0].matched_path.as_deref(), Some(expected), "{query}");
+            assert_eq!(notes[0].snippet, None, "{query}");
+        }
+        for (query, snippet) in [
+            ("numbers", "\u{1}numbers\u{2}"),
+            ("spending", "numbers"),
+            ("tea", "leaves"),
+        ] {
+            let notes = found(&core, query);
+            assert_eq!(notes[0].matched_path, None, "{query}");
+            assert_eq!(notes[0].snippet.as_deref(), Some(snippet), "{query}");
         }
     }
 

@@ -334,6 +334,50 @@ describe("palette search states", () => {
     expect(screen.getByRole("option")).toHaveTextContent("a needle here");
   });
 
+  it("should highlight the matched part of a path", () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    client.setQueryData(indexStatusQuery.queryKey, { state: "ready" });
+    client.setQueryData(noteQueries.search(parseSearch("plan.md")).queryKey, [
+      {
+        createdAt: new Date(0),
+        folder: "work",
+        matchedPath: "work/\u0001plan.md\u0002",
+        path: "work/plan.md",
+        pinned: false,
+        snippet: null,
+        tags: [],
+        title: "Atlas",
+        updatedAt: new Date(0),
+      },
+    ]);
+    onTestFinished(() => {
+      client.clear();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Command shouldFilter={false}>
+          <CommandList>
+            <PaletteSearch
+              notesDir="/notes"
+              onCreate={() => {}}
+              onQueryChange={() => {}}
+              onSelectNote={() => {}}
+              query="plan.md"
+            />
+          </CommandList>
+        </Command>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText("plan.md").tagName).toBe("MARK");
+    expect(screen.getByRole("option")).toHaveTextContent("Atlaswork/plan.md");
+  });
+
   it("should offer creation only for a completed unfiltered empty result", () => {
     const { host, rerender } = mount("budget");
 
