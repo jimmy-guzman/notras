@@ -10,6 +10,16 @@ export const commands = {
 	readClipboardSource: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<ClipboardSource_Serialize | null>("read_clipboard_source", { text }, options),
 	/** The clipboard's plain text, if it holds any. */
 	readClipboardText: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_clipboard_text", undefined, options),
+	/**
+	 * What each key types on the system's keyboard layout, by
+	 * `KeyboardEvent.code`, so a chord bound to a key's position names the key
+	 * the user sees. WebKit has no Keyboard API to read this from. A key that
+	 * types nothing is left out.
+	 * 
+	 * Sync, so Tauri runs it on the main thread, where the macOS input source and
+	 * GTK keymap calls have to run.
+	 */
+	keyboardLayout: (options?: InvokeOptions) => __TAURI_INVOKE<{ [key in string]: string }>("keyboard_layout", undefined, options),
 	attachFile: (source: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("attach_file", { source }, options),
 	attachImage: (base64Data: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("attach_image", { base64Data }, options),
 	/**
@@ -119,6 +129,7 @@ export const events = {
 	appQuit: makeEvent<AppQuit, AppQuit>("app-quit"),
 	indexStatus: makeEvent<IndexStatus, IndexStatus>("index-status"),
 	jotQueued: makeEvent<JotQueued, JotQueued>("jot-queued"),
+	keyboardLayoutChanged: makeEvent<KeyboardLayoutChanged, KeyboardLayoutChanged>("keyboard-layout-changed"),
 	mutationWarnings: makeEvent<MutationWarnings, MutationWarnings>("mutation-warnings"),
 	notesChanged: makeEvent<NotesChanged, NotesChanged>("notes-changed"),
 	notesDirChosen: makeEvent<NotesDirChosen, NotesDirChosen>("notes-dir-chosen"),
@@ -326,6 +337,9 @@ export type JotContinued = {
 };
 
 export type JotQueued = null;
+
+/**  The system's active keyboard layout changed. */
+export type KeyboardLayoutChanged = null;
 
 /**
  *  Where a link to a host file leads: the tab Open With would give the file it

@@ -6392,7 +6392,7 @@ const US_KEYS = new Map([
   ["Shift+ArrowLeft", { key: "ArrowLeft", keyCode: 37 }],
   ["Shift+ArrowRight", { key: "ArrowRight", keyCode: 39 }],
   ["Shift+Backslash", { key: "|", keyCode: 220 }],
-  ["\\", { key: "\\", keyCode: 220 }],
+  ["Backslash", { key: "\\", keyCode: 220 }],
 ]);
 
 const usKeyOf = (name: string, shift: boolean) => {

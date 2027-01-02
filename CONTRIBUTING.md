@@ -6,6 +6,7 @@ You need:
 - [pnpm](https://pnpm.io), at the version `packageManager` pins in `package.json`
 - a [Rust toolchain](https://www.rust-lang.org/tools/install), with the WebAssembly target from `rustup target add wasm32-unknown-unknown`
 - the `wasm-bindgen` command, from `cargo install wasm-bindgen-cli --locked --version 0.2.130`
+- on Linux, [Tauri's system libraries](https://v2.tauri.app/start/prerequisites/#linux), and `xvfb` and `setxkbmap` for the Rust tests
 
 Then:
 

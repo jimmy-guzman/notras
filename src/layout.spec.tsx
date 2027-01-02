@@ -1545,9 +1545,9 @@ describe("layout", () => {
 
     expect(before.toString()).toBe("An ");
 
-    await user.keyboard("{Control>}\\{/Control}");
+    await user.keyboard("{Control>}[Backslash]{/Control}");
     await screen.findByRole("complementary", { name: "browse notes" });
-    await user.keyboard("{Control>}\\{/Control}");
+    await user.keyboard("{Control>}[Backslash]{/Control}");
     await waitFor(() => {
       expect(document.querySelector(".ProseMirror")).toHaveFocus();
     });
@@ -1581,7 +1581,7 @@ describe("layout", () => {
     [
       "a note browser row",
       async (user: UserEvent) => {
-        await user.keyboard("{Control>}\\{/Control}");
+        await user.keyboard("{Control>}[Backslash]{/Control}");
 
         const browser = await screen.findByRole("complementary", {
           name: "browse notes",

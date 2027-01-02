@@ -2,6 +2,7 @@ mod bindings;
 mod cli;
 mod clipboard;
 mod external_image;
+mod keyboard_layout;
 mod library;
 mod notes;
 mod pdf;
@@ -743,7 +744,8 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(keyboard_layout::follow_active_layout());
 
     #[cfg(feature = "smoke")]
     {

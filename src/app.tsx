@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Toaster, toast } from "@/components/ui/toast";
 import { createQueryClient } from "@/lib/query-client";
 import { reasonOf } from "@/lib/ui/failure";
+import { followKeyboardLayout } from "@/lib/ui/keyboard-layout";
 import { reportNoteWarnings } from "@/lib/ui/note-warnings";
 import { events } from "@/server/adapters/bindings";
 
@@ -82,6 +83,7 @@ function listenForWarnings() {
 
 export function App() {
   useEffect(() => (windowKind === null ? listenForWarnings() : undefined), []);
+  useEffect(followKeyboardLayout, []);
 
   if (windowKind === "capture") {
     return <Window />;

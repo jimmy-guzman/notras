@@ -102,7 +102,7 @@ xattr -dr com.apple.quarantine /Applications/notras.app
 
 ## Keyboard shortcuts
 
-Change a main window shortcut, quick capture or search notes under shortcuts in settings (`⌘,`). The tab number keys, `⌃⇥`, the editor's keys and the palette's, find bar's, review's and windows' own keys stay as listed.
+Change a main window shortcut, quick capture or search notes under shortcuts in settings (`⌘,`). The tab number keys, `⌃⇥`, the editor's keys and the palette's, find bar's, review's and windows' own keys stay as listed. `⌘\` and `⌘⇧\` use the key that types `\` on a US keyboard, and the app names it by what that key types on yours.
 
 <details>
 <summary>All shortcuts</summary>

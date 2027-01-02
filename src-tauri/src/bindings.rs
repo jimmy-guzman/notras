@@ -3,7 +3,7 @@ use specta_typescript::semantic::{Configuration, Transform};
 use tauri::Runtime;
 
 use crate::state::Ending;
-use crate::{clipboard, notes, pdf, shortcuts, watcher, windows};
+use crate::{clipboard, keyboard_layout, notes, pdf, shortcuts, watcher, windows};
 use notras_core::{MutationWarning, UnixMillis};
 
 /// The main and capture windows flush their unsaved buffers and answer
@@ -38,6 +38,10 @@ pub struct JotQueued;
 
 #[derive(Serialize, specta::Type, tauri_specta::Event)]
 pub struct SearchResultQueued;
+
+/// The system's active keyboard layout changed.
+#[derive(Serialize, specta::Type, tauri_specta::Event)]
+pub struct KeyboardLayoutChanged;
 
 #[derive(Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +113,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             clipboard::read_clipboard_source,
             clipboard::read_clipboard_text,
+            keyboard_layout::keyboard_layout,
             notes::attach_file::<R>,
             notes::attach_image::<R>,
             notes::cancel_quit::<R>,
@@ -168,6 +173,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
             MutationWarnings,
             IndexStatus,
             JotQueued,
+            KeyboardLayoutChanged,
             SearchResultQueued,
             SettingChanged,
             NotesDirChosen,
@@ -183,7 +189,7 @@ pub fn builder<R: Runtime>() -> tauri_specta::Builder<R> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::sync::{mpsc, Mutex};
 
@@ -219,6 +225,34 @@ mod tests {
             },
         )
         .map(|body| body.deserialize().unwrap())
+    }
+
+    /// Linux calls this from the one test that can use GDK, which needs a
+    /// display and stays on the thread that opened it.
+    pub(crate) fn assert_every_window_reads_the_keyboard_layout() {
+        let contract = builder::<tauri::test::MockRuntime>();
+        let app = tauri::test::mock_builder()
+            .invoke_handler(contract.invoke_handler())
+            .build(tauri::generate_context!(test = true))
+            .unwrap();
+
+        for label in ["main", "capture", "search", "settings"] {
+            let window = tauri::WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .unwrap();
+            let read = invoke(&window, "keyboard_layout", json!({}));
+            assert!(
+                read.as_ref()
+                    .is_ok_and(|typed| typed["Backslash"].is_string()),
+                "{label}: {read:?}"
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    #[test]
+    fn should_let_every_window_read_the_keyboard_layout() {
+        assert_every_window_reads_the_keyboard_layout();
     }
 
     #[test]

@@ -1,5 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { getKeyboardLayoutStore } from "@tanstack/react-hotkeys";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { render, renderHook, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
+
+import { followKeyboardLayout } from "@/lib/ui/keyboard-layout";
 
 import { Chord } from "./chord";
 
@@ -54,5 +59,38 @@ describe("chord", () => {
     render(<Chord hotkey="Escape" />);
 
     expect(screen.getByText("Esc")).toBeInTheDocument();
+  });
+
+  it("should name a position key by what it types on the system layout", async ({
+    onTestFinished,
+  }) => {
+    const platform = vi
+      .spyOn(navigator, "platform", "get")
+      .mockReturnValue("MacIntel");
+
+    let typed = "#";
+    mockIPC(
+      (command) =>
+        command === "keyboard_layout" ? { Backslash: typed } : null,
+      { shouldMockEvents: true }
+    );
+
+    onTestFinished(() => {
+      clearMocks();
+      getKeyboardLayoutStore().setState(() => null);
+      platform.mockRestore();
+    });
+
+    renderHook(() => {
+      useEffect(followKeyboardLayout, []);
+    });
+    render(<Chord hotkey="Mod+Shift+[Backslash]" />);
+
+    expect(await screen.findByText("⇧⌘#")).toBeInTheDocument();
+
+    typed = "\\";
+    globalThis.dispatchEvent(new Event("focus"));
+
+    expect(await screen.findByText("⇧⌘\\")).toBeInTheDocument();
   });
 });
