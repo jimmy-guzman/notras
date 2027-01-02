@@ -1028,7 +1028,9 @@ describe("markdown paste", () => {
         extensions: createEditorExtensions({
           readClipboardSource: async () => await first.promise,
           saveImage: async () => {
-            throw new Error("The disk is full");
+            throw Object.assign(new Error("The disk is full"), {
+              kind: "failed",
+            });
           },
         }),
       });
@@ -1818,7 +1820,9 @@ describe("markdown paste", () => {
         extensions: createEditorExtensions({
           readClipboardSource: async () => await first.promise,
           readClipboardText: async () => {
-            throw new Error("The clipboard is unavailable.");
+            throw Object.assign(new Error("The clipboard is unavailable."), {
+              kind: "failed",
+            });
           },
         }),
       });

@@ -605,6 +605,43 @@ describe("command palette actions", () => {
     });
   });
 
+  it("should reveal the log file", async () => {
+    const joined: unknown[] = [];
+    const revealed: unknown[] = [];
+    mockIPC((command, args) => {
+      if (command === "plugin:path|resolve_directory") {
+        return "/logs";
+      }
+
+      if (command === "plugin:path|join") {
+        joined.push(args);
+
+        return "/logs/notras.log";
+      }
+
+      if (command === "plugin:opener|reveal_item_in_dir") {
+        revealed.push(args);
+
+        return null;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+    onTestFinished(() => {
+      clearMocks();
+    });
+
+    const palette = mount("actions", []);
+    await palette.user.type(palette.input, "reveal log");
+    await palette.user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(revealed).toStrictEqual([{ paths: ["/logs/notras.log"] }]);
+    });
+
+    expect(joined).toStrictEqual([{ paths: ["/logs", "notras.log"] }]);
+  });
+
   it("should offer no pdf export away from macOS", async () => {
     openNote("projects/atlas.md");
     registerTabHandles(getTabState().activeId, {
@@ -739,6 +776,7 @@ describe("recent commands", () => {
         "theme…",
         "reindex library",
         "check for updates…",
+        "reveal log file",
         "browse folders",
         "browse tags",
         "browse history",
@@ -1075,16 +1113,12 @@ describe("recent commands", () => {
     mount("actions", []);
 
     await waitFor(() => {
-      expect(
-        logged.filter(({ command }) => command === "plugin:log|log")
-      ).toMatchObject([
-        {
-          args: {
-            message: "could not read recent commands: Storage access is denied",
-          },
-          command: "plugin:log|log",
-        },
-      ]);
+      const logs = logged.filter(({ command }) => command === "plugin:log|log");
+
+      expect(logs).toHaveLength(1);
+      expect(JSON.stringify(logs)).toContain(
+        "could not read recent commands: SecurityError: Storage access is denied"
+      );
     });
   });
 

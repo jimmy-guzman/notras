@@ -67,21 +67,15 @@ describe("note browser startup", () => {
 
     await waitFor(() => {
       expect(logged).toMatchObject([
-        {
-          args: {
-            message:
-              "could not read note browser visibility: Storage access is denied",
-          },
-          command: "plugin:log|log",
-        },
-        {
-          args: {
-            message:
-              "could not read note browser mode: Storage access is denied",
-          },
-          command: "plugin:log|log",
-        },
+        { command: "plugin:log|log" },
+        { command: "plugin:log|log" },
       ]);
+      expect(JSON.stringify(logged[0])).toContain(
+        "could not read note browser visibility: SecurityError: Storage access is denied"
+      );
+      expect(JSON.stringify(logged[1])).toContain(
+        "could not read note browser mode: SecurityError: Storage access is denied"
+      );
     });
   });
 

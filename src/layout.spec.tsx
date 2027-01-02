@@ -81,7 +81,9 @@ describe("layout", () => {
         classifications += 1;
 
         if (classifications < 3) {
-          throw new Error("classify failed");
+          throw Object.assign(new Error("classify failed"), {
+            kind: "failed",
+          });
         }
 
         return [{ kind: "note", path: "chosen.md" }];
@@ -160,6 +162,63 @@ describe("layout", () => {
       "chosen.md",
     ]);
     expect(classifications).toBe(3);
+  });
+
+  it("should not log a workspace failure that carries a reason for the user", async () => {
+    mockWindows("main");
+    const logged: unknown[] = [];
+    mockLayoutIpc((command, args) => {
+      if (command === "plugin:log|log") {
+        logged.push(args);
+      }
+
+      if (command === "get_notes_dir") {
+        throw Object.assign(new Error("The notes folder cannot be read"), {
+          kind: "failed",
+        });
+      }
+
+      if (command === "index_status") {
+        return { state: "ready" };
+      }
+
+      if (command === "list_notes" || command === "list_tags") {
+        return [];
+      }
+
+      if (command === "take_pending_open") {
+        return [];
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+      },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Layout />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("could not load the workspace");
+
+    expect(
+      screen.getByText("The notes folder cannot be read")
+    ).toBeInTheDocument();
+    expect(logged).toStrictEqual([]);
   });
 
   it("should re-read an external tab when the window regains focus", async () => {
@@ -1284,10 +1343,8 @@ describe("layout", () => {
     );
 
     await waitFor(() => {
-      expect(logged).toContainEqual(
-        expect.objectContaining({
-          message: "could not read fullscreen: Error: window is gone",
-        })
+      expect(JSON.stringify(logged)).toContain(
+        "could not read fullscreen: Error: window is gone"
       );
     });
 

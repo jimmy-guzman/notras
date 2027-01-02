@@ -1,24 +1,19 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import {
-  QueryErrorResetBoundary,
-  useQueryClient,
-  useSuspenseQueries,
-} from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQueries } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { ErrorBoundary } from "react-error-boundary";
-import type { FallbackProps } from "react-error-boundary";
 
 import { CommandPalette } from "@/components/command-palette";
 import type { PaletteMode } from "@/components/command-palette";
 import { SavedShortcuts } from "@/components/saved-shortcuts";
 import { toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { WorkspaceError } from "@/components/workspace-error";
+import { WindowErrorBoundary } from "@/components/window-error";
 import { Workspace } from "@/components/workspace/workspace";
+import { ExpectedError } from "@/core/expected-error";
 import { isNoteFile } from "@/core/links";
 import { applyIndexStatus } from "@/data/index-status";
 import { nativeCommand } from "@/data/native-command";
@@ -42,7 +37,7 @@ import {
   switchTabLibrary,
 } from "@/lib/tabs/store";
 import { libraryPath } from "@/lib/tabs/tab";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf, reportFailure } from "@/lib/ui/failure";
 import { noteFind, openSearchResult } from "@/lib/ui/find";
 import { findUpdate, offerUpdate, updatesSupported } from "@/lib/updater";
 import { commands, events } from "@/server/adapters/bindings";
@@ -95,7 +90,7 @@ function useFullscreenMark() {
           await appWindow.isFullscreen()
         );
       } catch (error) {
-        await logBestEffort(`could not read fullscreen: ${String(error)}`);
+        await logBestEffort("could not read fullscreen", error);
       }
     };
 
@@ -173,6 +168,7 @@ function usePendingJots() {
           listening = undefined;
         }
 
+        logIfUnexpected("could not receive saved captures", error);
         toast.add({
           actionProps: {
             children: "retry",
@@ -276,6 +272,11 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
           listening = undefined;
         }
 
+        const title = registered
+          ? "could not open search result"
+          : "could not receive search results";
+
+        logIfUnexpected(title, error);
         toast.add({
           actionProps: {
             children: "retry",
@@ -287,9 +288,7 @@ function usePendingSearchResults(setPaletteOpen: (open: boolean) => void) {
           description: reasonOf(error),
           id: SEARCH_DELIVERY_TOAST_ID,
           timeout: 0,
-          title: registered
-            ? "could not open search result"
-            : "could not receive search results",
+          title,
           type: "error",
         });
       }
@@ -359,6 +358,7 @@ function useWatchFailures() {
           listening = undefined;
         }
 
+        logIfUnexpected("could not check the notes folder watcher", error);
         toast.add({
           actionProps: {
             children: "retry",
@@ -398,6 +398,7 @@ async function answerSettings(answer: NotesDirSwitch_Deserialize) {
   try {
     await events.notesDirSwitch.emit(answer);
   } catch (error) {
+    logIfUnexpected(title, error);
     toast.add({
       actionProps: {
         children: "retry",
@@ -430,7 +431,7 @@ async function switchNotesDir(
       queryClient.getQueryData(notesDirQuery.queryKey) ?? notesDir;
 
     if (!(await flushPendingWrites())) {
-      throw new Error("An open note could not be saved");
+      throw new ExpectedError("An open note could not be saved");
     }
 
     const current = await switchTabLibrary(
@@ -468,11 +469,7 @@ async function answerNotesDirRequest(
   try {
     await switchNotesDir(queryClient, notesDir, path);
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not update notes folder",
-      type: "error",
-    });
+    reportFailure("could not update notes folder", error);
     await answerSettings({
       outcome: "failed",
       reason: reasonOf(error),
@@ -527,11 +524,7 @@ async function showSettings() {
   try {
     await commands.showSettings();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not open settings",
-      type: "error",
-    });
+    reportFailure("could not open settings", error);
   }
 }
 
@@ -712,11 +705,7 @@ function MainWindow() {
           }
         });
       } catch (error) {
-        toast.add({
-          description: reasonOf(error),
-          title: "could not open file",
-          type: "error",
-        });
+        reportFailure("could not open file", error);
       }
     };
 
@@ -742,7 +731,7 @@ function MainWindow() {
       try {
         persistTabs();
       } catch (error) {
-        await logBestEffort(`could not persist the tabs: ${String(error)}`);
+        await logBestEffort("could not persist the tabs", error);
       }
 
       if (await flushPendingWrites()) {
@@ -778,11 +767,7 @@ function MainWindow() {
       try {
         await commands.cancelQuit();
       } catch (error) {
-        toast.add({
-          description: reasonOf(error),
-          title: "could not cancel the quit",
-          type: "error",
-        });
+        reportFailure("could not cancel the quit", error);
       }
     };
 
@@ -833,22 +818,14 @@ function MainWindow() {
   );
 }
 
-function renderWorkspaceError({ error, resetErrorBoundary }: FallbackProps) {
-  return <WorkspaceError reason={reasonOf(error)} retry={resetErrorBoundary} />;
-}
-
 export function Layout() {
   return (
-    <QueryErrorResetBoundary>
-      {({ reset }) => (
-        <ErrorBoundary fallbackRender={renderWorkspaceError} onReset={reset}>
-          <Suspense fallback={null}>
-            <SavedShortcuts>
-              <MainWindow />
-            </SavedShortcuts>
-          </Suspense>
-        </ErrorBoundary>
-      )}
-    </QueryErrorResetBoundary>
+    <WindowErrorBoundary title="could not load the workspace">
+      <Suspense fallback={null}>
+        <SavedShortcuts>
+          <MainWindow />
+        </SavedShortcuts>
+      </Suspense>
+    </WindowErrorBoundary>
   );
 }

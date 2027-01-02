@@ -282,7 +282,7 @@ describe(useAutosave, () => {
       if (failNext) {
         failNext = false;
 
-        throw new Error("The disk is full");
+        throw new FileError({ kind: "failed", message: "The disk is full" });
       }
 
       return new Date(1);

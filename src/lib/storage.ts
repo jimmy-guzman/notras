@@ -1,8 +1,7 @@
 import { parseJson, pipe, safeParse, string } from "valibot";
 import type { GenericSchema } from "valibot";
 
-import { toast } from "@/components/ui/toast";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 
 import { logBestEffort } from "./best-effort-log";
 
@@ -20,7 +19,7 @@ export function readStored<T>(
 
     return parsed.success ? parsed.output : undefined;
   } catch (error) {
-    void logBestEffort(`${message}: ${reasonOf(error) ?? String(error)}`);
+    void logBestEffort(message, error);
 
     return undefined;
   }
@@ -35,6 +34,6 @@ export function writeStored(
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch (error) {
-    toast.add({ description: reasonOf(error), title, type: "error" });
+    reportFailure(title, error);
   }
 }

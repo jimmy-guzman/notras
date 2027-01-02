@@ -3,6 +3,7 @@ import {
   useMutation,
   useQuery,
 } from "@tanstack/react-query";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import {
   act,
   render,
@@ -14,6 +15,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { Toaster } from "@/components/ui/toast";
+import { FileError } from "@/core/errors";
 
 import { createQueryClient } from "./query-client";
 
@@ -333,5 +335,108 @@ describe(createQueryClient, () => {
         screen.queryByText("could not refresh the list")
       ).not.toBeInTheDocument();
     });
+  });
+
+  it("should log a bug in a read and show generic text for it", async () => {
+    const messages: unknown[] = [];
+    mockIPC((command, args) => {
+      if (command === "plugin:log|log" && args !== undefined) {
+        messages.push("message" in args ? args.message : undefined);
+      }
+    });
+    let failing = false;
+
+    const read = (id: string) => {
+      if (failing) {
+        throw Object.assign(new TypeError("no such block"), {
+          stack: "read@app.js:1:37",
+        });
+      }
+
+      return `list ${id}`;
+    };
+
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Toaster />
+        <List id="a" read={read} />
+      </QueryClientProvider>
+    );
+
+    await screen.findByText("list a");
+
+    failing = true;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["list", "a"] });
+    });
+
+    expect(
+      await screen.findByText("could not refresh the list")
+    ).toBeInTheDocument();
+    expect(screen.getByText("An unexpected error")).toBeInTheDocument();
+    expect(screen.queryByText(/no such block/u)).not.toBeInTheDocument();
+    expect(messages).toStrictEqual([
+      "could not refresh the list: TypeError: no such block\nread@app.js:1:37",
+    ]);
+  });
+
+  it("should log a bug in a read that has no title under its key", async () => {
+    const messages: unknown[] = [];
+    mockIPC((command, args) => {
+      if (command === "plugin:log|log" && args !== undefined) {
+        messages.push("message" in args ? args.message : undefined);
+      }
+    });
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+
+    await expect(
+      client.query({
+        queryFn: () => {
+          throw Object.assign(new TypeError("no such block"), {
+            stack: "read@app.js:1:37",
+          });
+        },
+        queryKey: ["tags"],
+      })
+    ).rejects.toThrow("no such block");
+    expect(messages).toStrictEqual([
+      'could not read ["tags"]: TypeError: no such block\nread@app.js:1:37',
+    ]);
+  });
+
+  it("should not log a read that fails for a reason the user is shown", async () => {
+    const messages: unknown[] = [];
+    mockIPC((command, args) => {
+      if (command === "plugin:log|log" && args !== undefined) {
+        messages.push("message" in args ? args.message : undefined);
+      }
+    });
+    const client = createQueryClient();
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+
+    await expect(
+      client.query({
+        queryFn: () => {
+          throw new FileError({ kind: "failed", message: "Permission denied" });
+        },
+        queryKey: ["tags"],
+      })
+    ).rejects.toThrow("Permission denied");
+    expect(messages).toStrictEqual([]);
   });
 });

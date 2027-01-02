@@ -1002,7 +1002,7 @@ describe("note persistence", () => {
         return disk;
       },
       stash: () => {
-        throw new Error("The disk is full");
+        throw new FileError({ kind: "failed", message: "The disk is full" });
       },
       write: () => {
         throw new Error("no save requested");
@@ -1246,7 +1246,10 @@ describe("note persistence", () => {
         return disk;
       },
       stash: async () => {},
-      write: async () => await Promise.reject(new Error("Permission denied")),
+      write: async () =>
+        await Promise.reject(
+          new FileError({ kind: "failed", message: "Permission denied" })
+        ),
     });
 
     note.edit({ content: "# Errands\n\nbody, mine", mode: "body" });

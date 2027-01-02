@@ -12,12 +12,13 @@ import type { LimitFunction } from "p-limit";
 import { nullable, object, parse, parseJson, pipe, string } from "valibot";
 
 import { toast } from "@/components/ui/toast";
+import { ExpectedError } from "@/core/expected-error";
 import type {
   ClipboardSource,
   ReadClipboardSource,
   ReadClipboardText,
 } from "@/lib/ui/clipboard-source";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 
 import { headingAnchors } from "./heading-anchors";
 import { cellLines } from "./table-cell";
@@ -582,11 +583,7 @@ async function pasteImage(
         .run();
     }
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not paste image",
-      type: "error",
-    });
+    reportFailure("could not paste image", error);
   } finally {
     pending.delete(paste);
   }
@@ -611,7 +608,7 @@ async function pastePlainText(
     }
 
     if (text === null || text === "") {
-      throw new Error("The clipboard holds no text");
+      throw new ExpectedError("The clipboard holds no text");
     }
 
     const { state, view } = editor;
@@ -619,11 +616,7 @@ async function pastePlainText(
     view.dispatch(state.tr.setSelection(paste.selection.resolve(state.doc)));
     replay(text);
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not paste",
-      type: "error",
-    });
+    reportFailure("could not paste", error);
   } finally {
     pending.delete(paste);
   }
@@ -745,7 +738,9 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
                   this.editor,
                   settledNow(async () => {
                     if (file === null) {
-                      throw new Error("The clipboard contains no image file");
+                      throw new ExpectedError(
+                        "The clipboard contains no image file"
+                      );
                     }
 
                     return await saveImage(file);
@@ -902,11 +897,7 @@ export const MarkdownPaste = Extension.create<MarkdownPasteOptions>({
                   .run()
               );
             } catch (error) {
-              toast.add({
-                description: reasonOf(error),
-                title: "could not paste",
-                type: "error",
-              });
+              reportFailure("could not paste", error);
 
               return false;
             }

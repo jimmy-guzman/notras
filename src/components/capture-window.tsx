@@ -6,10 +6,11 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EditorHandle } from "@/components/editor/editor";
 import { Editor } from "@/components/editor/editor";
 import type { FindHandle } from "@/components/editor/find";
-import { Toaster, toast } from "@/components/ui/toast";
+import { toast } from "@/components/ui/toast";
+import { ExpectedError } from "@/core/expected-error";
 import { createNote } from "@/data/create-note";
 import { disposeLater } from "@/lib/dispose-later";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf, reportFailure } from "@/lib/ui/failure";
 import { createFindController } from "@/lib/ui/find";
 import { commands, events } from "@/server/adapters/bindings";
 import type { Ending, JotContinued } from "@/server/adapters/bindings";
@@ -17,16 +18,13 @@ import type { Ending, JotContinued } from "@/server/adapters/bindings";
 import { Chord } from "./chord";
 import { FindBar } from "./find-bar";
 import { Titlebar } from "./titlebar";
+import { WindowErrorBoundary } from "./window-error";
 
 async function hideCapture() {
   try {
     await getCurrentWindow().hide();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not hide the capture",
-      type: "error",
-    });
+    reportFailure("could not hide the capture", error);
   }
 }
 
@@ -36,11 +34,7 @@ async function revealCapture() {
     await window.show();
     await window.setFocus();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not show the capture",
-      type: "error",
-    });
+    reportFailure("could not show the capture", error);
   }
 }
 
@@ -48,11 +42,7 @@ async function runReported(task: () => Promise<void>) {
   try {
     await task();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not save the capture",
-      type: "error",
-    });
+    reportFailure("could not save the capture", error);
   }
 }
 
@@ -72,7 +62,7 @@ function reportNewEdits(type: "info" | "warning" = "warning") {
  * carries on in the main window. ⌘⇧⌫ throws the jot away. Escape and ⌘⇧⌫ leave
  * find to its bar while it is open.
  */
-export function CaptureWindow() {
+function Capture() {
   const editorRef = useRef<EditorHandle | null>(null);
   const labelId = useId();
   const busyRef = useRef<Promise<void> | null>(null);
@@ -116,7 +106,7 @@ export function CaptureWindow() {
 
   const requireUnchangedJot = (content: string) => {
     if (readJot() !== content) {
-      throw new Error(JOT_CHANGED);
+      throw new ExpectedError(JOT_CHANGED);
     }
   };
 
@@ -157,6 +147,7 @@ export function CaptureWindow() {
         resetCapture();
       }
 
+      logIfUnexpected("could not open notras", error);
       toast.add({
         description: reasonOf(error),
         title: "could not open notras",
@@ -209,6 +200,7 @@ export function CaptureWindow() {
     } catch (error) {
       const reason = reasonOf(error);
 
+      logIfUnexpected("could not save the capture", error);
       toast.add(
         ending === "restart"
           ? {
@@ -231,11 +223,7 @@ export function CaptureWindow() {
       try {
         await commands.cancelQuit();
       } catch (cancelError) {
-        toast.add({
-          description: reasonOf(cancelError),
-          title: "could not cancel the quit",
-          type: "error",
-        });
+        reportFailure("could not cancel the quit", cancelError);
       }
 
       if (hideStarted) {
@@ -345,8 +333,14 @@ export function CaptureWindow() {
           <Chord hotkey="Mod+O" /> opens notras
         </span>
       </footer>
-      {/* This window bypasses the router, so it needs its own Toaster. */}
-      <Toaster />
     </div>
+  );
+}
+
+export function CaptureWindow() {
+  return (
+    <WindowErrorBoundary title="could not load the capture">
+      <Capture />
+    </WindowErrorBoundary>
   );
 }

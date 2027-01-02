@@ -12,6 +12,7 @@
     "check": "ultracite check --type-aware --type-check",
     "clean": "rm -rf dist target",
     "coverage": "vitest run --coverage",
+    "decode-stack": "node scripts/decode-stack.mjs",
     "dev": "tauri dev",
     "dev:web": "vite",
     "fix": "ultracite fix --type-aware --type-check",

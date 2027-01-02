@@ -17,14 +17,13 @@ import {
   CommandItem,
   CommandLoading,
 } from "@/components/ui/command";
-import { toast } from "@/components/ui/toast";
 import { contextFrom } from "@/core/links";
 import type { ConnectedNote } from "@/core/links";
 import { filenameFromTitle } from "@/core/notes";
 import { searchFolders } from "@/core/search";
 import { noteQueries } from "@/data/queries";
 import { changeNoteMetadata } from "@/lib/tabs/store";
-import { reasonOf } from "@/lib/ui/failure";
+import { reasonOf, reportFailure } from "@/lib/ui/failure";
 
 import { CommandFailure } from "./command-failure";
 
@@ -244,11 +243,7 @@ export function TagsView({
           : [...tags, name],
       }));
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update tags",
-        type: "error",
-      });
+      reportFailure("could not update tags", error);
     }
   };
 
@@ -260,11 +255,7 @@ export function TagsView({
         tags: [...tags, draftTag],
       }));
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update tags",
-        type: "error",
-      });
+      reportFailure("could not update tags", error);
     }
   };
 

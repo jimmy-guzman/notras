@@ -2,7 +2,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import type { Update } from "@tauri-apps/plugin-updater";
 
 import { toast } from "@/components/ui/toast";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import { commands } from "@/server/adapters/bindings";
 
 /**
@@ -58,11 +58,7 @@ export function offerUpdate(update: Update) {
     try {
       await installUpdate(update);
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not install the update",
-        type: "error",
-      });
+      reportFailure("could not install the update", error);
     }
 
     // Closing the offer runs `release` through `onClose`, so it waits until

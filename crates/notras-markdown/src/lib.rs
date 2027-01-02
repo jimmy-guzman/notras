@@ -985,13 +985,24 @@ export type * from "./syntax";"#;
     extern "C" {
         #[wasm_bindgen(js_namespace = console)]
         fn error(message: &str);
+
+        #[wasm_bindgen(catch, js_name = reportError)]
+        fn report_error(error: &js_sys::Error) -> Result<(), JsValue>;
     }
 
-    /// A panic aborts as a trap that carries no message, so the console
-    /// takes the message first.
+    /// A panic aborts as a trap that carries no message, so the message is
+    /// reported first. `reportError` fires the window's `error` event, where
+    /// the app logs it. Node has no `reportError`, so there the console takes
+    /// the message.
     #[wasm_bindgen(start)]
     fn report_panics() {
-        std::panic::set_hook(Box::new(|panic| error(&panic.to_string())));
+        std::panic::set_hook(Box::new(|panic| {
+            let message = panic.to_string();
+
+            if report_error(&js_sys::Error::new(&message)).is_err() {
+                error(&message);
+            }
+        }));
     }
 
     #[wasm_bindgen(js_name = readMarkdown, unchecked_return_type = "Spanned<Block>[]")]

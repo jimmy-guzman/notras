@@ -12,7 +12,7 @@ export function disposeLater(...pending: Promise<() => void>[]) {
         try {
           (await unlisten)();
         } catch (error) {
-          await logBestEffort(`could not remove a listener: ${String(error)}`);
+          await logBestEffort("could not remove a listener", error);
         }
       };
 

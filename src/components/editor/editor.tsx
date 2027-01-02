@@ -22,12 +22,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "@/components/ui/toast";
 import { ViewerDialog } from "@/components/ui/viewer-dialog";
+import { ExpectedError } from "@/core/expected-error";
 import { foldPath, isNotePath, isRelativeDestination } from "@/core/links";
 import { wikilinkParts } from "@/core/notes";
 import { attachImage } from "@/data/attach-file";
 import { styleNonce } from "@/lib/style-nonce";
 import { readClipboardSource } from "@/lib/ui/clipboard-source";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf, reportFailure } from "@/lib/ui/failure";
 import {
   attachmentDestination,
   decodeAttachmentPath,
@@ -221,7 +222,7 @@ async function readDataUrl(file: File) {
   });
   reader.addEventListener("error", () => {
     read.reject(
-      new Error(imageReadReason(reader.error), { cause: reader.error })
+      new ExpectedError(imageReadReason(reader.error), { cause: reader.error })
     );
   });
   reader.readAsDataURL(file);
@@ -303,7 +304,7 @@ function followLink(
       );
 
       if (position === undefined) {
-        throw new Error(`No heading matches "${href}".`);
+        throw new ExpectedError(`No heading matches "${href}".`);
       }
 
       view.focus();
@@ -313,6 +314,11 @@ function followLink(
           .scrollIntoView()
       );
     } catch (error) {
+      // The link's own text is what fails to decode, so that is no bug.
+      if (!(error instanceof URIError)) {
+        logIfUnexpected("could not open link", error);
+      }
+
       toast.add({
         description:
           error instanceof URIError
@@ -350,11 +356,7 @@ function followLink(
 
   // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- ProseMirror's click handler is synchronous, so the failure toast rides the rejection, whose value is unknown by the language
   openUrl(href).catch((error: unknown) => {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not open link",
-      type: "error",
-    });
+    reportFailure("could not open link", error);
   });
 }
 
@@ -1329,14 +1331,14 @@ export function Editor(mountProps: EditorProps) {
             config.documentPath === undefined ? "" : config.documentPath();
 
           if (from === null) {
-            throw new Error("Attachments live in the notes folder");
+            throw new ExpectedError("Attachments live in the notes folder");
           }
 
           const dataUrl = await readDataUrl(image);
           const base64 = dataUrl.split(",")[1] ?? "";
 
           if (base64 === "") {
-            throw new Error("The pasted image was empty");
+            throw new ExpectedError("The pasted image was empty");
           }
 
           return attachmentDestination(await attachImage(base64), from);
@@ -1434,11 +1436,7 @@ export function Editor(mountProps: EditorProps) {
               );
             } catch (error) {
               // The replacement still lands, only without the caret.
-              toast.add({
-                description: reasonOf(error),
-                title: "could not restore the caret",
-                type: "error",
-              });
+              reportFailure("could not restore the caret", error);
             }
           }
 

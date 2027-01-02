@@ -67,7 +67,7 @@ import { setTheme, themes } from "@/data/theme";
 import { logBestEffort } from "@/lib/best-effort-log";
 import { disposeLater } from "@/lib/dispose-later";
 import { useSettingChanges } from "@/lib/setting-changes";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf, reportFailure } from "@/lib/ui/failure";
 import { useFirstReadFailure } from "@/lib/ui/first-read-failure";
 import { TAB_CYCLES, TAB_JUMPS } from "@/lib/ui/shortcuts";
 import { events, SHORTCUTS_ANYWHERE } from "@/server/adapters/bindings";
@@ -80,6 +80,7 @@ import type {
 import { Chord } from "./chord";
 import { FailureNotice } from "./failure-notice";
 import { SavedShortcuts } from "./saved-shortcuts";
+import { WindowErrorBoundary } from "./window-error";
 
 // Autostart belongs to the OS and must not be invalidated by index changes.
 const autostartQuery = queryOptions({
@@ -96,7 +97,7 @@ async function showSettings() {
   } catch (error) {
     // The window is still hidden, so a toast would go unseen. Pressing ⌘,
     // again shows it from Rust.
-    await logBestEffort(`could not show settings: ${reasonOf(error)}`);
+    await logBestEffort("could not show settings", error);
   }
 }
 
@@ -104,11 +105,7 @@ async function closeSettings() {
   try {
     await getCurrentWindow().close();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not close settings",
-      type: "error",
-    });
+    reportFailure("could not close settings", error);
   }
 }
 
@@ -223,11 +220,7 @@ function NotesFolderRow() {
     } catch (error) {
       latest.current = undefined;
       setRequest(undefined);
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update notes folder",
-        type: "error",
-      });
+      reportFailure("could not update notes folder", error);
     }
   };
 
@@ -278,11 +271,7 @@ function LaunchAtLoginRow() {
       await (value ? enable() : disable());
     },
     onError: async (error) => {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not update launch at login",
-        type: "error",
-      });
+      reportFailure("could not update launch at login", error);
       // The OS holds the truth, so a failure reverts by re-reading it, and the
       // mutation stays pending until the read lands.
       await queryClient.invalidateQueries({
@@ -332,11 +321,7 @@ function AppearanceRow() {
     mutationFn: setAppearance,
     mutationKey: appearanceQuery.queryKey,
     onError: (failure) => {
-      toast.add({
-        description: reasonOf(failure),
-        title: "could not change appearance",
-        type: "error",
-      });
+      reportFailure("could not change appearance", failure);
     },
     onMutate: async (value: Appearance) => {
       await queryClient.cancelQueries({ queryKey: appearanceQuery.queryKey });
@@ -401,11 +386,7 @@ function ThemeRow() {
     mutationFn: setTheme,
     mutationKey: themeQuery.queryKey,
     onError: (failure) => {
-      toast.add({
-        description: reasonOf(failure),
-        title: "could not change theme",
-        type: "error",
-      });
+      reportFailure("could not change theme", failure);
     },
     onMutate: async (value: Theme) => {
       await queryClient.cancelQueries({ queryKey: themeQuery.queryKey });
@@ -765,6 +746,10 @@ function ShortcutsSection() {
   const { error, mutate: writeShortcuts } = useMutation({
     mutationFn: setShortcuts,
     mutationKey: shortcutsQuery.queryKey,
+    // The rows draw the failure, and code that renders cannot log.
+    onError: (failure) => {
+      logIfUnexpected("could not save the shortcuts", failure);
+    },
     onMutate: async (value: CustomShortcuts) => {
       await queryClient.cancelQueries({ queryKey: shortcutsQuery.queryKey });
       queryClient.setQueryData(shortcutsQuery.queryKey, value);
@@ -817,7 +802,7 @@ function ShortcutsSection() {
  * The settings window: sections on the left, their rows on the right. Each
  * pick saves at once. Esc and ⌘W close it.
  */
-export function SettingsWindow() {
+function Settings() {
   useSettingChanges();
   useHotkeys([
     {
@@ -925,5 +910,19 @@ export function SettingsWindow() {
         </div>
       </Tabs>
     </div>
+  );
+}
+
+export function SettingsWindow() {
+  return (
+    <WindowErrorBoundary
+      onError={() => {
+        // The window opens hidden, and the effect that shows it is gone.
+        void showSettings();
+      }}
+      title="could not load settings"
+    >
+      <Settings />
+    </WindowErrorBoundary>
   );
 }

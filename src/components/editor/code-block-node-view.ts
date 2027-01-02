@@ -7,8 +7,7 @@ import type { NodeView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { CheckIcon, CopyIcon, Maximize2Icon } from "lucide-react";
 
-import { toast } from "@/components/ui/toast";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 
 import { hasString } from "./attrs";
 import { codeBlockScrollbar } from "./code-block-scrollbar";
@@ -189,11 +188,7 @@ export function codeBlockNodeView(
         copyButton.replaceChildren(icon("copy"), "copy");
       }, 1500);
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not copy the code block",
-        type: "error",
-      });
+      reportFailure("could not copy the code block", error);
     }
   };
 

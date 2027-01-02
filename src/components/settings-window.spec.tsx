@@ -487,6 +487,54 @@ describe(SettingsWindow, () => {
     });
   });
 
+  it("should show its window when its content cannot render", async () => {
+    mockWindows("settings");
+    const autostart = Promise.withResolvers<boolean>();
+    const calls: string[] = [];
+    mockIPC(async (command) => {
+      calls.push(command);
+
+      // React cannot draw an object, so the folder row throws as it renders.
+      if (command === "get_notes_dir") {
+        return { path: "/notes" };
+      }
+
+      if (command === "plugin:autostart|is_enabled") {
+        return await autostart.promise;
+      }
+
+      if (command.startsWith("plugin:")) {
+        return 0;
+      }
+
+      throw new Error(`unexpected command: ${command}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    onTestFinished(() => {
+      client.clear();
+      clearMocks();
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SettingsWindow />
+      </QueryClientProvider>
+    );
+
+    expect(
+      await screen.findByText("could not load settings")
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(
+        calls.filter((command) => command.startsWith("plugin:window|"))
+      ).toStrictEqual(["plugin:window|show", "plugin:window|set_focus"]);
+    });
+  });
+
   it("should save the appearance the user picks", async () => {
     // happy-dom does not report macOS, and the setting exists only there.
     vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

@@ -2,7 +2,7 @@ import { QueryCache, QueryClient } from "@tanstack/react-query";
 import type { Query } from "@tanstack/react-query";
 
 import { toast } from "@/components/ui/toast";
-import { reasonOf } from "@/lib/ui/failure";
+import { logIfUnexpected, reasonOf } from "@/lib/ui/failure";
 
 async function retryFailedQueries(client: QueryClient, what: string) {
   // Explicit retry includes queries disabled since the failure.
@@ -63,6 +63,10 @@ export function createQueryClient(): QueryClient {
     queryCache: new QueryCache({
       onError: (error, query) => {
         const what = query.meta?.what;
+
+        // A failed first read is drawn where it belongs, by code that renders
+        // and so cannot log, which leaves the cache to do it.
+        logIfUnexpected(what ?? `could not read ${query.queryHash}`, error);
 
         // Several queries share a title, the note list's for one, so the title
         // is the id: Base UI updates a toast by its id, and the latest reason

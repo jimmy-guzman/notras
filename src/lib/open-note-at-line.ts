@@ -1,5 +1,4 @@
 import { sourceRow } from "@/components/editor/source-change";
-import { toast } from "@/components/ui/toast";
 import { parseNote } from "@/core/frontmatter";
 import { getNote } from "@/data/get-note";
 import {
@@ -8,7 +7,7 @@ import {
   openNote,
   openNoteAtCaret,
 } from "@/lib/tabs/store";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 
 let latest: symbol | undefined;
 
@@ -71,11 +70,7 @@ export async function openNoteAtLine(path: string, line: number) {
     }
   } catch (error) {
     if (isCurrent()) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not open the note",
-        type: "error",
-      });
+      reportFailure("could not open the note", error);
     }
   }
 }

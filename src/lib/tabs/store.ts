@@ -2,11 +2,11 @@ import { batch, createStore, useSelector } from "@tanstack/react-store";
 import type { ReadonlyStore } from "@tanstack/react-store";
 
 import type { SaveStatus } from "@/components/editor/use-autosave";
-import { toast } from "@/components/ui/toast";
+import { ExpectedError } from "@/core/expected-error";
 import type { FrontmatterEdit } from "@/core/frontmatter";
 import { rememberNote } from "@/lib/recent-notes";
 import { readStored } from "@/lib/storage";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import type { PendingOpen } from "@/server/adapters/bindings";
 
 import type { ClosedTab, Tab, TabState } from "./tab";
@@ -156,11 +156,7 @@ function setState(next: TabState) {
   try {
     persistTabs();
   } catch (error) {
-    toast.add({
-      description: reasonOf(error),
-      title: "could not remember tabs",
-      type: "error",
-    });
+    reportFailure("could not remember tabs", error);
   }
 }
 
@@ -586,7 +582,7 @@ export async function changeNoteMetadata(
     tab === undefined ? undefined : handles.get(tab.id)?.editMetadata;
 
   if (apply === undefined) {
-    throw new Error("The note is still opening");
+    throw new ExpectedError("The note is still opening");
   }
 
   await apply(edit);

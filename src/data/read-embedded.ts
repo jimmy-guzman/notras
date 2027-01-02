@@ -1,4 +1,5 @@
 import { imageTag } from "@/components/editor/image-tag";
+import { ExpectedError } from "@/core/expected-error";
 import { parseNote } from "@/core/frontmatter";
 import { isImageName, linkResolver, resolveImage } from "@/core/links";
 import type { NoteMeta } from "@/core/notes";
@@ -61,7 +62,9 @@ export async function readEmbedded(
   }
 
   if (unreadable.length > 0) {
-    throw new Error(`Could not read these folders: ${unreadable.join(", ")}`);
+    throw new ExpectedError(
+      `Could not read these folders: ${unreadable.join(", ")}`
+    );
   }
 
   return null;

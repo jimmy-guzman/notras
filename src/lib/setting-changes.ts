@@ -2,9 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { toast } from "@/components/ui/toast";
 import { appearanceQuery, shortcutsQuery, themeQuery } from "@/data/queries";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import { events } from "@/server/adapters/bindings";
 import type { SettingKey } from "@/server/adapters/bindings";
 
@@ -52,11 +51,7 @@ function listenForSettingChanges(queryClient: QueryClient) {
         unlisten = stop;
       }
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not receive setting changes",
-        type: "error",
-      });
+      reportFailure("could not receive setting changes", error);
     }
   };
 

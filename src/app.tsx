@@ -3,8 +3,9 @@ import { useEffect } from "react";
 
 import { Toaster, toast } from "@/components/ui/toast";
 import { createQueryClient } from "@/lib/query-client";
-import { reasonOf } from "@/lib/ui/failure";
+import { reportFailure } from "@/lib/ui/failure";
 import { reportNoteWarnings } from "@/lib/ui/note-warnings";
+import { tellOfUncaughtErrors } from "@/lib/uncaught-errors";
 import { events } from "@/server/adapters/bindings";
 
 const queryClient = createQueryClient();
@@ -48,6 +49,16 @@ async function importWindow() {
 
 const Window = await importWindow();
 
+function showUncaughtError() {
+  // One id, so a second error updates the toast in place.
+  toast.add({
+    description: "The log has the details",
+    id: "uncaught error",
+    title: "something went wrong",
+    type: "error",
+  });
+}
+
 function listenForWarnings() {
   let disposed = false;
   let unlisten: (() => void) | undefined;
@@ -64,11 +75,7 @@ function listenForWarnings() {
         unlisten = stop;
       }
     } catch (error) {
-      toast.add({
-        description: reasonOf(error),
-        title: "could not receive file warnings",
-        type: "error",
-      });
+      reportFailure("could not receive file warnings", error);
     }
   };
 
@@ -83,9 +90,10 @@ function listenForWarnings() {
 export function App() {
   useEffect(() => (windowKind === null ? listenForWarnings() : undefined), []);
 
-  if (windowKind === "capture") {
-    return <Window />;
-  }
+  // In an effect, because a toast added before the toaster mounts is lost.
+  useEffect(() => {
+    tellOfUncaughtErrors(showUncaughtError);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
