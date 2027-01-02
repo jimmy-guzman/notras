@@ -32,7 +32,7 @@ mod native {
     /// sheet's `zoom` in `styles.css` brings its content back to this rate.
     const POINTS_PER_PIXEL: f64 = 0.75;
 
-    /// The column a paper `width` points wide prints: the surface's, or what
+    /// The column a paper `width` points wide prints: the sheet's, or what
     /// a paper too narrow for it holds between half-inch margins.
     fn printed_column(width: f64) -> f64 {
         (width - 2.0 * MIN_INLINE_MARGIN).min(COLUMN)
@@ -174,7 +174,7 @@ mod native {
 }
 
 /// How wide in CSS pixels the default paper lays a printed note out, the
-/// width the copy that prints is measured at: the surface's 672px, or less
+/// width the copy that prints is measured at: the print sheet's 672px, or less
 /// on a paper narrower than 8in.
 #[tauri::command]
 pub fn pdf_layout_width() -> Result<f64, CommandError> {

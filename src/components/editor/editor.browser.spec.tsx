@@ -105,3 +105,90 @@ describe("caret in a block that scrolls sideways", () => {
     }
   );
 });
+
+/** The gap above each of a note's blocks, from the one before it. */
+function gapsAbove(blocks: string) {
+  const boxes = Array.from(document.querySelectorAll(blocks), (block) =>
+    block.getBoundingClientRect()
+  );
+
+  return boxes
+    .slice(1)
+    .map((box, index) => box.top - (boxes[index]?.bottom ?? 0));
+}
+
+describe("space around a code block", () => {
+  it("should match the gap between two paragraphs", async () => {
+    mountNote("one\n\ntwo\n\n```ts\nconst a = 1;\n```\n\nthree", 0);
+
+    await waitFor(() => {
+      const [paragraphs = 0, ...fence] = gapsAbove(
+        ".ProseMirror > p, .ProseMirror pre"
+      );
+
+      expect(paragraphs).toBeGreaterThan(0);
+      expect(fence).toHaveLength(2);
+
+      for (const gap of fence) {
+        expect(gap).toBeCloseTo(paragraphs, 0);
+      }
+    });
+  });
+
+  it("should match the gap between two paragraphs above a diagram that cannot be drawn", async () => {
+    mountNote("one\n\ntwo\n\n```mermaid\nflowchart TD\n  A[\n```", 0);
+
+    await waitFor(() => {
+      const [paragraphs = 0, reason] = gapsAbove(
+        ".ProseMirror > p, .ProseMirror .code-block-reason"
+      );
+
+      expect(paragraphs).toBeGreaterThan(0);
+      expect(reason).toBeCloseTo(paragraphs, 0);
+    });
+  });
+
+  it("should match the gap above a quote inside a list item", async () => {
+    mountNote(
+      "- one\n\n  ```ts\n  const a = 1;\n  ```\n\n- two\n\n  > quote",
+      0
+    );
+
+    await waitFor(() => {
+      const [fence] = gapsAbove(
+        ".ProseMirror li:first-child > p, .ProseMirror li pre"
+      );
+
+      const [quote] = gapsAbove(
+        ".ProseMirror li:last-child > p, .ProseMirror li blockquote"
+      );
+
+      expect(fence).toBeGreaterThan(0);
+      expect(fence).toBeCloseTo(quote ?? 0, 0);
+    });
+  });
+
+  it("should open a callout with a code block where it would open a paragraph", async () => {
+    mountNote(
+      "> [!NOTE]\n> one\n\ntwo\n\n> [!NOTE]\n> ```ts\n> const a = 1;\n> ```",
+      0
+    );
+
+    await waitFor(() => {
+      const [paragraph = 0, fence] = Array.from(
+        document.querySelectorAll(
+          ".ProseMirror blockquote p, .ProseMirror blockquote pre"
+        ),
+        (block) =>
+          block.getBoundingClientRect().top -
+          (block
+            .closest("blockquote")
+            ?.querySelector("[data-callout-title]")
+            ?.getBoundingClientRect().bottom ?? 0)
+      );
+
+      expect(paragraph).toBeGreaterThan(0);
+      expect(fence).toBeCloseTo(paragraph, 0);
+    });
+  });
+});
