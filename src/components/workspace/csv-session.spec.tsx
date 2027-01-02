@@ -46,7 +46,7 @@ interface SheetMount {
 async function mountSheet({
   file,
   read,
-  rowHeight = () => 49,
+  rowHeight = () => 55,
   rows,
   scrollHeight,
 }: SheetMount) {
@@ -117,7 +117,7 @@ async function mountSheet({
 
 /** Rows that alternate one line and a wrapped line and a half. */
 function alternatingRowHeight(index: number) {
-  return index % 2 === 0 ? 49 : 73;
+  return index % 2 === 0 ? 55 : 82;
 }
 
 function spacerHeight(row: HTMLElement | undefined) {
@@ -150,13 +150,13 @@ function drawnSheet() {
 function drawnHeight() {
   const { indexes, spacers } = drawnSheet();
 
-  return spacers + indexes.length * 49 + 100;
+  return spacers + indexes.length * 55 + 100;
 }
 
 /** The index of the drawn row that covers the top of the viewport, if one does. */
 function rowAtTop(
   viewport: Element,
-  rowHeight: (index: number) => number = () => 49
+  rowHeight: (index: number) => number = () => 55
 ) {
   const { above, indexes } = drawnSheet();
 
@@ -656,7 +656,7 @@ describe("csv session", () => {
       rows: 1_000_000,
       scrollHeight: 33_000_100,
     },
-    { file: "many pages", last: "r1999", rows: 2000, scrollHeight: 98_100 },
+    { file: "many pages", last: "r1999", rows: 2000, scrollHeight: 110_100 },
   ])(
     "should reach the last row of a file of $file",
     async ({ last, rows, scrollHeight }) => {
@@ -668,7 +668,7 @@ describe("csv session", () => {
         600
       );
       vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(
-        49
+        55
       );
       vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
         scrollHeight
@@ -772,10 +772,10 @@ describe("csv session", () => {
         ]);
       },
       rows,
-      scrollHeight: () => 98_100,
+      scrollHeight: () => 110_100,
     });
 
-    viewport.scrollTop = 97_500;
+    viewport.scrollTop = 109_500;
     fireEvent.scroll(viewport);
 
     const retry = await screen.findByRole("button", { name: "retry" });
@@ -794,7 +794,7 @@ describe("csv session", () => {
       await screen.findByRole("cell", { name: "r1999" })
     ).toBeInTheDocument();
     expect(asked.filter((start) => start === 1792)).toHaveLength(2);
-    expect(viewport.scrollTop).toBe(97_500);
+    expect(viewport.scrollTop).toBe(109_500);
     expect(viewport.closest("[inert]")).toBeNull();
     expect(viewport).toHaveFocus();
   });
@@ -819,7 +819,7 @@ describe("csv session", () => {
         ]);
       },
       rows: 2000,
-      scrollHeight: () => 98_100,
+      scrollHeight: () => 110_100,
     });
 
     expect(
@@ -910,8 +910,8 @@ describe("csv session", () => {
 
   it.each([
     { after: 1_000_100, before: 1_000_000, change: "grows" },
-    { after: 700_000, before: 600_000, change: "crosses the height limit" },
-    { after: 600_000, before: 1_000_000, change: "shrinks under the limit" },
+    { after: 700_000, before: 550_000, change: "crosses the height limit" },
+    { after: 550_000, before: 1_000_000, change: "shrinks under the limit" },
   ])(
     "should keep rows in the viewport when a deep file $change",
     async ({ after, before }) => {
@@ -955,10 +955,10 @@ describe("csv session", () => {
 
   it("should keep the row at the top when a row above it measures taller past the limit", async () => {
     const reach = 33_000_100 - 600;
-    const scale = (reach + 49_000_000 - 33_000_000) / reach;
-    const top = Math.floor((30_000_000 * scale) / 49);
+    const scale = (reach + 55_000_000 - 33_000_000) / reach;
+    const top = Math.floor((30_000_000 * scale) / 55);
     const tall = top - 5;
-    const rowHeight = (index: number) => (index === tall ? 490 : 49);
+    const rowHeight = (index: number) => (index === tall ? 490 : 55);
 
     const { viewport } = await mountSheet({
       read: (start) =>
@@ -979,10 +979,10 @@ describe("csv session", () => {
     expect(rowAtTop(viewport, rowHeight)).toBe(top);
 
     // The scrollbar lands where the corrected rows map to on the new scale.
-    const measured = (reach + 49_000_441 - 33_000_000) / reach;
+    const measured = (reach + 55_000_435 - 33_000_000) / reach;
 
     expect(viewport.scrollTop).toBeCloseTo(
-      (30_000_000 * scale + 441) / measured,
+      (30_000_000 * scale + 435) / measured,
       0
     );
   });
@@ -1397,13 +1397,12 @@ describe("csv session", () => {
 
   it.each([
     { key: "{ArrowDown}", rows: 1 },
-    { key: "{PageDown}", rows: 11 },
-    { key: " ", rows: 11 },
+    { key: "{PageDown}", rows: 10 },
+    { key: " ", rows: 10 },
     { key: "{ArrowUp}", rows: -1 },
-    { key: "{PageUp}", rows: -11 },
-    { key: "{Shift>} {/Shift}", rows: -11 },
-    { key: "{Alt>}{ArrowDown}{/Alt}", rows: 11 },
-    { key: "{Meta>}{ArrowDown}{/Meta}", rows: 0 },
+    { key: "{PageUp}", rows: -10 },
+    { key: "{Shift>} {/Shift}", rows: -10 },
+    { key: "{Alt>}{ArrowDown}{/Alt}", rows: 10 },
   ])(
     "should move the rows $key steps by, and no more, past the height limit",
     async ({ key, rows }) => {
@@ -1438,7 +1437,7 @@ describe("csv session", () => {
       read: (start) =>
         Array.from({ length: 256 }, (_, row) => [`r${start + row}`]),
       rows: 2000,
-      scrollHeight: () => 98_100,
+      scrollHeight: () => 110_100,
     });
 
     viewport.scrollTop = 49_000;
@@ -1448,7 +1447,24 @@ describe("csv session", () => {
     expect(viewport.scrollTop).toBe(49_000);
   });
 
-  it("should leave a key with Cmd or Ctrl to the browser past the height limit", async () => {
+  it("should leave End with Shift or Option to the browser", async () => {
+    const { viewport } = await mountSheet({
+      read: (start) =>
+        Array.from({ length: 256 }, (_, row) => [`r${start + row}`]),
+      rows: 2000,
+      scrollHeight: () => 110_100,
+    });
+
+    expect(
+      fireEvent.keyDown(viewport, { key: "End", shiftKey: true })
+    ).toBeTruthy();
+    expect(
+      fireEvent.keyDown(viewport, { altKey: true, key: "End" })
+    ).toBeTruthy();
+    expect(viewport.scrollTop).toBe(0);
+  });
+
+  it("should leave a page key with Cmd or Ctrl to the browser past the height limit", async () => {
     const { viewport } = await mountSheet({
       read: (start) =>
         Array.from({ length: 256 }, (_, row) => [`r${start + row}`]),
@@ -1460,7 +1476,7 @@ describe("csv session", () => {
     fireEvent.scroll(viewport);
 
     expect(
-      fireEvent.keyDown(viewport, { key: "ArrowDown", metaKey: true })
+      fireEvent.keyDown(viewport, { key: "PageDown", metaKey: true })
     ).toBeTruthy();
     expect(
       fireEvent.keyDown(viewport, { ctrlKey: true, key: "PageDown" })
@@ -1558,7 +1574,7 @@ describe("csv session", () => {
     await user.click(viewport);
     await user.keyboard("{ArrowDown>3/}");
 
-    rows = 650_000;
+    rows = 550_000;
     act(() => {
       refreshTabs(() => true);
     });
@@ -1611,13 +1627,13 @@ describe("csv session", () => {
     const user = userEvent.setup();
 
     await user.click(viewport);
-    await user.keyboard("{ArrowUp>40/}");
+    await user.keyboard("{ArrowUp>41/}");
 
-    // Forty 49px steps over rows that average 61px.
+    // 41 steps of 55px over rows that average 68.5px.
     await waitFor(() => {
       expect(
         (rowAtTop(viewport, alternatingRowHeight) ?? 0) - (before ?? 0)
-      ).toBe(-32);
+      ).toBe(-33);
     });
   });
 

@@ -26,7 +26,7 @@ import { UnreadableFile } from "./unreadable-file";
 const READ_FAILED = "could not read this file";
 
 /** One line of body text at the table's leading plus the cell padding and rule, the height a row has before it is measured. */
-const ROW_ESTIMATE_PX = 49;
+const ROW_ESTIMATE_PX = 55;
 
 /** The tallest the rows are drawn, under the 33,554,432px WebKit clamps a layout to. */
 const MAX_SHEET_PX = 33_000_000;
@@ -72,6 +72,34 @@ function keyStep(event: KeyboardEvent, viewHeight: number) {
   return steps.get(event.key) ?? null;
 }
 
+/** How far a key that jumps to an end of the sheet moves it, past any end, or null for a key that does not jump. */
+function keyJump({ altKey, key, metaKey, shiftKey }: KeyboardEvent) {
+  if (altKey || shiftKey) {
+    return null;
+  }
+
+  if (key === "End" || (metaKey && key === "ArrowDown")) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  return key === "Home" || (metaKey && key === "ArrowUp")
+    ? Number.NEGATIVE_INFINITY
+    : null;
+}
+
+/** Whether the sheet is scrolled to its end, give or take the 2px grid WebKit floors a position to. */
+function atEnd({
+  scrollElement,
+}: Virtualizer<HTMLElement, HTMLTableRowElement>) {
+  if (scrollElement === null || scrollElement.scrollTop === 0) {
+    return false;
+  }
+
+  const { clientHeight, scrollHeight, scrollTop } = scrollElement;
+
+  return scrollHeight - clientHeight - scrollTop <= 2;
+}
+
 /**
  * Where a key or a size correction last moved the rows, and the `scrollTop`
  * that landed for it.
@@ -103,9 +131,10 @@ interface RowWindow {
 
 /**
  * Which body rows sit near the viewport, how tall the sheet is drawn, and how
- * far a row's drawn position sits from where the virtualizer placed it. Past
- * the height cap it also takes the arrow, page and space keys on the viewport
- * and steps the sheet by rows, since a scrolled pixel there covers more than one.
+ * far a row's drawn position sits from where the virtualizer placed it. It
+ * takes the keys that jump to either end of the sheet, and past the height cap
+ * the arrow, page and space keys, which step by rows there since a scrolled
+ * pixel covers more than one.
  *
  * The core virtualizer rather than its React hook: the hook answers with
  * methods the React Compiler cannot memoize, so it bails out of any component
@@ -134,6 +163,13 @@ function useRowWindow(viewport: HTMLElement | null, count: number) {
         observeElementOffset: (instance, report) =>
           observeElementOffset(instance, (offset, scrolling) => {
             const kept = holder.at(offset);
+
+            // Rows take their real heights as they are drawn and again as
+            // their page loads, which would leave the last one below a sheet
+            // scrolled to its end. The element says where that is: the
+            // virtualizer counts rows alone, so it takes a sheet whose rows
+            // are estimated to fit for one already there.
+            instance.options.anchorTo = atEnd(instance) ? "end" : "start";
 
             if (kept !== null) {
               report(kept, false);
@@ -175,8 +211,8 @@ function useRowWindow(viewport: HTMLElement | null, count: number) {
     };
   });
 
-  // `measure` drops the row heights, which a re-read file invalidates anyway,
-  // and it is the one call that pushes a fresh window without a scroll.
+  // `measure` is the one call that pushes a fresh window without a scroll. The
+  // heights it keeps hold the reader's row in place while a re-read file draws.
   useLayoutEffect(() => {
     virtualizer.setOptions({
       ...virtualizer.options,
@@ -184,7 +220,7 @@ function useRowWindow(viewport: HTMLElement | null, count: number) {
       getScrollElement: () => viewport,
     });
     virtualizer._willUpdate();
-    virtualizer.measure();
+    virtualizer.measure({ keepMeasured: true });
     // The scale moved with the row count, and a sheet held at its cap scrolls
     // nothing to say so. A held offset belongs to the old scale.
     held.release();
@@ -205,16 +241,23 @@ function useRowWindow(viewport: HTMLElement | null, count: number) {
   // step would skip rows. Keys step in rows there instead; the wheel keeps the
   // ratio, with the ceiling `scrollScale` states.
   useEffect(() => {
-    const stepRows = (event: KeyboardEvent) => {
-      const scale = scrollScale(virtualizer);
-
-      const step =
-        viewport === null ? null : keyStep(event, viewport.clientHeight);
-
-      if (viewport === null || scale === 1 || step === null) {
+    const moveRows = (event: KeyboardEvent) => {
+      if (viewport === null) {
         return;
       }
 
+      const scale = scrollScale(virtualizer);
+
+      const step =
+        keyJump(event) ??
+        (scale === 1 ? null : keyStep(event, viewport.clientHeight));
+
+      if (step === null) {
+        return;
+      }
+
+      // WebKit animates its own jump, and the first row measured on the way
+      // writes a correction that cancels it.
       event.preventDefault();
 
       const reach = viewport.scrollHeight - viewport.clientHeight;
@@ -230,10 +273,10 @@ function useRowWindow(viewport: HTMLElement | null, count: number) {
       viewport.dispatchEvent(new Event("scroll"));
     };
 
-    viewport?.addEventListener("keydown", stepRows);
+    viewport?.addEventListener("keydown", moveRows);
 
     return () => {
-      viewport?.removeEventListener("keydown", stepRows);
+      viewport?.removeEventListener("keydown", moveRows);
     };
   }, [held, viewport, virtualizer]);
 
@@ -336,14 +379,8 @@ function Sheet({ attempt, file, onPageFailed, tab, viewport }: SheetProps) {
     ),
   });
 
-  const cells = (index: number) => {
-    const row =
-      pages[Math.floor(index / file.page) - firstPage]?.data?.[
-        index % file.page
-      ];
-
-    return file.header.map((_, column) => row?.[column] ?? "");
-  };
+  const rowAt = (index: number) =>
+    pages[Math.floor(index / file.page) - firstPage]?.data?.[index % file.page];
 
   return (
     <>
@@ -376,14 +413,25 @@ function Sheet({ attempt, file, onPageFailed, tab, viewport }: SheetProps) {
               style={{ "--spacer": `${above}px` }}
             />
           ) : null}
-          {items.map((item) => (
-            <tr data-index={item.index} key={item.key} ref={measureRow}>
-              {cells(item.index).map((cell, index) => (
-                // oxlint-disable-next-line react-doctor/no-array-index-as-key -- a column has no identity beyond its position
-                <td key={index}>{cell}</td>
-              ))}
-            </tr>
-          ))}
+          {items.map((item) => {
+            const row = rowAt(item.index);
+
+            return (
+              // A row with no text yet is half a row tall, so it holds the
+              // height it last had, or is estimated to have, until it loads.
+              <tr
+                className={cn(row === undefined && "h-(--row)")}
+                data-index={item.index}
+                key={item.key}
+                ref={measureRow}
+                style={{ "--row": `${item.size}px` }}
+              >
+                {file.header.map((_, column) => (
+                  <td key={column}>{row?.[column] ?? ""}</td>
+                ))}
+              </tr>
+            );
+          })}
           {below > 0 ? (
             <tr
               aria-hidden
