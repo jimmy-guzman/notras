@@ -73,7 +73,10 @@ enum Command {
     after_help = "A note passes when it has every word. OR in capitals splits the whole search, \
                   so 'a b OR c' is a and b, or c. \
                   '\"two words\"' finds the exact phrase, and -word leaves notes out of the whole search. \
-                  A word matches from its start, so tea finds team. A note has to pass every filter."
+                  A word matches from its start, so tea finds team. \
+                  Words joined like pour-over have to be side by side, \
+                  and a note whose path, title or filename is the whole search comes first. \
+                  A note has to pass every filter."
 )]
 struct SearchArgs {
     text: Vec<String>,

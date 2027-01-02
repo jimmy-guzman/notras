@@ -1066,7 +1066,7 @@ impl<'a> PhraseSearch<'a> {
 
     /// The byte of `text` after the library folder and one separator, where
     /// `text` opens with them.
-    fn path_after_root(&self, text: &str) -> Option<usize> {
+    pub(crate) fn path_after_root(&self, text: &str) -> Option<usize> {
         self.roots.iter().find_map(|root| {
             let len = case_insensitive_prefix(text, root)?;
             text[len..].starts_with(['/', '\\']).then_some(len + 1)

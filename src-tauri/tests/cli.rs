@@ -764,6 +764,16 @@ fn should_refuse_a_request_that_cannot_mean_anything() {
 }
 
 #[test]
+fn should_search_for_a_note_by_the_full_path_it_prints() {
+    let library = Library::new();
+    library.write("tests/the-note.md", "# Something else\nbody\n");
+    library.write("other.md", "# The tests\nthis note is not md\n");
+    let path = library.path("tests/the-note.md").display().to_string();
+
+    assert_eq!(library.found(&[&path]), ["tests/the-note.md"]);
+}
+
+#[test]
 fn should_call_finding_nothing_a_success_and_say_what_was_searched() {
     let library = Library::new();
     library.write("grinder.md", "# Grinder\nburrs\n");

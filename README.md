@@ -170,13 +170,15 @@ notras open "Pour over"                  # open a note in the app
 ```
 
 - Words must all match, each from its start, so `tea` finds `team`.
+- Words joined by punctuation, like `pour-over`, must be side by side.
+- When the whole search is a note's path, title or filename, that note comes first. A path comes before a title, and a title before a filename. A path can be full or start in the library, and `.md` is optional.
 - `OR` in capitals finds either side: `coffee OR tea`.
 - Quotes find an exact phrase of whole words. The shell removes one pair, so wrap them: `'"pour over"'`.
-- `-word` leaves out every note that has the word, wherever it stands in the search.
+- `-word` leaves out every note that has the word, wherever it stands in the search. A note whose title, filename or path is the whole search stays.
 - `--json` prints JSON, and `--notes` reads another folder. `notras search --help` lists every filter.
 - `links` and `open` take a note's title, filename or path. When several notes share the name, they list them and stop.
 
-The app's search reads words, `OR`, quotes and `-word` the same way.
+The app's search reads words, filenames, `OR`, quotes and `-word` the same way.
 
 To tell an agent about it in every project, paste this into your personal instructions for it, such as `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`:
 

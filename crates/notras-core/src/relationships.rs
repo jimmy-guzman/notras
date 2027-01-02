@@ -500,6 +500,7 @@ mod tests {
                 .map(|note| NoteMeta {
                     created_at: 0,
                     folder: folder(note["path"].as_str().unwrap()).into(),
+                    matched_path: None,
                     path: note["path"].as_str().unwrap().into(),
                     pinned: false,
                     snippet: None,

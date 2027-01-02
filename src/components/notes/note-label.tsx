@@ -45,7 +45,7 @@ export function NoteLabel({
       {note.pinned ? (
         <PinIcon aria-label="pinned" className="size-3 opacity-60" />
       ) : null}
-      {note.folder === "" ? null : (
+      {note.folder === "" || note.matchedPath !== undefined ? null : (
         <span className="text-muted-foreground group-data-selected/command-item:text-accent-foreground max-w-1/3 shrink-0 truncate text-xs">
           {note.folder}
         </span>

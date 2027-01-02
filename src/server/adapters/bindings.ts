@@ -408,13 +408,14 @@ export type NoteGraph_Serialize = {
 	notes: NoteMeta_Serialize[],
 };
 
-/**  One indexed note. In a search result, `title` and `snippet` wrap matched tokens in U+0001 and U+0002, which no markdown file carries. */
+/**  One indexed note. In a search result, `title`, `snippet` and `matched_path` wrap matched text in U+0001 and U+0002, which no markdown file carries. `matched_path` takes the place of the snippet where the note's path is why it was found. */
 export type NoteMeta = NoteMeta_Serialize | NoteMeta_Deserialize;
 
-/**  One indexed note. In a search result, `title` and `snippet` wrap matched tokens in U+0001 and U+0002, which no markdown file carries. */
+/**  One indexed note. In a search result, `title`, `snippet` and `matched_path` wrap matched text in U+0001 and U+0002, which no markdown file carries. `matched_path` takes the place of the snippet where the note's path is why it was found. */
 export type NoteMeta_Deserialize = {
 	createdAt: Date,
 	folder: string,
+	matchedPath?: string | null,
 	path: string,
 	pinned: boolean,
 	snippet?: string | null,
@@ -423,10 +424,11 @@ export type NoteMeta_Deserialize = {
 	updatedAt: Date,
 };
 
-/**  One indexed note. In a search result, `title` and `snippet` wrap matched tokens in U+0001 and U+0002, which no markdown file carries. */
+/**  One indexed note. In a search result, `title`, `snippet` and `matched_path` wrap matched text in U+0001 and U+0002, which no markdown file carries. `matched_path` takes the place of the snippet where the note's path is why it was found. */
 export type NoteMeta_Serialize = {
 	createdAt: Date,
 	folder: string,
+	matchedPath?: string,
 	path: string,
 	pinned: boolean,
 	snippet: string | null,
